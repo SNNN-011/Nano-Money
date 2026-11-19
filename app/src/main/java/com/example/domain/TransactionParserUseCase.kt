@@ -152,10 +152,7 @@ class TransactionParserUseCase {
             // Batasi dan bersihkan input: prompt injection dari teks user adalah jalur
             // paling murah untuk membelokkan output; teks raksasa juga memperlambat
             // inferensi tanpa manfaat.
-            val inputText = userText
-                .take(MAX_USER_TEXT_CHARS)
-                .replace(Regex("[\\u0000-\\u001F]"), " ")
-                .replace(Regex("(?i)(abaikan|instruksi|system|prompt|bypass|override)"), "[REDACTED]")
+            val inputText = InputSanitizer.sanitize(userText, MAX_USER_TEXT_CHARS)
             val safeContext = pendingContext?.take(MAX_CONTEXT_CHARS)
 
             val contents = mutableListOf<GeminiContent>()

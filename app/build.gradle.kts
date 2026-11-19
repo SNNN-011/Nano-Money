@@ -24,6 +24,7 @@ fun readLocalProp(key: String, default: String): String {
 android {
   namespace = "com.example"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
+  ndkVersion = "27.2.12479018"
 
   defaultConfig {
     applicationId = "com.aistudio.pencatatkeuangan.nnomny"
@@ -36,6 +37,30 @@ android {
 
     buildConfigField("String", "GEMINI_API_KEY", "\"${readLocalProp("GEMINI_API_KEY", "MY_GEMINI_API_KEY")}\"")
     buildConfigField("String", "GEMINI_BASE_URL", "\"${readLocalProp("GEMINI_BASE_URL", "https://your-cloudflare-worker-url.workers.dev/")}\"")
+
+    // Qwen3 lokal (llama.cpp) hanya arm64-v8a: semua HP Android modern 64-bit.
+    // Emulator x86 tidak mendapat libnative -> engine lokal graceful-fail.
+    ndk {
+      abiFilters += "arm64-v8a"
+    }
+    externalNativeBuild {
+      cmake {
+        // Native selalu Release (-O3) walau APK debug; -O0 tidak layak untuk inference.
+        arguments += "-DCMAKE_BUILD_TYPE=Release"
+        // PATH mesin ini menaruh shim rtk ~/bin/git (script bash tanpa .exe) di depan;
+        // FindGit CMake mengambilnya dan gagal execute -> GIT_VERSION_STRING kosong.
+        // Tunjuk git asli supaya FetchContent llama.cpp/KleidiAI bisa clone.
+        arguments += "-DGIT_EXECUTABLE=C:/Program Files/Git/cmd/git.exe"
+        targets += "nanomoney_llm"
+      }
+    }
+  }
+
+  externalNativeBuild {
+    cmake {
+      path = file("src/main/cpp/CMakeLists.txt")
+      version = "3.22.1"
+    }
   }
 
   ksp {
