@@ -84,6 +84,28 @@ class ChatViewModel(
         .map { list -> list.map { it.name } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    // ---- Engine AI lokal Qwen3 (hasil fine-tune, GGUF via llama.cpp) ----
+
+    private val downloadManager = com.example.data.local.ModelDownloadManager(application)
+    val modelState: StateFlow<com.example.data.local.ModelState> = downloadManager.state
+
+    private val qwenEngineLazy = lazy { com.example.data.local.Qwen3Engine(downloadManager.modelFile) }
+    private val qwenEngine: com.example.data.local.Qwen3Engine by qwenEngineLazy
+    private val qwenParser by lazy { com.example.domain.Qwen3TransactionParser(qwenEngine) }
+
+    private val _engineMode = MutableStateFlow(
+        prefs.getString(com.example.ui.config.Qwen3Config.PREF_ENGINE, com.example.ui.config.Qwen3Config.ENGINE_GEMINI)
+            ?: com.example.ui.config.Qwen3Config.ENGINE_GEMINI
+    )
+    val engineMode: StateFlow<String> = _engineMode.asStateFlow()
+
+    private var downloadJob: Job? = null
+
+    /** Sisa transaksi dari jawaban array Qwen3; dikonfirmasi satu per satu. */
+    private val _pendingQueue = MutableStateFlow<List<ExtractionResult>>(emptyList())
+    private var queueUserText = ""
+    private var queueTotal = 0
+
     private val _messages = MutableStateFlow<List<ChatMessage>>(
         listOf(
             ChatMessage.AiMessage("Halo! Ceritakan transaksimu, contoh: 'beli eskrim 20rb' atau Foto struk belanja kamu😊")
@@ -115,7 +137,17 @@ class ChatViewModel(
 
         viewModelScope.launch {
             saveAndConfirmTransaction(pending, "ya")
+            advanceQueue()
         }
+    }
+
+    /** Lanjut ke transaksi berikutnya dari jawaban multi Qwen3, bila ada. */
+    private suspend fun advanceQueue() {
+        val queue = _pendingQueue.value
+        if (queue.isEmpty()) return
+        _pendingQueue.value = queue.drop(1)
+        val position = queueTotal - queue.size + 1
+        showConfirmation(queue.first(), queueUserText, position = position, total = queueTotal)
     }
 
     fun cancelPendingTransaction() {
@@ -132,6 +164,39 @@ class ChatViewModel(
         _messages.value = currentList
 
         addAiMessage("Oke, transaksi dibatalkan 👍")
+
+        // Multi transaksi (Qwen3): batal satu item, lanjut menawarkan item berikutnya.
+        if (_pendingQueue.value.isNotEmpty()) {
+            viewModelScope.launch { advanceQueue() }
+        }
+    }
+
+    /** Ganti otak AI: "gemini" (cloud) atau "qwen3" (lokal). */
+    fun setEngine(mode: String) {
+        val cfg = com.example.ui.config.Qwen3Config
+        if (mode != cfg.ENGINE_GEMINI && mode != cfg.ENGINE_QWEN3) return
+        prefs.edit().putString(cfg.PREF_ENGINE, mode).apply()
+        _engineMode.value = mode
+        // Pindah ke cloud: bebaskan RAM model lokal bila sedang ter-load.
+        if (mode == cfg.ENGINE_GEMINI && qwenEngineLazy.isInitialized()) {
+            viewModelScope.launch { qwenEngine.unload() }
+        }
+    }
+
+    fun downloadModel() {
+        if (downloadJob?.isActive == true) return
+        downloadJob = viewModelScope.launch { downloadManager.download() }
+    }
+
+    fun cancelDownload() {
+        downloadJob?.cancel()
+    }
+
+    fun deleteModel() {
+        viewModelScope.launch {
+            if (qwenEngineLazy.isInitialized()) qwenEngine.unload()
+            downloadManager.deleteModel()
+        }
     }
 
     private val _pendingReceiptConfirmation = MutableStateFlow<ParsedReceipt?>(null)
@@ -417,13 +482,34 @@ class ChatViewModel(
                 apiKeyRaw
             }
 
-            val resultStatus = useCase.parseTransaction(
-                apiKey = apiKey,
-                userText = userText,
-                pendingContext = pendingContext,
-                incomeCategories = incomeCategories.value,
-                expenseCategories = expenseCategories.value
-            )
+            val resultStatus: com.example.domain.RequestResult<List<ExtractionResult>> =
+                if (_engineMode.value == com.example.ui.config.Qwen3Config.ENGINE_QWEN3) {
+                    if (downloadManager.state.value !is com.example.data.local.ModelState.Ready) {
+                        com.example.domain.RequestResult.Error(
+                            "Model AI lokal belum diunduh. Buka tombol info (i) di judul chat untuk mengunduh, atau pilih AI Cloud.",
+                            null
+                        )
+                    } else {
+                        qwenParser.parse(
+                            userText = userText,
+                            pendingContext = pendingContext,
+                            incomeCategories = incomeCategories.value,
+                            expenseCategories = expenseCategories.value
+                        )
+                    }
+                } else {
+                    when (val r = useCase.parseTransaction(
+                        apiKey = apiKey,
+                        userText = userText,
+                        pendingContext = pendingContext,
+                        incomeCategories = incomeCategories.value,
+                        expenseCategories = expenseCategories.value
+                    )) {
+                        is com.example.domain.RequestResult.Success ->
+                            com.example.domain.RequestResult.Success(listOf(r.data))
+                        is com.example.domain.RequestResult.Error -> r
+                    }
+                }
 
             removeTypingIndicator()
 
@@ -448,7 +534,8 @@ class ChatViewModel(
                     )
                 }
                 is com.example.domain.RequestResult.Success -> {
-                    val result = resultStatus.data
+                    val items = resultStatus.data
+                    val result = items.first()
                     when {
                         result.error == "bukan_transaksi" -> {
                             addAiMessage("Aku hanya bisa mencatat transaksi keuangan 😊")
@@ -468,7 +555,10 @@ class ChatViewModel(
                             }
                         }
                         else -> {
-                            showConfirmation(result, userText)
+                            queueUserText = userText
+                            queueTotal = items.size
+                            _pendingQueue.value = items.drop(1)
+                            showConfirmation(result, userText, position = 1, total = items.size)
                         }
                     }
                 }
@@ -575,7 +665,12 @@ class ChatViewModel(
         _messages.value = current
     }
 
-    private suspend fun showConfirmation(result: ExtractionResult, userText: String) {
+    private suspend fun showConfirmation(
+        result: ExtractionResult,
+        userText: String,
+        position: Int = 1,
+        total: Int = 1
+    ) {
         _pendingConfirmation.value = result
         
         val dateVal = result.date ?: System.currentTimeMillis()
@@ -595,7 +690,7 @@ class ChatViewModel(
         // Model mencatat SATU transaksi per kalimat, jadi kalimat yang memuat
         // beberapa nominal tetap jadi satu catatan. Sisanya bukan urusan model:
         // user yang diberi tahu, supaya tidak mengira semuanya sudah tercatat.
-        val catatanBanyak = if (AmountReader.looksLikeMultiple(userText)) {
+        val catatanBanyak = if (total <= 1 && AmountReader.looksLikeMultiple(userText)) {
             "\n⚠️ Kamu menyebut lebih dari satu nominal. Yang ini dicatat dulu, sisanya tolong catat sendiri ya."
         } else {
             ""
@@ -607,7 +702,7 @@ class ChatViewModel(
             📝 ${result.description ?: "Transaksi"}
             💰 $tipe $nominal
             🏷️ $recordCategory
-            📅 $tanggal$catatanBanyak
+            📅 $tanggal$catatanBanyak${if (total > 1) "\n🔢 Transaksi $position dari $total — dikonfirmasi satu per satu" else ""}
             
             Silakan pilih tombol opsi 'Ya, Simpan' atau 'Batal' di bawah ini.
             """.trimIndent()
@@ -616,6 +711,18 @@ class ChatViewModel(
 
 
 
+
+    override fun onCleared() {
+        super.onCleared()
+        // Bebaskan RAM native (±0,8 GB) saat ViewModel mati. viewModelScope sudah
+        // cancel, jadi jalankan sinkron singkat; hanya bila engine pernah dipakai.
+        if (qwenEngineLazy.isInitialized()) {
+            try {
+                kotlinx.coroutines.runBlocking { qwenEngine.unload() }
+            } catch (_: Throwable) {
+            }
+        }
+    }
 
     companion object {
         fun provideFactory(application: Application): ViewModelProvider.Factory = object : ViewModelProvider.Factory {

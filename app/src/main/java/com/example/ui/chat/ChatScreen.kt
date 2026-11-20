@@ -186,6 +186,9 @@ private fun ChatScreenContent(
     var showReceiptDatePicker by rememberSaveable { mutableStateOf(false) }
     var showModelInfo by rememberSaveable { mutableStateOf(false) }
 
+    val engineMode by viewModel.engineMode.collectAsState()
+    val modelState by viewModel.modelState.collectAsState()
+
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicturePreview()
     ) { bitmap: Bitmap? ->
@@ -295,16 +298,69 @@ private fun ChatScreenContent(
                     )
 
                     Text(
-                        text = "Nano AI punya dua otak yang bisa dipilih di kanan judul chat:\n" +
-                            "â€¢ AI Lokal â€” jalan tanpa internet dan tanpa kirim data ke mana pun, " +
-                            "tapi belum bisa membaca foto struk.\n" +
-                            "â€¢ AI Cloud â€” butuh internet, bisa membaca foto struk.\n\n" +
-                            "Di AI Cloud, aplikasi memakai satu model utama. Kalau model itu sedang " +
-                            "tidak tersedia, aplikasi otomatis mencoba dua model cadangan secara " +
-                            "berurutan, jadi tidak perlu memilih model secara manual.",
+                        text = "Nano AI punya dua otak:\n" +
+                            "• AI Cloud (Gemini) — butuh internet, bisa membaca foto struk. " +
+                            "Kalau model utama tidak tersedia, otomatis mencoba model cadangan.\n" +
+                            "• AI Lokal (Qwen3) — jalan di HP tanpa internet dan tanpa kirim data " +
+                            "ke mana pun. Model (±397 MB) diunduh sekali saat kamu klik; " +
+                            "belum bisa membaca foto struk.",
                         color = InkMuted,
                         style = MaterialTheme.typography.bodyMedium
                     )
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                        EditorialButton(
+                            text = if (engineMode == com.example.ui.config.Qwen3Config.ENGINE_GEMINI) "AI Cloud ✓" else "AI Cloud",
+                            onClick = { viewModel.setEngine(com.example.ui.config.Qwen3Config.ENGINE_GEMINI) },
+                            modifier = Modifier.weight(1f),
+                            style = com.example.ui.components.EditorialButtonStyle.Ghost,
+                            trailingArrow = false
+                        )
+                        EditorialButton(
+                            text = if (engineMode == com.example.ui.config.Qwen3Config.ENGINE_QWEN3) "AI Lokal ✓" else "AI Lokal",
+                            onClick = { viewModel.setEngine(com.example.ui.config.Qwen3Config.ENGINE_QWEN3) },
+                            modifier = Modifier.weight(1f),
+                            style = com.example.ui.components.EditorialButtonStyle.Ghost,
+                            trailingArrow = false
+                        )
+                    }
+
+                    when (val ms = modelState) {
+                        is com.example.data.local.ModelState.NotDownloaded -> EditorialButton(
+                            text = "Unduh Model AI Lokal (±397 MB)",
+                            onClick = { viewModel.downloadModel() }
+                        )
+                        is com.example.data.local.ModelState.Downloading -> Column(
+                            verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+                        ) {
+                            androidx.compose.material3.LinearProgressIndicator(
+                                progress = ms.fraction,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Text(
+                                text = "Mengunduh… ${(ms.fraction * 100).toInt()}%",
+                                color = InkMuted,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            EditorialButton(text = "Batal Unduh", onClick = { viewModel.cancelDownload() })
+                        }
+                        is com.example.data.local.ModelState.Verifying -> Text(
+                            text = "Memverifikasi checksum model…",
+                            color = InkMuted,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        is com.example.data.local.ModelState.Ready -> Text(
+                            text = "Model lokal siap dipakai ✓",
+                            color = ForestGreen,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        is com.example.data.local.ModelState.Failed -> Column(
+                            verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+                        ) {
+                            Text(text = ms.message, color = Ink, style = MaterialTheme.typography.bodySmall)
+                            EditorialButton(text = "Coba Unduh Lagi", onClick = { viewModel.downloadModel() })
+                        }
+                    }
 
                     EditorialButton(
                         text = "Mengerti",
@@ -484,7 +540,13 @@ private fun ChatScreenContent(
                                 .size(7.dp)
                                 .background(ForestGreen, CircleShape)
                         )
-                        Eyebrow(text = "Aktif & Siap Membantu", color = ForestGreen)
+                        val statusText = when {
+                            engineMode == com.example.ui.config.Qwen3Config.ENGINE_QWEN3 &&
+                                modelState is com.example.data.local.ModelState.Ready -> "AI Lokal (Qwen3) — Siap"
+                            engineMode == com.example.ui.config.Qwen3Config.ENGINE_QWEN3 -> "AI Lokal — model belum diunduh"
+                            else -> "Aktif & Siap Membantu"
+                        }
+                        Eyebrow(text = statusText, color = ForestGreen)
                     }
                 }
             }
