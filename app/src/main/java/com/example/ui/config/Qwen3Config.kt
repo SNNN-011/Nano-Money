@@ -13,10 +13,10 @@ object Qwen3Config {
 
     /** URL asset release — tag dan nama file dikontrol saat publikasi. */
     const val MODEL_URL =
-        "https://github.com/SNNN-011/Nano-Money/releases/download/model-qwen3-v3/qwen3-0.6b-q4_k_m.gguf"
+        "https://github.com/SNNN-011/Nano-Money/releases/download/model-qwen3-v5/qwen3-0.6b-q4_k_m.gguf"
 
-    /** SHA-256 GGUF v3 (diverifikasi dari file hasil relay Kaggle). */
-    const val MODEL_SHA256 = "b3472265521503c85280e52977be21df7e345d6cf529ccbb697b2784ec5df89e"
+    /** SHA-256 GGUF v5 compact (diverifikasi dari file hasil training Kaggle). */
+    const val MODEL_SHA256 = "b75af6aee54a10c8b243946b77c033a5ef43885c57340f6579c1cbe1f8132dbb"
 
     /** Ukuran tepat file model (byte), untuk progress unduhan. */
     const val MODEL_SIZE_BYTES = 396_705_408L

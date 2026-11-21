@@ -78,27 +78,45 @@ class Qwen3TransactionParser(private val engine: LlmEngine) {
             return RequestResult.Error("Terlalu banyak transaksi dalam satu jawaban AI", null)
         }
 
-        // Elemen error (bukan_transaksi / klarifikasi) berdiri sendiri.
-        val first = arr.optJSONObject(0)
-        val firstError = first?.optString("error", "")?.takeIf { it.isNotBlank() && it != "null" }
-        if (firstError != null) {
-            val p = first?.optString("pertanyaan", "")?.takeIf { it.isNotBlank() && it != "null" }
-            return RequestResult.Success(listOf(ExtractionResult(error = firstError, pertanyaan = p)))
+        // Model (terutama v4 compact) kadang mencampur objek transaksi dengan
+        // objek error nyasar dalam satu array. Pisahkan: ambil semua transaksi;
+        // error hanya dipakai bila TIDAK ada transaksi sama sekali.
+        val txObjs = mutableListOf<org.json.JSONObject>()
+        var firstErrorResult: ExtractionResult? = null
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val err = obj.optString("err", "").ifBlank { obj.optString("error", "") }
+            if (err.isNotBlank() && err != "null") {
+                if (firstErrorResult == null) {
+                    val q = obj.optString("q", "").ifBlank { obj.optString("pertanyaan", "") }
+                        .takeIf { it.isNotBlank() && it != "null" }
+                    firstErrorResult = ExtractionResult(error = err, pertanyaan = q)
+                }
+            } else {
+                txObjs.add(obj)
+            }
+        }
+        if (txObjs.isEmpty()) {
+            return if (firstErrorResult != null) {
+                RequestResult.Success(listOf(firstErrorResult))
+            } else {
+                RequestResult.Error("Respon AI lokal kosong", null)
+            }
         }
 
         val nowMs = System.currentTimeMillis()
         val results = mutableListOf<ExtractionResult>()
-        for (i in 0 until arr.length()) {
-            val obj = arr.optJSONObject(i)
-                ?: return RequestResult.Error("Elemen transaksi ke-${i + 1} bukan objek JSON", null)
+        for (obj in txObjs) {
 
-            val rawDescription = obj.optString("description", "Transaksi").trim()
-            val rawAmount = obj.optAmountLong("amount", 0L)
-            val rawType = obj.optString("type", "expense").trim()
-            val rawCategory = obj.optString("category", "Lainnya").trim()
-            val rawDate = obj.optAmountLong("date", nowMs)
-            val rawNotes = obj.optString("notes", "").trim()
-            val rawEmoji = obj.optString("emoji", "📦").trim()
+            // Kontrak v4 compact (d/a/t/c/dt/n/e) dengan fallback kunci panjang v3.
+            val rawDescription = obj.optString("d", "").ifBlank { obj.optString("description", "Transaksi") }.trim()
+            val rawAmount = obj.optAmountLong("a", obj.optAmountLong("amount", 0L))
+            val tRaw = obj.optString("t", "").ifBlank { obj.optString("type", "expense") }.trim()
+            val rawType = when (tRaw) { "i" -> "income"; "e" -> "expense"; else -> tRaw }
+            val rawCategory = obj.optString("c", "").ifBlank { obj.optString("category", "Lainnya") }.trim()
+            val rawDate = obj.optAmountLong("dt", obj.optAmountLong("date", nowMs))
+            val rawNotes = obj.optString("n", "").ifBlank { obj.optString("notes", "") }.trim()
+            val rawEmoji = obj.optString("e", "").ifBlank { obj.optString("emoji", "📦") }.trim()
 
             if (rawAmount <= 0L || rawAmount > AI_MAX_AMOUNT) {
                 return RequestResult.Error("Jumlah transaksi tidak valid (harus antara Rp 1 s/d Rp 999 Miliar)", null)

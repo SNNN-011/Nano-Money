@@ -128,7 +128,7 @@ class Qwen3TransactionParserTest {
         assertTrue(prompt.contains("Daftar income: [Gaji]"))
         assertTrue(prompt.contains("Daftar expense: [Makanan & Minuman]"))
         assertTrue(prompt.startsWith("<|im_start|>system\nKamu adalah parser transaksi keuangan Nano Money."))
-        assertTrue(prompt.endsWith("<|im_start|>assistant\n\n\n</hackthink>\n\n"))
+        assertTrue(prompt.endsWith("<|im_start|>assistant\n\n"))
     }
 
     @Test
@@ -136,5 +136,51 @@ class Qwen3TransactionParserTest {
         val engine = FakeEngine("""[{"error":"bukan_transaksi"}]""")
         parser(engine).parse("20rb", "beli kopi", income, expense)
         assertTrue(engine.lastPrompt!!.contains("Konteks sebelumnya:\nbeli kopi\n\nInput baru:\n20rb"))
+    }
+
+
+    @Test
+    fun `compact v4 multi transaksi terbaca`() = runTest {
+        val engine = FakeEngine(
+            """[{"d":"Makan Siang","a":25000,"t":"e","c":"Makanan & Minuman","dt":1795064400000,"n":"Makan siang warteg","e":"🍔"},{"d":"Ojek","a":18000,"t":"e","c":"Transportasi","dt":1795064400000,"n":"Ojek online","e":"🛵"}]"""
+        )
+        val result = parser(engine).parse("tadi makan siang di warteg 25rb, ojek 18 ribu", null, income, expense)
+        assertTrue(result is RequestResult.Success)
+        val items = (result as RequestResult.Success).data
+        assertEquals(2, items.size)
+        assertEquals(25000L, items[0].amount)
+        assertEquals("PENGELUARAN", items[0].type)
+        assertEquals("Makanan & Minuman", items[0].category)
+        assertEquals(18000L, items[1].amount)
+        assertEquals("Transportasi", items[1].category)
+    }
+
+    @Test
+    fun `compact v4 income i dipetakan ke PEMASUKAN`() = runTest {
+        val engine = FakeEngine(
+            """[{"d":"Gaji","a":5000000,"t":"i","c":"Gaji","dt":1794978000000,"n":"Gaji bulanan","e":"💵"}]"""
+        )
+        val result = parser(engine).parse("kemarin gajian 5 juta", null, income, expense)
+        val items = (result as RequestResult.Success).data
+        assertEquals("PEMASUKAN", items[0].type)
+        assertEquals(5000000L, items[0].amount)
+    }
+
+    @Test
+    fun `compact v4 err bukan_transaksi berdiri sendiri`() = runTest {
+        val engine = FakeEngine("""[{"err":"bukan_transaksi"}]""")
+        val result = parser(engine).parse("halo bot apa kabar", null, income, expense)
+        val items = (result as RequestResult.Success).data
+        assertEquals(1, items.size)
+        assertEquals("bukan_transaksi", items[0].error)
+    }
+
+    @Test
+    fun `compact v4 klarifikasi q membawa pertanyaan`() = runTest {
+        val engine = FakeEngine("""[{"err":"klarifikasi","q":"Berapa nominalnya?"}]""")
+        val result = parser(engine).parse("beli sesuatu", null, income, expense)
+        val items = (result as RequestResult.Success).data
+        assertEquals("klarifikasi", items[0].error)
+        assertEquals("Berapa nominalnya?", items[0].pertanyaan)
     }
 }
