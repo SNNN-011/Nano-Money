@@ -9,6 +9,8 @@
 
 Aplikasi ini mendisrupsi cara pencatatan keuangan manual konvensional dengan menghadirkan fitur **AI Chat-to-Track**—memungkinkan pengguna mencatat setiap pemasukan dan pengeluaran secara kasual seolah mengirimkan pesan teks kepada asisten pribadi atau melakukan pemotretan struk belanja fisik secara presisi!
 
+Selain AI cloud, Nano Money kini punya **AI Lokal**: model Qwen3-0.6B yang berjalan sepenuhnya di perangkat. Pilih mode **Gemini** (cloud, bisa baca foto struk) atau **Lokal** (privat, tanpa internet, respons ±4 detik) langsung dari tab Chat.
+
 ---
 
 ## 🎨 Tema Visual: Editorial Cream
@@ -21,11 +23,17 @@ Nano Money kini memakai tema visual **Editorial Cream** yang terang, hangat, dan
 
 ## ✨ Fitur Produksi Utama
 
-### 💬 1. AI Gemini & OCR Nota
+### 💬 1. Asisten AI — Cloud (Gemini) & Lokal (Qwen3)
 * **AI Cloud (Gemini)**: Chat memakai Gemini lewat proxy Cloudflare, jadi bisa membaca teks maupun foto struk. Daftar model dan cadangannya diatur di `AiModelConfig`.
 * **Lapisan Aturan Deterministik**: Arah uang, nominal, item, dan kategori diperiksa ulang oleh aturan aplikasi (kata kerja masuk/keluar, nama kategori milik user) sehingga hasilnya konsisten dan bisa diuji di JVM.
 * **Kemampuan Multimodal OCR**: Unggah atau potret struk fisik Anda. AI melakukan pemindaian semantik (*Optical Character Recognition*) untuk mendeteksi item belanja dan nominal akhir secara instan.
 * **Keamanan URL Endpoint & Multi-Model**: Mendukung peralihan model AI secara aman (seperti `gemma-4-31b-it` dan `gemini-3.5-flash-lite`) tanpa membocorkan infrastruktur serverless utama Anda.
+
+### 🤖 1b. AI Lokal — Qwen3-0.6B On-Device
+* **Model khusus transaksi**: Fine-tune Qwen3-0.6B (GGUF Q4_K_M, 396,7 MB) yang dilatih hanya untuk empat field: `a` (nominal), `t` (`i`/`e`), `c` (kategori), dan `d` (deskripsi). Tanggal memakai hari saat input dan catatan memakai teks asli pesan kamu — keduanya diisi aplikasi, bukan model.
+* **Nominal lebih akurat**: Angka diambil dari teks oleh `AmountReader` (regex) bila jumlah nominal cocok dengan jumlah transaksi; model dipakai sebagai cadangan. Jadi "2 juta" terbaca `2000000`, bukan `2000`.
+* **Privat & cepat**: Berjalan lewat binding JNI ke `llama.cpp` dengan 2 thread pada core besar. Terukur di Redmi Note 10 Pro (Snapdragon 732G): **warm ±4 detik**, cold ±9 detik, 0 error parsing.
+* **Model tidak dibundel**: APK tetap ringan. Model diunduh on-demand dari GitHub Releases dan diverifikasi SHA-256 sebelum dipakai. Ganti mode kapan saja lewat preferensi `ai_engine` (`gemini` / `qwen3`).
 
 ### 📈 2. Real-Time Dashboard & Batas Anggaran (Budgets)
 * **Glow Metric Cards**: Panel informasi dinamis yang memetakan akumulasi saldo, total pendapatan, dan total pengeluaran secara akurat dalam rupiah.
@@ -35,7 +43,7 @@ Nano Money kini memakai tema visual **Editorial Cream** yang terang, hangat, dan
 
 ### 📄 3. Ekspor Laporan PDF Profesional
 * **Android Native Canvas Generator**: Menghasilkan dokumen laporan fisik berformat `.pdf` berkualitas tinggi tanpa ketergantungan library pihak ketiga yang besar.
-* **Sinkronisasi Filter Aktif**: Data finansial yang diekspor disesuaikan secara dinamas dengan filter aktif pada UI (pilihan rentang tanggal atau filter kategori khusus) guna menjamin kesesuaian dokumen yang diunduh.
+* **Sinkronisasi Filter Aktif**: Data finansial yang diekspor disesuaikan secara dinamis dengan filter aktif pada UI (pilihan rentang tanggal atau filter kategori khusus) guna menjamin kesesuaian dokumen yang diunduh.
 
 ### 💾 4. Sampah (Arsip Transaksi Terhapus)
 * **Soft Delete**: Transaksi yang dihapus tidak benar-benar hilang. Database hanya menandai `isDeleted = 1`, sehingga data masih utuh dan bisa dikembalikan kapan saja.
@@ -68,18 +76,23 @@ Nano Money diimplementasikan menggunakan arsitektur modular yang direkomendasika
 | **Data Engine** | Room + SQLCipher | Room untuk storage modular dengan validasi query waktu compile, SQLCipher untuk enkripsi database. |
 | **API Client** | Retrofit 2 & OkHttp3 | Pengiriman data terstruktur dengan interceptor header dinamis. |
 | **AI Cloud** | Gemini API (lewat proxy) | Parsing teks dan pembacaan foto struk; model cadangan diatur `AiModelConfig`. |
+| **AI Lokal** | llama.cpp via JNI (C++) + Qwen3-0.6B GGUF | Engine on-device; model diunduh on-demand dan diverifikasi SHA-256. |
 | **Cloud Sync** | Firebase Auth + Firestore | Sinkronisasi antar perangkat dan proteksi biometrik. |
 | **Asynchronous** | StateFlow & SharedFlow | Mekanisme transmisi status reaktif antara UI dan ViewModel. |
 | **Background Work** | WorkManager | Menjadwalkan sinkronisasi dan pencadangan terjadwal. |
 
 ```
-📁 app/src/main/java/com/example/
-├── data/           # Room Entity/DAO/Database, Repositori, model & konfigurasi AI
-├── ui/             # Jetpack Compose per-tab: common, home, transaction, calendar,
-│                   # analysis, chat, export, config, theme
-├── util/           # BackupHelper, FirebaseSyncHelper, GoogleDriveHelper, format,
-│                   # security check (root/emulator), worker terjadwal
-└── worker/         # SyncWorker untuk sinkronisasi terjadwal
+📁 app/src/
+├── main/
+│   ├── cpp/                  # nanomoney_llm.cpp — binding JNI ke llama.cpp
+│   └── java/com/example/
+│       ├── data/             # Room Entity/DAO/Database, Repositori, model AI
+│       │   └── local/        # Qwen3Engine.kt, ModelDownloadManager.kt (unduh + verifikasi SHA)
+│       ├── domain/           # Qwen3Prompt.kt, Qwen3TransactionParser.kt, AmountReader.kt
+│       ├── ui/               # Compose per-tab + config/Qwen3Config.kt (URL/SHA model)
+│       ├── util/             # BackupHelper, FirebaseSyncHelper, security check
+│       └── worker/           # SyncWorker sinkronisasi terjadwal
+└── test/java/com/example/    # tes parser, prompt, AmountReader, sanitizer
 ```
 
 ---
@@ -146,8 +159,28 @@ Proxy dipakai untuk semua permintaan AI, termasuk pembacaan foto struk.
    }
    ```
    Pasang juga `app/src/debug/google-services.json` bila ingin menimpa konfigurasi khusus untuk build debug.
+5. **Model AI Lokal (opsional)**: Tidak perlu diunduh manual — di tab Chat, pilih mode **Lokal** lalu tekan unduh. Aplikasi mengambil `Qwen3-0.6B.Q4_K_M.gguf` (396.705.408 byte) dari [release model-qwen3-v6](https://github.com/SNNN-011/Nano-Money/releases/tag/model-qwen3-v6) dan memverifikasi SHA-256 `485b5c9f322e104520251ce0fa1f36eb8d673697804ae46840c776f61236b388` sebelum menyimpannya di `files/models/`. Tanpa model ini, mode Lokal tidak aktif; mode Gemini tetap bisa dipakai.
 6. **Build & Run**:
    Hubungkan ponsel Android Anda atau aktifkan Emulator bawaan Studio, tekan **Run (Shift + F10)** untuk mendeploy aplikasi.
+
+---
+
+## 📊 Benchmark & Evaluasi AI Lokal
+
+Diukur di Redmi Note 10 Pro (Snapdragon 732G, 2 core besar), model v6:
+
+| Skenario | Token | Waktu |
+| :--- | :--- | :--- |
+| Cold (pesan pertama) | 29 | ±8,9 s |
+| Warm transaksi tunggal | 29–30 | **±3,6–4,0 s** |
+| Warm multi-transaksi | 35 | **±4,1 s** |
+
+Evaluasi holdout 400 sample: JSON valid **100%**, nominal **98,66%**, arah uang **98,21%**, kategori **94,87%**, deskripsi **87,28%**, exact match **77,75%**. Rata-rata generasi 32 token (v5: ~58 token).
+
+Reproduksi di Kaggle:
+* [Kernel training v6](https://www.kaggle.com/code/yasin154645/nanomoney-sft-v6-train)
+* [Kernel evaluasi v6](https://www.kaggle.com/code/yasin154645/nanomoney-v6-eval) — berisi `eval_report_v6.json` dan prediksi per sample
+* [Dataset v6](https://www.kaggle.com/datasets/yasin154645/nanomoney-sft-v6)
 
 ---
 
