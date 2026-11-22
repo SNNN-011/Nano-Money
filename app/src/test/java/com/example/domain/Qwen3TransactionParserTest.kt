@@ -183,4 +183,39 @@ class Qwen3TransactionParserTest {
         assertEquals("klarifikasi", items[0].error)
         assertEquals("Berapa nominalnya?", items[0].pertanyaan)
     }
+
+    @Test
+    fun `v6 empat field tanggal hari ini catatan teks user`() = runTest {
+        val engine = FakeEngine("""[{"a":6000,"t":"e","c":"Makanan & Minuman","d":"Es Krim"}]""")
+        val result = parser(engine).parse("tadi beli es krim 6k", null, income, expense)
+        val items = (result as RequestResult.Success).data
+        assertEquals(1, items.size)
+        assertEquals(6000L, items[0].amount)
+        assertEquals("PENGELUARAN", items[0].type)
+        assertEquals("Makanan & Minuman", items[0].category)
+        assertEquals("Es Krim", items[0].description)
+        assertEquals("tadi beli es krim 6k", items[0].notes)
+        val wib = java.time.ZoneId.of("Asia/Jakarta")
+        val todayNoon = java.time.Instant.now().atZone(wib).toLocalDate()
+            .atTime(12, 0).atZone(wib).toInstant().toEpochMilli()
+        assertEquals(todayNoon, items[0].date)
+    }
+
+    @Test
+    fun `v6 nominal regex menimpa angka model yang salah`() = runTest {
+        val engine = FakeEngine("""[{"a":2000,"t":"e","c":"Tagihan & Utilitas","d":"Sewa Kos"}]""")
+        val result = parser(engine).parse("sewa kos 2 juta", null, income, expense)
+        assertEquals(2000000L, (result as RequestResult.Success).data[0].amount)
+    }
+
+    @Test
+    fun `v6 multi nominal regex cocok jumlah transaksi`() = runTest {
+        val engine = FakeEngine(
+            """[{"a":15000,"t":"e","c":"Makanan & Minuman","d":"Warteg"},{"a":18000,"t":"e","c":"Transportasi","d":"Ojek"}]"""
+        )
+        val result = parser(engine).parse("warteg 15rb ojek 18rb", null, income, expense)
+        val items = (result as RequestResult.Success).data
+        assertEquals(15000L, items[0].amount)
+        assertEquals(18000L, items[1].amount)
+    }
 }

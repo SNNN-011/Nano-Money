@@ -105,17 +105,29 @@ class Qwen3TransactionParser(private val engine: LlmEngine) {
         }
 
         val nowMs = System.currentTimeMillis()
+        // v6: tanggal = hari input (12:00 WIB hari ini), ditentukan app bukan model.
+        val wib = java.time.ZoneId.of("Asia/Jakarta")
+        val todayNoon = java.time.Instant.ofEpochMilli(nowMs).atZone(wib).toLocalDate()
+            .atTime(12, 0).atZone(wib).toInstant().toEpochMilli()
+        // v6: nominal lebih tepercaya dibaca regex dari teks user (model kecil
+        // kadang salah baca satuan besar, mis. "2 juta" -> 2000). Pakai regex
+        // bila jumlah nominal terbaca cocok dengan jumlah transaksi; kalau
+        // tidak cocok, fallback ke nominal model (aman untuk multi-transaksi).
+        val regexAmounts = AmountReader.fromTextAll(inputText)
+        val useRegex = regexAmounts.isNotEmpty() && regexAmounts.size == txObjs.size
         val results = mutableListOf<ExtractionResult>()
-        for (obj in txObjs) {
+        for ((idx, obj) in txObjs.withIndex()) {
 
-            // Kontrak v4 compact (d/a/t/c/dt/n/e) dengan fallback kunci panjang v3.
+            // Kontrak v6 (a/t/c/d) dengan fallback kunci panjang v3.
             val rawDescription = obj.optString("d", "").ifBlank { obj.optString("description", "Transaksi") }.trim()
-            val rawAmount = obj.optAmountLong("a", obj.optAmountLong("amount", 0L))
+            val modelAmount = obj.optAmountLong("a", obj.optAmountLong("amount", 0L))
+            val rawAmount = if (useRegex) regexAmounts[idx] else modelAmount
             val tRaw = obj.optString("t", "").ifBlank { obj.optString("type", "expense") }.trim()
             val rawType = when (tRaw) { "i" -> "income"; "e" -> "expense"; else -> tRaw }
             val rawCategory = obj.optString("c", "").ifBlank { obj.optString("category", "Lainnya") }.trim()
-            val rawDate = obj.optAmountLong("dt", obj.optAmountLong("date", nowMs))
-            val rawNotes = obj.optString("n", "").ifBlank { obj.optString("notes", "") }.trim()
+            val rawDate = obj.optAmountLong("dt", obj.optAmountLong("date", todayNoon))
+            // v6: catatan = teks chat user mentah (diisi app), bukan dari model.
+            val rawNotes = obj.optString("n", "").ifBlank { obj.optString("notes", "") }.ifBlank { inputText }.trim()
             val rawEmoji = obj.optString("e", "").ifBlank { obj.optString("emoji", "📦") }.trim()
 
             if (rawAmount <= 0L || rawAmount > AI_MAX_AMOUNT) {
