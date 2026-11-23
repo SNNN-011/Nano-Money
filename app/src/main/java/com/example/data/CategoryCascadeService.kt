@@ -15,10 +15,17 @@ import kotlinx.coroutines.flow.first
  */
 class CategoryCascadeService(private val recordDao: FinancialRecordDao) {
 
-    /** Mengembalikan jumlah transaksi yang namanya ikut diperbarui. */
-    suspend fun applyRename(categoryId: String, newName: String): Int =
+    /**
+     * Mengembalikan jumlah transaksi yang namanya ikut diperbarui.
+     *
+     * Selain lewat categoryId, baris lama tanpa categoryId dicocokkan lewat tipe +
+     * nama lama; categoryId-nya sekaligus diisi supaya rename berikutnya nyambung.
+     */
+    suspend fun applyRename(category: Category, newName: String): Int =
         recordDao.renameCategoryOnRecords(
-            categoryId = categoryId,
+            categoryId = category.id,
+            type = category.type,
+            oldName = category.name,
             newName = newName,
             now = System.currentTimeMillis()
         )

@@ -538,20 +538,37 @@ class FinancialTrackerViewModel(
 
     /**
      * Mengubah nama kategori. ID kategori tetap sama, jadi anggaran tetap tertaut,
-     * dan nama yang tersimpan di transaksi ikut diperbarui.
+     * dan nama yang tersimpan di transaksi ikut diperbarui. Kategori + cascade
+     * dijalankan dalam satu transaksi Room supaya gagal di tengah tidak
+     * meninggalkan nama kategori baru dengan transaksi yang masih nama lama.
      */
     suspend fun renameCategory(type: String, currentName: String, newName: String): Boolean {
         val trimmed = newName.trim()
         if (trimmed.isEmpty()) return false
 
-        val existing = categoryRepository.findByName(type, currentName.trim()) ?: return false
-        val renamed = categoryRepository.rename(existing.id, trimmed)
-        if (renamed) {
-            categoryCascade.applyRename(existing.id, trimmed)
-            if (formCategory.value == currentName.trim()) formCategory.value = trimmed
-            pushPendingToCloud()
+        return try {
+            val renamed = appDb.withTransaction {
+                val existing = categoryRepository.findByName(type, currentName.trim())
+                    ?: return@withTransaction false
+                if (!categoryRepository.rename(existing.id, trimmed)) return@withTransaction false
+
+                categoryCascade.applyRename(existing, trimmed)
+                true
+            }
+            if (renamed) {
+                if (formCategory.value == currentName.trim()) formCategory.value = trimmed
+                pushPendingToCloud()
+            }
+            renamed
+        } catch (e: Exception) {
+            uiEvent.emit(
+                UiEvent.ShowAlert(
+                    "Gagal Mengubah Nama Kategori",
+                    "Nama kategori tidak diubah: ${e.localizedMessage ?: "kesalahan database"}"
+                )
+            )
+            false
         }
-        return renamed
     }
 
     fun setEditingRecord(record: FinancialRecord?) {

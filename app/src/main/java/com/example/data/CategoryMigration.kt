@@ -36,7 +36,7 @@ object CategoryMigration {
      * deterministik dan namanya belum pernah diubah user. Rename mempertahankan
      * id, jadi transaksi dan budget yang menunjuk id itu tetap nyambung.
      */
-    private val RENAMED_DEFAULTS = mapOf(
+    val RENAMED_DEFAULTS = mapOf(
         "Makanan" to "Makanan & Minuman",
         "Tagihan" to "Tagihan & Utilitas"
     )

@@ -243,14 +243,28 @@ class FinancialRecordRepository(
         runCatching { categoryIdResolver(type, name) }.getOrDefault("")
 
     /**
-     * Mengisi categoryId pada transaksi lama yang masih kosong.
+     * Mengisi categoryId pada transaksi lama yang masih kosong, dan sekaligus
+     * memperbaiki transaksi yang masih memakai nama bawaan lama hasil v8 -> v9
+     * ("Makanan", "Tagihan"). Tanpa repair itu, pencocokan nama tidak pernah
+     * menemukan kategori barunya sehingga rename/hapus kategori melewatinya.
      *
-     * Transaksi hasil migrasi v5 hanya punya nama kategori, sedangkan kategori kini
-     * punya id stabil. Tanpa pengisian ini, rename/hapus kategori tidak bisa efek ke
-     * transaksi lama. Idempoten: hanya baris dengan categoryId kosong yang disentuh.
-     * M20: satu statement SQL, bukan satu UPDATE per baris.
+     * Idempoten: baris yang sudah benar tidak disentuh.
      */
-    suspend fun backfillCategoryIds(): Int = dao.backfillCategoryIdsFromCategories()
+    suspend fun backfillCategoryIds(): Int {
+        val now = System.currentTimeMillis()
+        var repaired = 0
+        // Nama lama bawaan v8 -> v9. Kategori tujuan dicari lewat id legacy, jadi
+        // tetap benar walau kategori itu sudah di-rename lagi oleh user.
+        CategoryMigration.RENAMED_DEFAULTS.keys.forEach { oldName ->
+            repaired += dao.repairRenamedCategoryOnRecords(
+                type = CategoryMigration.TYPE_EXPENSE,
+                oldName = oldName,
+                legacyId = CategoryMigration.legacyId(CategoryMigration.TYPE_EXPENSE, oldName),
+                now = now
+            )
+        }
+        return repaired + dao.backfillCategoryIdsFromCategories()
+    }
 
     fun getTransactionsByMonth(year: Int, month: Int): Flow<List<FinancialRecord>> = dao.getTransactionsByMonth(year, month)
 
