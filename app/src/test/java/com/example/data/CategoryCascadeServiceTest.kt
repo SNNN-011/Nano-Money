@@ -67,7 +67,14 @@ class CategoryCascadeServiceTest {
             )
         )
 
-        val changed = cascade.applyRename("cat:expense:makanan", "Kuliner")
+        val changed = cascade.applyRename(
+            Category(
+                id = "cat:expense:makanan",
+                name = "Makanan",
+                type = CategoryMigration.TYPE_EXPENSE
+            ),
+            "Kuliner"
+        )
         assertEquals(2, changed)
 
         val bakso = dao.findBySyncKey("t:test:Bakso")!!
@@ -105,11 +112,47 @@ class CategoryCascadeServiceTest {
     }
 
     @Test
+    fun rename_menjangkau_transaksi_lama_tanpa_category_id() = runBlocking {
+        val dao = db.financialRecordDao()
+        dao.insertAll(
+            listOf(
+                record("Bakso", "", "Makanan"),
+                record("Nasi", "cat:expense:makanan", "Makanan")
+            )
+        )
+
+        val changed = cascade.applyRename(
+            Category(
+                id = "cat:expense:makanan",
+                name = "Makanan",
+                type = CategoryMigration.TYPE_EXPENSE
+            ),
+            "Kuliner"
+        )
+        assertEquals(2, changed)
+
+        val bakso = dao.findBySyncKey("t:test:Bakso")!!
+        assertEquals("Kuliner", bakso.category)
+        assertEquals("categoryId lama harus ikut diisi", "cat:expense:makanan", bakso.categoryId)
+        assertEquals(SyncStatus.PENDING, bakso.syncStatus)
+    }
+
+    @Test
     fun transaksi_di_sampah_tidak_dikutik_cascade() = runBlocking {
         val dao = db.financialRecordDao()
         dao.insertAll(listOf(record("Bakso", "cat:expense:makanan", "Makanan", isDeleted = true)))
 
-        assertEquals(0, cascade.applyRename("cat:expense:makanan", "Kuliner"))
+        assertEquals(
+            0,
+            cascade.applyRename(
+                Category(
+                    id = "cat:expense:makanan",
+                    name = "Makanan",
+                    type = CategoryMigration.TYPE_EXPENSE
+                ),
+                "Kuliner"
+            )
+        )
 
         val bakso = dao.findBySyncKey("t:test:Bakso")!!
         assertEquals("Makanan", bakso.category)
