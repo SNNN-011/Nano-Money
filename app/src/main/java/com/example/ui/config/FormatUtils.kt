@@ -39,31 +39,59 @@ object FormatUtils {
     }
 
     /**
+     * Batas digit isian nominal. Diturunkan dari [FinancialRecordRepository.MAX_AMOUNT]
+     * supaya form tidak menolak nominal yang sebenarnya masih valid (12 digit).
+     */
+    val MAX_AMOUNT_DIGITS: Int = com.example.data.FinancialRecordRepository.MAX_AMOUNT.toString().length
+
+    /**
      * Format number input while preserving cursor position.
-     * Returns a TextFieldValue with the cursor placed after the same digit the user was editing.
+     *
+     * Kursor diletakkan tepat SETELAH digit ke-N yang sedang diedit, bukan di
+     * posisi digit berikutnya. Kalau diletakkan di digit berikutnya, kursor
+     * mendarat setelah pemisah ribuan; backspace berikutnya hanya menghapus
+     * pemisah itu dan formatter menambahkannya lagi, sehingga digit sebelumnya
+     * seolah-olah tidak bisa dihapus.
      */
     fun formatInputNumberPreserveCursor(fieldValue: TextFieldValue): TextFieldValue {
         val oldText = fieldValue.text
         val cursorPos = fieldValue.selection.start.coerceIn(0, oldText.length)
         val digitsBeforeCursor = oldText.substring(0, cursorPos).count { it.isDigit() }
-        val cleanInput = oldText.replace(".", "").replace(",", "")
+        // Buang semua karakter selain digit: tempel "Rp 50.000" atau koma tidak
+        // boleh menyisakan huruf di isian yang hanya menerima nominal bulat.
+        val cleanInput = oldText.filter { it.isDigit() }
         if (cleanInput.isEmpty()) return TextFieldValue("", TextRange(0))
-        if (!cleanInput.all { it.isDigit() }) return fieldValue
         val formatted = formatInputNumber(cleanInput)
         var digitCount = 0
-        var newCursorPos = formatted.length
+        var newCursorPos = if (digitsBeforeCursor == 0) 0 else formatted.length
         for (i in formatted.indices) {
             if (formatted[i].isDigit()) {
                 digitCount++
-                if (digitCount > digitsBeforeCursor) {
-                    newCursorPos = i
+                if (digitCount == digitsBeforeCursor) {
+                    newCursorPos = i + 1
                     break
                 }
             }
-            if (i == formatted.length - 1) newCursorPos = formatted.length
         }
         return TextFieldValue(formatted, TextRange(newCursorPos))
     }
+
+    /**
+     * Format + validasi isian nominal dalam satu langkah.
+     *
+     * Mengembalikan null bila jumlah digit melebihi batas, supaya pemanggil tidak
+     * perlu mengulang logika "hitung digit, tolak kalau kebanyakan" di tiap form.
+     */
+    fun formatAmountInput(
+        fieldValue: TextFieldValue,
+        maxDigits: Int = MAX_AMOUNT_DIGITS
+    ): TextFieldValue? {
+        val next = formatInputNumberPreserveCursor(fieldValue)
+        return if (next.text.count { it.isDigit() } <= maxDigits) next else null
+    }
+
+    /** Digit mentah dari isian nominal, tanpa pemisah ribuan. */
+    fun amountDigits(text: String): String = text.filter { it.isDigit() }
 
     fun formatRupiah(amount: Long): String {
         return try {
