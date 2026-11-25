@@ -38,6 +38,7 @@ import com.example.ui.components.EditorialButton
 import com.example.ui.components.EditorialButtonStyle
 import com.example.ui.components.EditorialDialog
 import com.example.ui.components.EditorialDialogCard
+import com.example.ui.components.EditorialNumberField
 import com.example.ui.components.EditorialPill
 import com.example.ui.components.EditorialTextField
 import com.example.ui.components.Eyebrow
@@ -644,12 +645,9 @@ fun MonthlyBudgetDialog(
                 OutlinedTextField(
                     value = budgetInput,
                     onValueChange = { field ->
-                        // M12: sama seperti field transaksi — hanya digit + pemisah ribuan
-                        // yang boleh masuk; huruf/koma ditolak, bukan ditampilkan apa adanya.
-                        val clean = field.text.replace(".", "")
-                        if (clean.length <= 11 && (clean.isEmpty() || clean.all { it.isDigit() })) {
-                            budgetInput = FormatUtils.formatInputNumberPreserveCursor(field)
-                        }
+                        // Sama seperti field transaksi: hanya digit, kursor terjaga,
+                        // dan batas 12 digit ditangani satu helper.
+                        FormatUtils.formatAmountInput(field)?.let { budgetInput = it }
                         budgetError = null
                     },
                     label = { Text("Batas Anggaran (Rupiah)", style = MaterialTheme.typography.bodyMedium) },
@@ -971,11 +969,11 @@ fun MonthlyBudgetDialog(
                                     OutlinedTextField(
                                         value = localState.value,
                                         onValueChange = { field ->
-                                            // M12: hanya digit; huruf/koma tidak pernah tampil.
-                                            val clean = field.text.replace(".", "")
-                                            if (clean.length <= 11 && (clean.isEmpty() || clean.all { it.isDigit() })) {
-                                                localState.value = FormatUtils.formatInputNumberPreserveCursor(field)
-                                                localCategoryBudgets[category] = clean
+                                            // Hanya digit, kursor terjaga, batas 12 digit.
+                                            FormatUtils.formatAmountInput(field)?.let { next ->
+                                                localState.value = next
+                                                localCategoryBudgets[category] =
+                                                    FormatUtils.amountDigits(next.text)
                                             }
                                         },
                                         placeholder = {
@@ -1168,10 +1166,8 @@ fun RecurringTransactionManagementDialog(
 
     // Form states
     var descInput by remember { mutableStateOf("") }
-    // Jumlah disimpan sebagai teks bergaya "1.500.000"; kursor otomatis ke ujung
-    // saat menyunting di tengah, cukup untuk kolom angka maksimal 11 digit.
-    // ponytail: kalau kursor perlu presisi, pakai formatInputNumberPreserveCursor
-    // + TextFieldValue seperti kolom anggaran.
+    // Jumlah disimpan sebagai digit mentah; EditorialNumberField yang mengurus
+    // tampilan "1.500.000" dan posisi kursor.
     var amountInput by remember { mutableStateOf("") }
     var typeInput by remember { mutableStateOf("expense") } // "income" or "expense"
 
@@ -1277,17 +1273,10 @@ fun RecurringTransactionManagementDialog(
                     }
 
                     LabeledField(label = "Jumlah (Rp)") {
-                        EditorialTextField(
+                        EditorialNumberField(
                             value = amountInput,
-                            onValueChange = { text ->
-                                // M12: hanya digit + pemisah ribuan; huruf/koma ditolak sejak awal.
-                                val clean = text.replace(".", "")
-                                if (clean.length <= 11 && (clean.isEmpty() || clean.all { it.isDigit() })) {
-                                    amountInput = FormatUtils.formatInputNumber(clean)
-                                }
-                            },
+                            onValueChange = { amountInput = it },
                             placeholder = "0",
-                            keyboardType = KeyboardType.Number,
                             testTag = "recurring_amount_input"
                         )
                     }
@@ -1467,7 +1456,7 @@ fun RecurringTransactionManagementDialog(
             // antar anak, jadi spacer ini bikin celahnya jadi 32 dp.
             if (isAddingNew) {
                 // M12: validasi live; tombol simpan nonaktif sampai semua nilai valid.
-                val recurringAmount = amountInput.replace(".", "").trim().toLongOrNull()
+                val recurringAmount = amountInput.trim().toLongOrNull()
                 val recurringDay = dayInput.trim().toIntOrNull()
                 val recurringFormValid = descInput.trim().isNotEmpty() &&
                     recurringAmount != null &&
