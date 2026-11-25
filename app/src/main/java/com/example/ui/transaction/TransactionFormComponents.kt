@@ -201,10 +201,9 @@ fun TransactionFormCard(
                 value = fieldValue,
                 onValueChange = { raw ->
                     // Posisi kursor dipertahankan lewat pemformat yang sama
-                    // dengan isian nominal di tempat lain, supaya menyisipkan
-                    // angka di tengah tidak melempar kursor ke ujung.
-                    val next = FormatUtils.formatInputNumberPreserveCursor(raw)
-                    if (next.text.count { it.isDigit() } <= 11) {
+                    // dengan isian nominal di tempat lain. Format + batas digit
+                    // ditangani satu helper supaya semua form konsisten.
+                    FormatUtils.formatAmountInput(raw)?.let { next ->
                         fieldValue = next
                         onAmountChanged(next.text)
                     }
