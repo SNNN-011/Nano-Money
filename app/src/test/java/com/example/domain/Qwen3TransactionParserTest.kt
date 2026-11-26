@@ -20,8 +20,10 @@ class Qwen3TransactionParserTest {
 
     private class FakeEngine(var response: String?) : LlmEngine {
         var lastPrompt: String? = null
+        var lastMaxNewTokens: Int? = null
         override suspend fun generate(prompt: String, maxNewTokens: Int): String? {
             lastPrompt = prompt
+            lastMaxNewTokens = maxNewTokens
             return response
         }
     }
@@ -217,5 +219,29 @@ class Qwen3TransactionParserTest {
         val items = (result as RequestResult.Success).data
         assertEquals(15000L, items[0].amount)
         assertEquals(18000L, items[1].amount)
+    }
+
+    /**
+     * Syarat warm-up berguna: blok prompt sistem harus identik dengan yang
+     * dipakai pesan asli, supaya cache KV native bisa dipakai ulang. Kalau
+     * blok system berbeda, warm-up cuma memindahkan load model, bukan prefill.
+     */
+    @Test
+    fun `warm up memakai prompt sistem yang sama dengan parse`() = runTest {
+        val engine = FakeEngine(null)
+        val p = parser(engine)
+
+        p.warmUp(income, expense)
+        val warmPrompt = engine.lastPrompt!!
+        assertEquals(1, engine.lastMaxNewTokens)
+
+        engine.response = """[{"a":5000,"t":"e","c":"Makanan & Minuman","d":"Es Krim"}]"""
+        p.parse("es krim 5k", null, income, expense)
+        val parsePrompt = engine.lastPrompt!!
+
+        // Prefix bersama harus mencakup seluruh blok system + pembuka giliran user.
+        val systemEnd = parsePrompt.indexOf("<|im_start|>user")
+        assertTrue(systemEnd > 0)
+        assertEquals(parsePrompt.substring(0, systemEnd), warmPrompt.substring(0, systemEnd))
     }
 }

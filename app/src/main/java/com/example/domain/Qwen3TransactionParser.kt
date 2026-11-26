@@ -23,6 +23,15 @@ class Qwen3TransactionParser(private val engine: LlmEngine) {
     private companion object {
         /** Model dilatih maksimal ~4 transaksi per kalimat; batas longgar untuk output ngawur. */
         const val MAX_ITEMS = 8
+
+        /** Teks user dummy untuk warm-up; isinya tidak pernah dipakai model. */
+        const val WARMUP_USER_TEXT = "halo"
+
+        /**
+         * Warm-up hanya butuh prefill prompt sistem + satu token. Jatah token
+         * besar di sini hanya akan membakar CPU tanpa menambah manfaat cache.
+         */
+        const val WARMUP_MAX_NEW_TOKENS = 1
     }
 
     suspend fun parse(
@@ -39,17 +48,9 @@ class Qwen3TransactionParser(private val engine: LlmEngine) {
             inputText
         }
 
-        // Nama kategori dikirim tanpa prefix emoji, persis daftar training.
-        val incomeNames = incomeCategories
-            .map { CategoryIconMapper.extractEmojiAndLabel(it).second }
-            .filter { it.isNotBlank() }.distinct()
-        val expenseNames = expenseCategories
-            .map { CategoryIconMapper.extractEmojiAndLabel(it).second }
-            .filter { it.isNotBlank() }.distinct()
-
-        val anchor = System.currentTimeMillis()
-        val system = Qwen3Prompt.buildSystem(anchor, incomeNames, expenseNames)
-        val prompt = Qwen3Prompt.wrapChat(system, userPart)
+        // Nama kategori + system prompt dibangun di satu tempat supaya warm-up
+        // dan parse memakai prompt sistem yang persis sama (syarat cache KV).
+        val prompt = buildPrompt(userPart, incomeCategories, expenseCategories)
 
         val raw = try {
             engine.generate(prompt, Qwen3Config.MAX_NEW_TOKENS)
@@ -163,6 +164,49 @@ class Qwen3TransactionParser(private val engine: LlmEngine) {
             )
         }
         return RequestResult.Success(results)
+    }
+
+    /**
+     * Merakit prompt lengkap (system + user) persis format training.
+     *
+     * Satu jalur untuk [parse] dan [warmUp]: kalau keduanya merakit prompt
+     * sendiri-sendiri, blok system bisa berbeda sedikit dan cache KV native
+     * tidak nyambung.
+     */
+    private fun buildPrompt(
+        userPart: String,
+        incomeCategories: List<String>,
+        expenseCategories: List<String>
+    ): String {
+        // Nama kategori dikirim tanpa prefix emoji, persis daftar training.
+        val incomeNames = incomeCategories
+            .map { CategoryIconMapper.extractEmojiAndLabel(it).second }
+            .filter { it.isNotBlank() }.distinct()
+        val expenseNames = expenseCategories
+            .map { CategoryIconMapper.extractEmojiAndLabel(it).second }
+            .filter { it.isNotBlank() }.distinct()
+
+        val system = Qwen3Prompt.buildSystem(System.currentTimeMillis(), incomeNames, expenseNames)
+        return Qwen3Prompt.wrapChat(system, userPart)
+    }
+
+    /**
+     * Memanaskan mesin + cache prefix KV tanpa memakai hasilnya.
+     *
+     * Yang mahal di pesan pertama adalah load model (~396 MB ke heap) dan
+     * prefill prompt sistem. Warm-up mengerjakan keduanya lebih awal, lalu
+     * pesan user pertama hanya perlu prefill bagian pesannya sendiri.
+     *
+     * Best-effort: gagal warm-up tidak boleh mengganggu apa pun, jadi semua
+     * kegagalan ditelan di sini.
+     */
+    suspend fun warmUp(incomeCategories: List<String>, expenseCategories: List<String>) {
+        runCatching {
+            engine.generate(
+                buildPrompt(WARMUP_USER_TEXT, incomeCategories, expenseCategories),
+                WARMUP_MAX_NEW_TOKENS
+            )
+        }
     }
 
     /** Model kadang membungkus array dengan prose/code fence; ambil [ ... ] terluar. */

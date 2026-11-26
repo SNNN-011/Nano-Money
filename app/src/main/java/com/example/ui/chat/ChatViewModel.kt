@@ -101,6 +101,55 @@ class ChatViewModel(
 
     private var downloadJob: Job? = null
 
+    init {
+        warmUpLocalEngineIfReady()
+    }
+
+    /**
+     * Menyalakan model lokal lebih awal supaya pesan pertama user tidak menunggu
+     * load 396 MB + prefill prompt sistem.
+     *
+     * Hanya jalan bila engine lokal dipilih, model sudah terunduh, dan perangkat
+     * bukan kelas RAM rendah. Sengaja TIDAK lewat [sendMessage]: tidak ada bubble
+     * chat, tidak ada indikator mengetik, dan [_isAiProcessing] tidak disentuh.
+     *
+     * ponytail: satu warm-up per proses (ViewModel dibuat sekali per proses).
+     * Kalau baterai jadi masalah, batasi lewat pref "terakhir pakai AI lokal".
+     */
+    private fun warmUpLocalEngineIfReady() {
+        if (_engineMode.value != com.example.ui.config.Qwen3Config.ENGINE_QWEN3) return
+        if (downloadManager.state.value !is com.example.data.local.ModelState.Ready) return
+        if (isLowRamDevice()) return
+
+        viewModelScope.launch {
+            // Beri napas ke frame pertama dan pemuatan dashboard dulu.
+            kotlinx.coroutines.delay(1_500)
+            if (_engineMode.value != com.example.ui.config.Qwen3Config.ENGINE_QWEN3) return@launch
+            if (_isAiProcessing.value) return@launch
+
+            // Kategori dibaca langsung dari Room, bukan menunggu StateFlow:
+            // prompt sistem memuat daftar kategori, dan kalau warm-up memakai
+            // daftar kosong sementara pesan asli sudah terisi, cache prefix
+            // putus di tengah blok sistem (terukur: cache 198/339 token).
+            val income = activeCategories("income")
+            val expense = activeCategories("expense")
+
+            val started = System.currentTimeMillis()
+            qwenParser.warmUp(income, expense)
+            com.example.util.SecureLog.i(
+                "ChatVM",
+                "warm-up AI lokal ${System.currentTimeMillis() - started} ms"
+            )
+        }
+    }
+
+    /** RAM kelas rendah tidak sanggup menahan model ±0,8 GB selama app hidup. */
+    private fun isLowRamDevice(): Boolean {
+        val am = application.getSystemService(android.content.Context.ACTIVITY_SERVICE)
+            as android.app.ActivityManager
+        return am.isLowRamDevice || am.memoryClass < 256
+    }
+
     /** Sisa transaksi dari jawaban array Qwen3; dikonfirmasi satu per satu. */
     private val _pendingQueue = MutableStateFlow<List<ExtractionResult>>(emptyList())
     private var queueUserText = ""
