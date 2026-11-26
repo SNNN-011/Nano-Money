@@ -1,6 +1,9 @@
 package com.example.ui.config
 
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
@@ -27,5 +30,68 @@ class FormatUtilsTest {
     @Test
     fun `di_bawah_seribu_memakai_format_rupiah_biasa`() {
         assertEquals("Rp 500", FormatUtils.formatRupiahCompact(500L))
+    }
+
+    @Test
+    fun `kursor_diletakkan_setelah_digit_yang_diedit_bukan_setelah_pemisah`() {
+        // Hasil backspace digit "4" dari 1.234.567: kursor harus berhenti setelah
+        // digit "3", bukan setelah titik. Kalau setelah titik, backspace berikutnya
+        // hanya menghapus titik dan formatter menambahkannya lagi.
+        val result = FormatUtils.formatInputNumberPreserveCursor(
+            TextFieldValue("1.23.567", TextRange(4))
+        )
+
+        assertEquals(FormatUtils.formatInputNumber("123567"), result.text)
+        assertEquals(3, result.selection.start)
+    }
+
+    @Test
+    fun `sisip_di_tengah_menaruh_kursor_setelah_digit_baru`() {
+        // Menyisipkan "9" setelah titik pada 1.234.
+        val result = FormatUtils.formatInputNumberPreserveCursor(
+            TextFieldValue("1.9234", TextRange(3))
+        )
+
+        assertEquals(FormatUtils.formatInputNumber("19234"), result.text)
+        assertEquals(2, result.selection.start)
+    }
+
+    @Test
+    fun `mengetik_di_akhir_kursor_tetap_di_akhir`() {
+        val result = FormatUtils.formatInputNumberPreserveCursor(
+            TextFieldValue("1234567", TextRange(7))
+        )
+
+        assertEquals(FormatUtils.formatInputNumber("1234567"), result.text)
+        assertEquals(result.text.length, result.selection.start)
+    }
+
+    @Test
+    fun `batas_digit_isian_mengikuti_nominal_maksimum`() {
+        assertEquals(12, FormatUtils.MAX_AMOUNT_DIGITS)
+    }
+
+    @Test
+    fun `karakter_selain_digit_dibuang_bukan_dibiarkan`() {
+        val result = FormatUtils.formatInputNumberPreserveCursor(
+            TextFieldValue("Rp 50.000", TextRange(9))
+        )
+
+        assertEquals(FormatUtils.formatInputNumber("50000"), result.text)
+        assertEquals(FormatUtils.amountDigits("Rp 50.000"), "50000")
+    }
+
+    @Test
+    fun `format_amount_input_menolak_lebih_dari_batas_digit`() {
+        val duaBelas = "9".repeat(FormatUtils.MAX_AMOUNT_DIGITS)
+        val tigaBelas = "9".repeat(FormatUtils.MAX_AMOUNT_DIGITS + 1)
+
+        assertEquals(
+            FormatUtils.formatInputNumber(duaBelas),
+            FormatUtils.formatAmountInput(TextFieldValue(duaBelas, TextRange(duaBelas.length)))?.text
+        )
+        assertNull(
+            FormatUtils.formatAmountInput(TextFieldValue(tigaBelas, TextRange(tigaBelas.length)))
+        )
     }
 }

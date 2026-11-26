@@ -67,6 +67,7 @@ import com.example.ui.components.DashedDivider
 import com.example.ui.components.EditorialButton
 import com.example.ui.components.EditorialButtonStyle
 import com.example.ui.components.EditorialDialog
+import com.example.ui.components.EditorialNumberField
 import com.example.ui.components.EditorialPill
 import com.example.ui.components.EditorialTextField
 import com.example.ui.components.Eyebrow
@@ -858,14 +859,27 @@ private fun PendingTransactionSheet(
 
             // Nominal jadi isian paling menonjol: angka serif besar di tengah.
             LabeledField(label = "Jumlah (Rp)") {
-                val amtStr = if (pending.amount == null || pending.amount == 0L) "" else FormatUtils.formatInputNumber(pending.amount.toString())
-                val amtFieldValue = remember(amtStr) { TextFieldValue(amtStr, TextRange(amtStr.length)) }
+                val amtStr = if (pending.amount == null || pending.amount == 0L) "" else pending.amount.toString()
+                var amtFieldValue by remember {
+                    val initial = FormatUtils.formatInputNumber(amtStr)
+                    mutableStateOf(TextFieldValue(initial, TextRange(initial.length)))
+                }
+                LaunchedEffect(amtStr) {
+                    val expected = FormatUtils.formatInputNumber(amtStr)
+                    if (amtFieldValue.text != expected) {
+                        amtFieldValue = TextFieldValue(expected, TextRange(expected.length))
+                    }
+                }
                 BasicTextField(
                     value = amtFieldValue,
                     onValueChange = { field ->
-                        val clean = field.text.replace(".", "")
-                        if (clean.length <= 11 && (clean.isEmpty() || clean.all { it.isDigit() })) {
-                            viewModel.updatePendingTransaction(pending.copy(amount = clean.toLongOrNull() ?: 0L))
+                        FormatUtils.formatAmountInput(field)?.let { next ->
+                            amtFieldValue = next
+                            viewModel.updatePendingTransaction(
+                                pending.copy(
+                                    amount = FormatUtils.amountDigits(next.text).toLongOrNull() ?: 0L
+                                )
+                            )
                         }
                     },
                     textStyle = MaterialTheme.typography.displaySmall.copy(color = Ink, textAlign = TextAlign.Center),
@@ -1130,22 +1144,17 @@ private fun PendingReceiptSheet(
                         }
 
                         LabeledField(label = "Jumlah (Rp)") {
-                            val grpAmtStr = if (grp.amount == 0L) "" else FormatUtils.formatInputNumber(grp.amount.toString())
-                            EditorialTextField(
-                                value = grpAmtStr,
-                                onValueChange = { field ->
-                                    val clean = field.replace(".", "")
-                                    if (clean.length <= 11 && (clean.isEmpty() || clean.all { it.isDigit() })) {
-                                        val updated = receipt.grouped.toMutableList()
-                                        updated[index] = grp.copy(amount = clean.toLongOrNull() ?: 0L)
-                                        viewModel.updatePendingReceipt(
-                                            receipt.copy(grouped = updated, total = updated.sumOf { it.amount })
-                                        )
-                                    }
+                            EditorialNumberField(
+                                value = if (grp.amount == 0L) "" else grp.amount.toString(),
+                                onValueChange = { digits ->
+                                    val updated = receipt.grouped.toMutableList()
+                                    updated[index] = grp.copy(amount = digits.toLongOrNull() ?: 0L)
+                                    viewModel.updatePendingReceipt(
+                                        receipt.copy(grouped = updated, total = updated.sumOf { it.amount })
+                                    )
                                 },
                                 placeholder = "0",
-                                testTag = "receipt_item_amount_input_$index",
-                                keyboardType = KeyboardType.Number
+                                testTag = "receipt_item_amount_input_$index"
                             )
                         }
 

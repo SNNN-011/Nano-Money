@@ -30,6 +30,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,12 +47,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.example.ui.config.FormatUtils
 import com.example.ui.theme.BurntOrange
 import com.example.ui.theme.CardCore
 import com.example.ui.theme.CardVeil
@@ -478,6 +482,77 @@ fun EditorialTextField(
                 contentAlignment = Alignment.CenterStart
             ) {
                 if (value.isEmpty()) {
+                    Text(
+                        text = placeholder,
+                        color = InkMuted,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1
+                    )
+                }
+                innerTextField()
+            }
+        }
+    )
+}
+
+/**
+ * Isian nominal dalam kotak editorial yang sama dengan [EditorialTextField].
+ *
+ * [value] adalah digit mentah tanpa pemisah; tampilan dan kursor diurus di sini
+ * memakai formatter yang sama dengan form transaksi, jadi menyunting di tengah
+ * tidak melempar kursor ke ujung.
+ */
+@Composable
+fun EditorialNumberField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    testTag: String,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(CornerRadius.md)
+    var focused by remember { mutableStateOf(false) }
+
+    val initialText = FormatUtils.formatInputNumber(value)
+    var fieldValue by remember {
+        mutableStateOf(TextFieldValue(initialText, TextRange(initialText.length)))
+    }
+    // Nilai bisa berubah dari luar (reset form / data AI), jadi sinkronkan hanya
+    // bila berbeda; jangan sentuh kursor saat user sedang mengetik.
+    LaunchedEffect(value) {
+        val expected = FormatUtils.formatInputNumber(value)
+        if (fieldValue.text != expected) {
+            fieldValue = TextFieldValue(expected, TextRange(expected.length))
+        }
+    }
+
+    BasicTextField(
+        value = fieldValue,
+        onValueChange = { raw ->
+            FormatUtils.formatAmountInput(raw)?.let { next ->
+                fieldValue = next
+                onValueChange(FormatUtils.amountDigits(next.text))
+            }
+        },
+        textStyle = MaterialTheme.typography.bodyMedium.copy(color = Ink),
+        cursorBrush = SolidColor(BurntOrange),
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        modifier = modifier
+            .fillMaxWidth()
+            .height(FieldHeight)
+            .clip(shape)
+            .background(CreamRaised)
+            .border(1.dp, if (focused) BurntOrange else HairlineStrong, shape)
+            .onFocusChanged { focused = it.isFocused }
+            .padding(horizontal = Spacing.md, vertical = Spacing.sm)
+            .testTag(testTag),
+        decorationBox = { innerTextField ->
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                if (fieldValue.text.isEmpty()) {
                     Text(
                         text = placeholder,
                         color = InkMuted,

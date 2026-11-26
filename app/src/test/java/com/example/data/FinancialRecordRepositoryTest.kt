@@ -152,6 +152,53 @@ class FinancialRecordRepositoryTest {
     }
 
     @Test
+    fun backfill_memperbaiki_nama_bawaan_lama_sebelum_v9() = runBlocking {
+        // Kondisi nyata setelah migrasi v9 + user rename lagi: kategori bawaan
+        // ber-id legacy sudah bernama baru, tapi transaksi lama masih menyimpan
+        // nama lama dan/atau categoryId kosong.
+        db.categoryDao().upsertAll(
+            listOf(
+                Category(id = "cat:expense:makanan", name = "Kuliner", type = CategoryMigration.TYPE_EXPENSE),
+                Category(id = "cat:expense:custom", name = "Makanan", type = CategoryMigration.TYPE_EXPENSE)
+            )
+        )
+        fun legacy(desc: String, categoryId: String, isDeleted: Boolean = false) = FinancialRecord(
+            description = desc,
+            amount = 25_000L,
+            type = "expense",
+            category = "Makanan",
+            categoryId = categoryId,
+            date = 1L,
+            notes = "",
+            isDeleted = isDeleted,
+            updatedAt = 1L,
+            syncKey = "t:legacy:$desc",
+            syncStatus = SyncStatus.SYNCED
+        )
+        db.financialRecordDao().insertAll(
+            listOf(
+                legacy("kosong", ""),
+                legacy("berid", "cat:expense:makanan"),
+                legacy("sampah", "", isDeleted = true),
+                legacy("custom", "cat:expense:custom")
+            )
+        )
+
+        val fixed = repo.backfillCategoryIds()
+
+        assertEquals("tiga baris bawaan lama yang diperbaiki", 3, fixed)
+        listOf("kosong", "berid", "sampah").forEach { desc ->
+            val row = db.financialRecordDao().findBySyncKey("t:legacy:$desc")!!
+            assertEquals("Kuliner", row.category)
+            assertEquals("cat:expense:makanan", row.categoryId)
+        }
+        // Kategori buatan user bernama sama tidak boleh ikut diambil alih.
+        val custom = db.financialRecordDao().findBySyncKey("t:legacy:custom")!!
+        assertEquals("Makanan", custom.category)
+        assertEquals("cat:expense:custom", custom.categoryId)
+    }
+
+    @Test
     fun apply_remote_mencocokkan_lewat_sync_key_bukan_id_lokal() = runBlocking {
         val localId = repo.insert(draft("Makanan")).toInt()
         val local = db.financialRecordDao().findById(localId)!!

@@ -94,12 +94,52 @@ interface FinancialRecordDao {
     @Query("UPDATE financial_records SET syncStatus = 1, updatedAt = :now")
     suspend fun markAllPendingForRestore(now: Long)
 
-    /** Rename kategori ikut mengubah nama yang tersimpan di transaksi (categoryId tetap). */
+    /**
+     * Rename kategori ikut mengubah nama yang tersimpan di transaksi.
+     *
+     * Baris lama yang belum punya categoryId dicocokkan lewat tipe + nama lama,
+     * sekaligus diisi categoryId-nya supaya rename berikutnya tetap nyambung.
+     */
     @Query(
-        "UPDATE financial_records SET category = :newName, updatedAt = :now, syncStatus = 1 " +
-            "WHERE categoryId = :categoryId AND isDeleted = 0"
+        "UPDATE financial_records SET category = :newName, categoryId = :categoryId, " +
+            "updatedAt = :now, syncStatus = 1 " +
+            "WHERE isDeleted = 0 AND (categoryId = :categoryId OR " +
+            "(categoryId = '' AND type = :type AND category = :oldName COLLATE NOCASE))"
     )
-    suspend fun renameCategoryOnRecords(categoryId: String, newName: String, now: Long): Int
+    suspend fun renameCategoryOnRecords(
+        categoryId: String,
+        type: String,
+        oldName: String,
+        newName: String,
+        now: Long
+    ): Int
+
+    /**
+     * Perbaikan data untuk rename bawaan v8 -> v9 ("Makanan", "Tagihan") yang dulu
+     * hanya mengubah tabel categories. Transaksi lama masih menyimpan nama lama
+     * dan/atau categoryId kosong; tanpa perbaikan ini rename berikutnya melewatinya.
+     *
+     * Nama tujuan diambil dari baris kategori ber-id legacy, bukan dari nama baru
+     * v9: kategori itu mungkin sudah di-rename lagi oleh user (mis. "Makanan &
+     * Minuman" -> "Kuliner"). Hanya baris yang memang menunjuk id legacy tersebut
+     * yang disentuh, dan hanya bila kategorinya masih aktif.
+     */
+    @Query(
+        "UPDATE financial_records SET " +
+            "category = (SELECT c.name FROM categories c WHERE c.id = :legacyId AND c.isDeleted = 0 LIMIT 1), " +
+            "categoryId = :legacyId, updatedAt = :now, syncStatus = 1 " +
+            "WHERE type = :type AND category = :oldName COLLATE NOCASE " +
+            "AND (categoryId = '' OR categoryId = :legacyId) AND EXISTS (" +
+            "SELECT 1 FROM categories c WHERE c.id = :legacyId AND c.isDeleted = 0) " +
+            "AND (categoryId = '' OR category <> (" +
+            "SELECT c.name FROM categories c WHERE c.id = :legacyId AND c.isDeleted = 0 LIMIT 1))"
+    )
+    suspend fun repairRenamedCategoryOnRecords(
+        type: String,
+        oldName: String,
+        legacyId: String,
+        now: Long
+    ): Int
 
     /** Kategori dihapus: transaksinya pindah ke kategori pengganti (Lainnya). */
     @Query(
