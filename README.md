@@ -41,6 +41,12 @@ Nano Money kini memakai tema visual **Editorial Cream** yang terang, hangat, dan
 * **Batas Anggaran Bulanan (Monthly Limit)**: Menetapkan batas atas total pengeluaran Anda.
 * **Anggaran Khusus Kategori (Category Limits)**: Mengontrol pengeluaran di bawah sektor atau kategori spesifik (Makanan, Belanja, Hiburan, dll.) lengkap dengan indikator grafis berupa persentase pemakaian dan pemberitahuan batas kritis.
 
+### 🏷️ 2b. Kategori & Input Nominal yang Konsisten
+* **Rename kategori merambat ke riwayat**: ID kategori tetap stabil, jadi rename langsung memperbarui nama di semua transaksi aktif—termasuk transaksi lama yang belum punya `categoryId` (dicocokkan lewat tipe + nama lama). Anggaran tetap tertaut karena disimpan per `categoryId`.
+* **Repair data migrasi v8 → v9**: transaksi yang masih menyimpan nama bawaan lama (`Makanan`, `Tagihan`) diperbaiki otomatis saat aplikasi dibuka, termasuk bila kategorinya sudah di-rename lagi oleh user.
+* **Hapus kategori atomik**: soft delete kategori, pemindahan transaksi ke kategori pengganti, dan pencabutan anggaran berjalan dalam satu transaksi Room—gagal di tengah berarti tidak ada perubahan setengah jalan.
+* **Isian nominal konsisten**: form transaksi, chat, item struk, batas anggaran, dan transaksi rutin hanya menerima digit; tempelan seperti `Rp 50.000` dibersihkan, pemisah ribuan mengikuti locale, kursor tidak melompat saat menyunting di tengah, dan batas 12 digit mengikuti `MAX_AMOUNT`.
+
 ### 📄 3. Ekspor Laporan PDF Profesional
 * **Android Native Canvas Generator**: Menghasilkan dokumen laporan fisik berformat `.pdf` berkualitas tinggi tanpa ketergantungan library pihak ketiga yang besar.
 * **Sinkronisasi Filter Aktif**: Data finansial yang diekspor disesuaikan secara dinamis dengan filter aktif pada UI (pilihan rentang tanggal atau filter kategori khusus) guna menjamin kesesuaian dokumen yang diunduh.
@@ -52,7 +58,7 @@ Nano Money kini memakai tema visual **Editorial Cream** yang terang, hangat, dan
 * **Sinkron ke Cloud**: Setiap transaksi yang dipulihkan langsung diunggah ulang ke Firestore dengan `isDeleted = false` agar tidak terhapus kembali oleh sinkronisasi.
 
 ### ☁️ 5. Sinkronisasi Cloud & Pencadangan
-* **Sinkronisasi Realtime (Firestore)**: Data tersinkron antar perangkat yang terhubung ke akun Google yang sama. Saat terjadi konflik dengan id yang sama, versi dari cloud menjadi acuan.
+* **Sinkronisasi Realtime (Firestore)**: Data tersinkron antar perangkat yang terhubung ke akun Google yang sama. Saat terjadi konflik, versi dengan `updatedAt` terbaru yang menang, bukan otomatis versi cloud.
 * **Export / Import Excel & PDF**: Ekspor data ke berkas `.csv` dan laporan `.pdf`, serta impor kembali dari berkas `.csv`.
 * **Backup Database Lokal (fitur tersembunyi)**: UI pencadangan ke penyimpanan internal dinonaktifkan lewat flag `SHOW_LOCAL_BACKUP_UI` di `DatabaseBackupSection.kt`. Kode dan parameternya tetap utuh; cukup ubah flag tersebut menjadi `true` untuk menghidupkan kembali.
 * **Snapshot Konsisten (VACUUM INTO)**: Database berjalan pada journal mode WAL, di mana transaksi terbaru bisa berada di file `-wal` dan tidak ikut ter-copy. Cadangan memakai `VACUUM INTO` agar menghasilkan snapshot lengkap tanpa harus menutup database.
