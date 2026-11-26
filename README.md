@@ -41,6 +41,12 @@ Nano Money kini memakai tema visual **Editorial Cream** yang terang, hangat, dan
 * **Batas Anggaran Bulanan (Monthly Limit)**: Menetapkan batas atas total pengeluaran Anda.
 * **Anggaran Khusus Kategori (Category Limits)**: Mengontrol pengeluaran di bawah sektor atau kategori spesifik (Makanan, Belanja, Hiburan, dll.) lengkap dengan indikator grafis berupa persentase pemakaian dan pemberitahuan batas kritis.
 
+### 🏷️ 2b. Kategori & Input Nominal yang Konsisten
+* **Rename kategori merambat ke riwayat**: ID kategori tetap stabil, jadi rename langsung memperbarui nama di semua transaksi aktif—termasuk transaksi lama yang belum punya `categoryId` (dicocokkan lewat tipe + nama lama). Anggaran tetap tertaut karena disimpan per `categoryId`.
+* **Repair data migrasi v8 → v9**: transaksi yang masih menyimpan nama bawaan lama (`Makanan`, `Tagihan`) diperbaiki otomatis saat aplikasi dibuka, termasuk bila kategorinya sudah di-rename lagi oleh user.
+* **Hapus kategori atomik**: soft delete kategori, pemindahan transaksi ke kategori pengganti, dan pencabutan anggaran berjalan dalam satu transaksi Room—gagal di tengah berarti tidak ada perubahan setengah jalan.
+* **Isian nominal konsisten**: form transaksi, chat, item struk, batas anggaran, dan transaksi rutin hanya menerima digit; tempelan seperti `Rp 50.000` dibersihkan, pemisah ribuan mengikuti locale, kursor tidak melompat saat menyunting di tengah, dan batas 12 digit mengikuti `MAX_AMOUNT`.
+
 ### 📄 3. Ekspor Laporan PDF Profesional
 * **Android Native Canvas Generator**: Menghasilkan dokumen laporan fisik berformat `.pdf` berkualitas tinggi tanpa ketergantungan library pihak ketiga yang besar.
 * **Sinkronisasi Filter Aktif**: Data finansial yang diekspor disesuaikan secara dinamis dengan filter aktif pada UI (pilihan rentang tanggal atau filter kategori khusus) guna menjamin kesesuaian dokumen yang diunduh.
