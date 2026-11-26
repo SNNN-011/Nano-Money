@@ -58,7 +58,7 @@ Nano Money kini memakai tema visual **Editorial Cream** yang terang, hangat, dan
 * **Sinkron ke Cloud**: Setiap transaksi yang dipulihkan langsung diunggah ulang ke Firestore dengan `isDeleted = false` agar tidak terhapus kembali oleh sinkronisasi.
 
 ### ☁️ 5. Sinkronisasi Cloud & Pencadangan
-* **Sinkronisasi Realtime (Firestore)**: Data tersinkron antar perangkat yang terhubung ke akun Google yang sama. Saat terjadi konflik dengan id yang sama, versi dari cloud menjadi acuan.
+* **Sinkronisasi Realtime (Firestore)**: Data tersinkron antar perangkat yang terhubung ke akun Google yang sama. Saat terjadi konflik, versi dengan `updatedAt` terbaru yang menang, bukan otomatis versi cloud.
 * **Export / Import Excel & PDF**: Ekspor data ke berkas `.csv` dan laporan `.pdf`, serta impor kembali dari berkas `.csv`.
 * **Backup Database Lokal (fitur tersembunyi)**: UI pencadangan ke penyimpanan internal dinonaktifkan lewat flag `SHOW_LOCAL_BACKUP_UI` di `DatabaseBackupSection.kt`. Kode dan parameternya tetap utuh; cukup ubah flag tersebut menjadi `true` untuk menghidupkan kembali.
 * **Snapshot Konsisten (VACUUM INTO)**: Database berjalan pada journal mode WAL, di mana transaksi terbaru bisa berada di file `-wal` dan tidak ikut ter-copy. Cadangan memakai `VACUUM INTO` agar menghasilkan snapshot lengkap tanpa harus menutup database.
