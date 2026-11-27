@@ -300,13 +300,23 @@ private fun ChatScreenContent(
 
                     Text(
                         text = "Nano AI punya dua otak:\n" +
-                            "• AI Cloud (Gemini) — butuh internet, bisa membaca foto struk. " +
+                            "• AI Cloud — butuh internet, bisa membaca foto struk. " +
                             "Kalau model utama tidak tersedia, otomatis mencoba model cadangan.\n" +
-                            "• AI Lokal (Qwen3) — jalan di HP tanpa internet dan tanpa kirim data " +
+                            "• AI Lokal — jalan di HP tanpa internet dan tanpa kirim data " +
                             "ke mana pun. Model (±397 MB) diunduh sekali saat kamu klik; " +
                             "belum bisa membaca foto struk.",
                         color = InkMuted,
                         style = MaterialTheme.typography.bodyMedium
+                    )
+
+                    Text(
+                        text = "Catatan: AI Lokal memakai model kecil yang berjalan langsung di " +
+                            "HP, jadi tingkat akurasinya belum sebaik AI Cloud. Model ini hanya " +
+                            "dilatih dengan kategori bawaan — kategori buatanmu sendiri belum " +
+                            "dikenali dengan baik, sehingga hasilnya sering jatuh ke kategori " +
+                            "bawaan atau ke Lainnya. Kalau butuh hasil paling tepat, pilih AI Cloud.",
+                        color = InkMuted,
+                        style = MaterialTheme.typography.bodySmall
                     )
 
                     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
@@ -543,7 +553,7 @@ private fun ChatScreenContent(
                         )
                         val statusText = when {
                             engineMode == com.example.ui.config.Qwen3Config.ENGINE_QWEN3 &&
-                                modelState is com.example.data.local.ModelState.Ready -> "AI Lokal (Qwen3) — Siap"
+                                modelState is com.example.data.local.ModelState.Ready -> "AI Lokal — Siap"
                             engineMode == com.example.ui.config.Qwen3Config.ENGINE_QWEN3 -> "AI Lokal — model belum diunduh"
                             else -> "Aktif & Siap Membantu"
                         }
