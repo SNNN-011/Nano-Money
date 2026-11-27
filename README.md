@@ -9,7 +9,7 @@
 
 Aplikasi ini mendisrupsi cara pencatatan keuangan manual konvensional dengan menghadirkan fitur **AI Chat-to-Track**—memungkinkan pengguna mencatat setiap pemasukan dan pengeluaran secara kasual seolah mengirimkan pesan teks kepada asisten pribadi atau melakukan pemotretan struk belanja fisik secara presisi!
 
-Selain AI cloud, Nano Money kini punya **AI Lokal**: model Qwen3-0.6B yang berjalan sepenuhnya di perangkat. Pilih mode **Gemini** (cloud, bisa baca foto struk) atau **Lokal** (privat, tanpa internet, respons ±4 detik) langsung dari tab Chat.
+Selain AI cloud, Nano Money punya **AI Lokal** yang berjalan sepenuhnya di perangkat. Di aplikasi, keduanya hanya tampil sebagai **AI Cloud** dan **AI Lokal** — nama model tidak pernah ditampilkan ke pengguna. AI Cloud bisa membaca foto struk; AI Lokal privat, tanpa internet, dan pesan pertama kini ±3 detik karena model sudah dipanaskan saat aplikasi dibuka.
 
 ---
 
@@ -23,16 +23,19 @@ Nano Money kini memakai tema visual **Editorial Cream** yang terang, hangat, dan
 
 ## ✨ Fitur Produksi Utama
 
-### 💬 1. Asisten AI — Cloud (Gemini) & Lokal (Qwen3)
-* **AI Cloud (Gemini)**: Chat memakai Gemini lewat proxy Cloudflare, jadi bisa membaca teks maupun foto struk. Daftar model dan cadangannya diatur di `AiModelConfig`.
+### 💬 1. Asisten AI — AI Cloud & AI Lokal
+* **AI Cloud**: Chat memakai Gemini lewat proxy Cloudflare, jadi bisa membaca teks maupun foto struk. Daftar model dan cadangannya diatur di `AiModelConfig`.
 * **Lapisan Aturan Deterministik**: Arah uang, nominal, item, dan kategori diperiksa ulang oleh aturan aplikasi (kata kerja masuk/keluar, nama kategori milik user) sehingga hasilnya konsisten dan bisa diuji di JVM.
 * **Kemampuan Multimodal OCR**: Unggah atau potret struk fisik Anda. AI melakukan pemindaian semantik (*Optical Character Recognition*) untuk mendeteksi item belanja dan nominal akhir secara instan.
 * **Keamanan URL Endpoint & Multi-Model**: Mendukung peralihan model AI secara aman (seperti `gemma-4-31b-it` dan `gemini-3.5-flash-lite`) tanpa membocorkan infrastruktur serverless utama Anda.
 
 ### 🤖 1b. AI Lokal — Qwen3-0.6B On-Device
+* **Nama model tidak tampil di UI**: aplikasi hanya menyebut **AI Cloud** dan **AI Lokal**; nama model, ukuran file, dan detail teknis lain hanya ada di kode serta dokumentasi ini.
 * **Model khusus transaksi**: Fine-tune Qwen3-0.6B (GGUF Q4_K_M, 396,7 MB) yang dilatih hanya untuk empat field: `a` (nominal), `t` (`i`/`e`), `c` (kategori), dan `d` (deskripsi). Tanggal memakai hari saat input dan catatan memakai teks asli pesan kamu — keduanya diisi aplikasi, bukan model.
 * **Nominal lebih akurat**: Angka diambil dari teks oleh `AmountReader` (regex) bila jumlah nominal cocok dengan jumlah transaksi; model dipakai sebagai cadangan. Jadi "2 juta" terbaca `2000000`, bukan `2000`.
-* **Privat & cepat**: Berjalan lewat binding JNI ke `llama.cpp` dengan 2 thread pada core besar. Terukur di Redmi Note 10 Pro (Snapdragon 732G): **warm ±4 detik**, cold ±9 detik, 0 error parsing.
+* **Warm-up saat aplikasi dibuka**: Model dimuat dan prompt sistem di-prefill lebih awal (1,5 dtk setelah layar utama siap), sehingga pesan pertama hanya membayar sisa pesan user. Tanpa warm-up, pesan pertama menanggung load model ±7 dtk + prefill ±5 dtk.
+* **Privat & cepat**: Berjalan lewat binding JNI ke `llama.cpp` dengan 2 thread pada core besar. Terukur: Redmi Note 10 Pro pesan pertama **±3,9 dtk** (dari ±8,9 dtk), Redmi Note 8 Pro **±3,1 dtk**.
+* **Batas akurasi yang jujur**: Model kecil di perangkat belum seakurat AI Cloud. Model dilatih dengan kategori bawaan, jadi kategori buatan user belum dikenali dengan baik dan hasilnya sering jatuh ke kategori bawaan atau "Lainnya". Keterbatasan ini juga dinyatakan ke user di dialog info tab Chat.
 * **Model tidak dibundel**: APK tetap ringan. Model diunduh on-demand dari GitHub Releases dan diverifikasi SHA-256 sebelum dipakai. Ganti mode kapan saja lewat preferensi `ai_engine` (`gemini` / `qwen3`).
 
 ### 📈 2. Real-Time Dashboard & Batas Anggaran (Budgets)
@@ -165,7 +168,7 @@ Proxy dipakai untuk semua permintaan AI, termasuk pembacaan foto struk.
    }
    ```
    Pasang juga `app/src/debug/google-services.json` bila ingin menimpa konfigurasi khusus untuk build debug.
-5. **Model AI Lokal (opsional)**: Tidak perlu diunduh manual — di tab Chat, pilih mode **Lokal** lalu tekan unduh. Aplikasi mengambil `Qwen3-0.6B.Q4_K_M.gguf` (396.705.408 byte) dari [release model-qwen3-v6](https://github.com/SNNN-011/Nano-Money/releases/tag/model-qwen3-v6) dan memverifikasi SHA-256 `485b5c9f322e104520251ce0fa1f36eb8d673697804ae46840c776f61236b388` sebelum menyimpannya di `files/models/`. Tanpa model ini, mode Lokal tidak aktif; mode Gemini tetap bisa dipakai.
+5. **Model AI Lokal (opsional)**: Tidak perlu diunduh manual — di tab Chat, pilih **AI Lokal** lalu tekan unduh. Aplikasi mengambil `Qwen3-0.6B.Q4_K_M.gguf` (396.705.408 byte) dari [release model-qwen3-v6](https://github.com/SNNN-011/Nano-Money/releases/tag/model-qwen3-v6) dan memverifikasi SHA-256 `485b5c9f322e104520251ce0fa1f36eb8d673697804ae46840c776f61236b388` sebelum menyimpannya di `files/models/`. Tanpa model ini, AI Lokal tidak aktif; AI Cloud tetap bisa dipakai.
 6. **Build & Run**:
    Hubungkan ponsel Android Anda atau aktifkan Emulator bawaan Studio, tekan **Run (Shift + F10)** untuk mendeploy aplikasi.
 
@@ -173,13 +176,17 @@ Proxy dipakai untuk semua permintaan AI, termasuk pembacaan foto struk.
 
 ## 📊 Benchmark & Evaluasi AI Lokal
 
-Diukur di Redmi Note 10 Pro (Snapdragon 732G, 2 core besar), model v6:
+Angka dari `logcat` pada APK debug, model v6. Warm-up berjalan otomatis 1,5 dtk setelah aplikasi dibuka; kolom "pesan pertama" adalah sisa kerja model setelah warm-up.
 
-| Skenario | Token | Waktu |
-| :--- | :--- | :--- |
-| Cold (pesan pertama) | 29 | ±8,9 s |
-| Warm transaksi tunggal | 29–30 | **±3,6–4,0 s** |
-| Warm multi-transaksi | 35 | **±4,1 s** |
+| Skenario | Token | Redmi Note 10 Pro (732G) | Redmi Note 8 Pro (G90T) |
+| :--- | :--- | :--- | :--- |
+| Warm-up (load model + prefill sistem) | 354–376 | 14,3 s | 8,6–10,1 s |
+| Cache prefix saat pesan asli | — | 347/360 | 369/382 |
+| Pesan pertama sesudah warm-up | 29–33 | 0,83 s + 3,09 s ≈ **3,9 s** | 0,57 s + 2,52 s ≈ **3,1 s** |
+| Warm transaksi tunggal | 29–30 | 3,6–4,0 s | — |
+| Warm multi-transaksi | 35 | 4,1 s | — |
+
+Kecepatan decode berbeda antar perangkat (10 Pro ~8–9 tok/dtk, 8 Pro ~13 tok/dtk), jadi setelah warm-up pun waktu jawaban tetap ditentukan panjang keluaran model. Warm-up juga hanya mempercepat pesan pertama.
 
 Evaluasi holdout 400 sample: JSON valid **100%**, nominal **98,66%**, arah uang **98,21%**, kategori **94,87%**, deskripsi **87,28%**, exact match **77,75%**. Rata-rata generasi 32 token (v5: ~58 token).
 
