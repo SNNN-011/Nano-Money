@@ -107,6 +107,7 @@ android {
     unitTests {
       isIncludeAndroidResources = true
       all { test ->
+        test.forkEvery = 1L
         test.testLogging {
           showStandardStreams = true
         }
