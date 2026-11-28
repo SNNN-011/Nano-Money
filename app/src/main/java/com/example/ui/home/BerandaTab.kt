@@ -20,6 +20,8 @@ import com.example.ui.components.HairlineDivider
 import com.example.ui.theme.EditorialTypography
 import com.example.ui.theme.InkMuted
 import com.example.ui.theme.Spacing
+import com.example.ui.onboarding.OnboardingAnchor
+import kotlinx.coroutines.flow.first
 
 /**
  * Tab Dashboard.
@@ -31,7 +33,7 @@ import com.example.ui.theme.Spacing
  * tab), jadi di sini tidak ada latar lagi.
  */
 @Composable
-fun BerandaTabContent(
+internal fun BerandaTabContent(
     isWideScreen: Boolean,
     totalIncome: Long,
     totalExpense: Long,
@@ -70,16 +72,31 @@ fun BerandaTabContent(
     welcomeMessage: String = "",
     welcomeMessageColor: String = "",
     showNewFeature: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    monthlyTourAnchor: OnboardingAnchor? = null,
+    recurringTourAnchor: OnboardingAnchor? = null,
+    seedDataTourAnchor: OnboardingAnchor? = null,
+    recurringDialogOpen: MutableState<Boolean>,
+    recurringInfoDialogOpen: MutableState<Boolean>,
+    budgetMonthNavigationEnabled: Boolean = true
 ) {
-    var showRecurringDialog by remember { mutableStateOf(false) }
+    var showRecurringDialog by recurringDialogOpen
+    DisposableEffect(recurringDialogOpen) {
+        onDispose { recurringDialogOpen.value = false }
+    }
 
     // Skala tipe editorial hanya dipasang untuk tab ini sampai tab lain ikut
     // di-redesign. Setelah seluruh aplikasi memakai palet editorial, pindahkan
     // EditorialTypography ke MyApplicationTheme lalu hapus pembungkus ini.
     MaterialTheme(typography = EditorialTypography) {
 
+        val budgetTourModifier = remember(monthlyTourAnchor) { monthlyTourAnchor?.modifier() ?: Modifier }
+        val recurringTourModifier = remember(recurringTourAnchor) { recurringTourAnchor?.modifier() ?: Modifier }
+        val seedDataTourModifier = remember(seedDataTourAnchor) { seedDataTourAnchor?.modifier() ?: Modifier }
         if (isWideScreen) {
+            LaunchedEffect(monthlyTourAnchor) { monthlyTourAnchor?.reveal() }
+            LaunchedEffect(recurringTourAnchor) { recurringTourAnchor?.reveal() }
+            LaunchedEffect(seedDataTourAnchor) { seedDataTourAnchor?.reveal() }
             // TABLET / WIDE SCREENS LAYOUT
             Row(
                 modifier = modifier
@@ -112,7 +129,11 @@ fun BerandaTabContent(
                         onRecurringClick = { showRecurringDialog = true },
                         welcomeMessage = welcomeMessage,
                         welcomeMessageColor = welcomeMessageColor,
-                        showNewFeature = showNewFeature
+                        showNewFeature = showNewFeature,
+                        budgetTourAnchor = budgetTourModifier,
+                        recurringTourAnchor = recurringTourModifier,
+                        recurringInfoDialogOpen = recurringInfoDialogOpen,
+                        budgetMonthNavigationEnabled = budgetMonthNavigationEnabled
                     )
 
                     BezelCard {
@@ -152,7 +173,8 @@ fun BerandaTabContent(
                             DashboardEmptyState(
                                 isFiltered = isFilterActive,
                                 onSeedData = onSeedSampleData,
-                                onClearFilters = onClearFilters
+                                onClearFilters = onClearFilters,
+                                seedDataTourAnchor = seedDataTourModifier
                             )
                         } else {
                             LazyColumn(modifier = Modifier.weight(1f)) {
@@ -184,6 +206,27 @@ fun BerandaTabContent(
             LaunchedEffect(filteredRecords) {
                 if (filteredRecords.isNotEmpty()) listState.scrollToItem(0)
             }
+
+            LaunchedEffect(monthlyTourAnchor) {
+                monthlyTourAnchor?.reveal {
+                    // Item lazy yang masih di luar viewport harus ditempatkan dulu.
+                    val layout = snapshotFlow { listState.layoutInfo }.first { it.totalItemsCount > 0 }
+                    if (layout.visibleItemsInfo.none { it.key == "dashboard_stats" }) {
+                        listState.scrollToItem(0)
+                    }
+                }
+            }
+
+            LaunchedEffect(seedDataTourAnchor) {
+                seedDataTourAnchor?.reveal {
+                    // Item kosong ada di bawah daftar; gulir dulu supaya tombolnya terpasang.
+                    val layout = snapshotFlow { listState.layoutInfo }.first { it.totalItemsCount > 0 }
+                    if (layout.visibleItemsInfo.none { it.key == "empty_state" }) {
+                        listState.scrollToItem(layout.totalItemsCount - 1)
+                    }
+                }
+            }
+            LaunchedEffect(recurringTourAnchor) { recurringTourAnchor?.reveal() }
 
             // Tanpa verticalArrangement: jarak antar blok diatur di dalam tiap item,
             // karena baris transaksi harus rapat (dipisah garis rambut, bukan jarak).
@@ -217,7 +260,11 @@ fun BerandaTabContent(
                         welcomeMessage = welcomeMessage,
                         welcomeMessageColor = welcomeMessageColor,
                         showNewFeature = showNewFeature,
-                        modifier = Modifier.padding(bottom = Spacing.xl)
+                        modifier = Modifier.padding(bottom = Spacing.xl),
+                        budgetTourAnchor = budgetTourModifier,
+                        recurringTourAnchor = recurringTourModifier,
+                        recurringInfoDialogOpen = recurringInfoDialogOpen,
+                        budgetMonthNavigationEnabled = budgetMonthNavigationEnabled
                     )
                 }
 
@@ -245,7 +292,8 @@ fun BerandaTabContent(
                         DashboardEmptyState(
                             isFiltered = isFilterActive,
                             onSeedData = onSeedSampleData,
-                            onClearFilters = onClearFilters
+                            onClearFilters = onClearFilters,
+                            seedDataTourAnchor = seedDataTourModifier
                         )
                     }
                 } else {

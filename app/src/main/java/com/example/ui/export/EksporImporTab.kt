@@ -51,7 +51,8 @@ fun EksporImporTabContent(
     onRestoreRecord: (FinancialRecord) -> Unit = {},
     onRestoreAllRecords: () -> Unit = {},
     onEmptyTrash: () -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onReplayOnboarding: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -322,6 +323,18 @@ fun EksporImporTabContent(
                 }
 
                 HairlineDivider(color = HairlineStrong)
+
+                if (onReplayOnboarding != null) {
+                    EditorialButton(
+                        text = "Ulangi panduan",
+                        onClick = onReplayOnboarding,
+                        modifier = Modifier.fillMaxWidth(),
+                        style = EditorialButtonStyle.Ghost,
+                        expanded = true,
+                        testTag = "replay_onboarding_button"
+                    )
+                    HairlineDivider(color = HairlineStrong)
+                }
 
                 // Sampah: transaksi yang dihapus masih bisa dipulihkan.
                 TrashSection(

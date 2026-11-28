@@ -6,6 +6,13 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -34,16 +41,26 @@ import androidx.compose.ui.unit.sp
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import com.example.ui.common.FinancialTrackerScreen
+import com.example.ui.onboarding.OnboardingController
+import com.example.ui.onboarding.OnboardingGate
+import com.example.ui.onboarding.OnboardingPreferences
+import com.example.ui.onboarding.initializeOnboardingStore
+import com.example.util.PinUtils
+import com.example.util.RestoreSyncMarker
 import com.example.ui.theme.*
 
 // H4b: jeda minimum di background sebelum PIN dikunci lagi. Alur singkat seperti
 // pemilih file (SAF) untuk ekspor/impor atau sign-in Drive tidak ikut terkunci.
 private const val RELOCK_GRACE_MS = 30_000L
 private const val STATE_PROCESS_TOKEN = "process_token"
+private const val STATE_PIN_RELOCK = "pin_relock_required"
 
 // H4b: token per proses — dipakai untuk membedakan rotasi (proses sama) dari
 // process death (proses baru, app dibunuh sistem) saat restore rememberSaveable.
 private val PROCESS_TOKEN = java.util.UUID.randomUUID().toString()
+private val onboardingStartupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+private var onboardingStartup: Deferred<OnboardingStartup>? = null // hanya diakses main thread
+private data class OnboardingStartup(val store: OnboardingPreferences, val durable: Boolean)
 
 class MainActivity : FragmentActivity() {
 
@@ -72,6 +89,7 @@ class MainActivity : FragmentActivity() {
     super.onSaveInstanceState(outState)
     // H4b: simpan penanda proses supaya restore bisa dibedakan rotasi vs process death
     outState.putString(STATE_PROCESS_TOKEN, PROCESS_TOKEN)
+    outState.putBoolean(STATE_PIN_RELOCK, requirePinNow.value)
   }
 
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -79,8 +97,9 @@ class MainActivity : FragmentActivity() {
 
     // H4b: restore setelah process death (proses baru) = PIN wajib lagi. Rotasi biasa
     // memakai proses yang sama sehingga status unlock tidak ikut terkunci.
-    if (savedInstanceState?.getString(STATE_PROCESS_TOKEN)?.let { it != PROCESS_TOKEN } == true &&
-        com.example.util.PinUtils.isPinEnabled(this)
+    if (savedInstanceState?.let {
+        it.getBoolean(STATE_PIN_RELOCK) || it.getString(STATE_PROCESS_TOKEN)?.let { token -> token != PROCESS_TOKEN } == true
+      } == true && com.example.util.PinUtils.isPinEnabled(this)
     ) {
       requirePinNow.value = true
     }
@@ -109,6 +128,17 @@ class MainActivity : FragmentActivity() {
       com.example.util.RemoteConfigHelper.preventScreenshot.collect { applySecureFlag() }
     }
 
+    // Klasifikasi sekali per proses, sebelum tracker atau sinkronisasi bisa membuka DB.
+    val appContext = applicationContext
+    val onboarding = onboardingStartup ?: onboardingStartupScope.async {
+      val store = OnboardingPreferences(appContext)
+      val restored = RestoreSyncMarker.isPending(appContext)
+      val existing = appContext.getDatabasePath("financial_tracker_database").exists() ||
+          PinUtils.isPinEnabled(appContext)
+      OnboardingStartup(store, initializeOnboardingStore(store, existing, restored))
+    }.also { onboardingStartup = it }
+
+    val tour = ViewModelProvider(this)[OnboardingController::class.java]
     enableEdgeToEdge()
     setContent {
       MyApplicationTheme {
@@ -117,6 +147,9 @@ class MainActivity : FragmentActivity() {
           color = MaterialTheme.colorScheme.background
         ) {
           val context = androidx.compose.ui.platform.LocalContext.current
+          val onboardingInit by produceState<OnboardingStartup?>(null, onboarding) {
+            value = onboarding.await()
+          }
 
           // L3: cek root/emulator berat (exec, scan file) dijalankan di Dispatchers.IO,
           // bukan main thread. Status tidak memblokir app — hanya peringatan (fail-open terkendali).
@@ -135,6 +168,7 @@ class MainActivity : FragmentActivity() {
           }
 
           LaunchedEffect(Unit) {
+            onboarding.await() // snapshot marker lebih dulu, tanpa mengubah jalur sync lama
             val isAutoBackup = securityPrefs.getBoolean("auto_backup_enabled", false)
             val autoBackupInterval = securityPrefs.getString("auto_backup_interval", "daily") ?: "daily"
             val autoBackupHour = securityPrefs.getInt("auto_backup_hour", 2)
@@ -169,10 +203,19 @@ class MainActivity : FragmentActivity() {
           // null = belum dicek, true = sudah unlock/PIN tidak aktif, false = perlu PIN
           var pinUnlocked by rememberSaveable { mutableStateOf<Boolean?>(null) }
 
+          // Flag launch mempertahankan kebijakan izin; permintaan dalam proses
+          // yang sama dituntaskan oleh callback, termasuk setelah rotasi.
+          var permissionRequestToken by rememberSaveable { mutableStateOf<String?>(null) }
+          var permissionResolved by remember {
+              mutableStateOf(permissionRequestToken != PROCESS_TOKEN &&
+                  securityPrefs.getBoolean("permission_dialog_shown", false))
+          }
           val permissionLauncher = rememberLauncherForActivityResult(
               contract = ActivityResultContracts.RequestMultiplePermissions()
           ) { _ ->
               securityPrefs.edit().putBoolean("permission_dialog_shown", true).apply()
+              permissionRequestToken = null
+              permissionResolved = true
           }
 
           // Cek PIN segera di background, parallel dengan splash
@@ -184,21 +227,32 @@ class MainActivity : FragmentActivity() {
                   pinUnlocked = !needsPin
               }
               // Permission check — setelah PIN dicek
-              if (!securityPrefs.getBoolean("permission_dialog_shown", false)) {
+              if (!permissionResolved && permissionRequestToken != PROCESS_TOKEN) {
                   val permissions = mutableListOf<String>()
                   if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
                       permissions.add(android.Manifest.permission.POST_NOTIFICATIONS)
                   }
                   permissions.add(android.Manifest.permission.CAMERA)
+                  permissionRequestToken = PROCESS_TOKEN
                   permissionLauncher.launch(permissions.toTypedArray())
                   securityPrefs.edit().putBoolean("permission_dialog_shown", true).apply()
               }
           }
 
+          val warningStatus = securityStatus
+          fun currentOnboardingGate() = OnboardingGate(
+              splashFinished = !isLaunching,
+              permissionResolved = permissionResolved,
+              pinUnlocked = pinUnlocked == true && !requirePinNow.value,
+              warningResolved = securityStatus?.let {
+                  it == com.example.util.SecurityUtil.SecurityStatus.SAFE || securityWarningDismissed
+              } == true
+          )
+
           // H4b: lifecycle (onStart) menandai app lama di background → PIN wajib lagi.
           // Hanya menyentuh flag unlock; alur verifikasi/ganti/lupa PIN tidak diubah.
           when {
-            isLaunching || pinUnlocked == null -> {
+            isLaunching || pinUnlocked == null || onboardingInit == null -> {
                   com.example.ui.common.StartupScreen(
                       visible = true,
                       onFinished = { isLaunching = false }
@@ -214,13 +268,32 @@ class MainActivity : FragmentActivity() {
                   )
               }
               else -> {
-                  FinancialTrackerScreen(application = application, showStartupSplash = false)
+                  val startup = checkNotNull(onboardingInit)
+                  FinancialTrackerScreen(
+                      application = application,
+                      showStartupSplash = false,
+                      onboardingController = tour,
+                      onOnboardingReplay = {
+                          tour.viewModelScope.launch {
+                              if (!tour.startReplay(startup.store::suppressAutoStart)) {
+                                  android.widget.Toast.makeText(appContext, "Panduan tidak dapat dimulai.", android.widget.Toast.LENGTH_SHORT).show()
+                              }
+                          }
+                      },
+                      onboardingGateReady = { currentOnboardingGate().ready },
+                      onboardingAutoStart = {
+                          currentOnboardingGate().canAutoStart(
+                              durable = startup.durable,
+                              eligible = startup.durable && startup.store.shouldAutoStart()
+                          )
+                      },
+                      onOnboardingFinish = startup.store::finish
+                  )
               }
           }
 
           // L3: peringatan root/emulator — tanpa blokir total, tanpa exitProcess;
           // app tetap jalan (fail-open terkendali) setelah user menutup dialog.
-          val warningStatus = securityStatus
           if (warningStatus != null &&
               warningStatus != com.example.util.SecurityUtil.SecurityStatus.SAFE &&
               !securityWarningDismissed

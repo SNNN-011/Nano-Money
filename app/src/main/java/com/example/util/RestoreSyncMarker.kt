@@ -20,12 +20,17 @@ object RestoreSyncMarker {
     private const val PREFS_NAME = "sync_meta"
     private const val KEY_RESTORE_PENDING = "restore_pending"
 
-    fun markPending(context: Context) {
+    /** Tunggu penulisan disk sebelum proses yang melakukan restore boleh dimatikan. */
+    suspend fun markPending(context: Context): Boolean = withContext(Dispatchers.IO) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(KEY_RESTORE_PENDING, true)
-            .apply()
+            .commit()
     }
+
+    fun isPending(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_RESTORE_PENDING, false)
 
     /** Dipanggil sekali saat app start. Tidak melakukan apa-apa kalau tak ada restore. */
     suspend fun consumeIfPresent(context: Context) {

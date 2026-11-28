@@ -32,6 +32,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.example.ui.onboarding.OnboardingAnchor
+import com.example.ui.onboarding.OnboardingSpotlight
+import com.example.ui.onboarding.OnboardingStep
+import com.example.ui.onboarding.blockForOnboarding
 import com.example.data.FinancialRecord
 import com.example.ui.theme.*
 import com.example.ui.components.EditorialButton
@@ -513,15 +518,76 @@ private fun parseBudgetInput(raw: String): Long? {
     return if (parsed in 1..com.example.data.FinancialRecordRepository.MAX_AMOUNT) parsed else null
 }
 
+internal data class BudgetOnboardingPreview(
+    val onPrevious: () -> Unit,
+    val onNext: () -> Unit,
+    val onSkip: () -> Unit
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MonthlyBudgetDialog(
+internal fun MonthlyBudgetDialog(
     currentBudgetLimit: Long,
     categoryBudgets: Map<String, Long>,
     expenseCategories: List<com.example.data.Category>,
     onConfirm: (Long, Map<String, Long>) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    preview: BudgetOnboardingPreview? = null
 ) {
+    if (preview == null) {
+        EditorialDialog(onDismissRequest = onDismiss) {
+            MonthlyBudgetDialogContent(
+                currentBudgetLimit = currentBudgetLimit,
+                categoryBudgets = categoryBudgets,
+                expenseCategories = expenseCategories,
+                onConfirm = onConfirm,
+                onDismiss = onDismiss,
+                preview = null
+            )
+        }
+    } else {
+        // Back sistem = Lewati; sentuhan di luar dialog tidak menutup preview.
+        Dialog(
+            onDismissRequest = preview.onSkip,
+            properties = DialogProperties(dismissOnClickOutside = false)
+        ) {
+            MaterialTheme(typography = EditorialTypography) {
+                MonthlyBudgetDialogContent(
+                    currentBudgetLimit = currentBudgetLimit,
+                    categoryBudgets = categoryBudgets,
+                    expenseCategories = expenseCategories,
+                    onConfirm = onConfirm,
+                    onDismiss = onDismiss,
+                    preview = preview
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Isi dialog anggaran tanpa jendela platform.
+ *
+ * Dipisah dari [MonthlyBudgetDialog] supaya tes JVM bisa menguji isi ini tanpa
+ * jendela `Dialog` milik platform. Di Robolectric, jendela dialog berukuran
+ * wrap-content yang berisi `OutlinedTextField`/`BasicTextField` terus
+ * meng-invalidate layout sehingga Compose tidak pernah idle; penyebabnya ada
+ * pada jendela platform, bukan pada isi dialog ini. Komposisi isi di dalam
+ * jendela tetap memakai jalur yang sama seperti sebelumnya.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun MonthlyBudgetDialogContent(
+    currentBudgetLimit: Long,
+    categoryBudgets: Map<String, Long>,
+    expenseCategories: List<com.example.data.Category>,
+    onConfirm: (Long, Map<String, Long>) -> Unit,
+    onDismiss: () -> Unit,
+    preview: BudgetOnboardingPreview?,
+    modifier: Modifier = Modifier
+) {
+    val previewOnly = preview != null
+    val pickerAnchor = remember(previewOnly) { if (previewOnly) OnboardingAnchor() else null }
     // Kunci state = categoryId (stabil saat kategori di-rename); label = nama terbaru.
     val categoryNameById = remember(expenseCategories) {
         expenseCategories.associate { it.id to it.name }
@@ -560,9 +626,9 @@ fun MonthlyBudgetDialog(
     var showMonthlyBudgetInfo by remember { mutableStateOf(false) }
     var showCategoryBudgetInfo by remember { mutableStateOf(false) }
 
-    EditorialDialog(onDismissRequest = onDismiss) {
+    val form: @Composable () -> Unit = {
         Card(
-            modifier = Modifier.fillMaxWidth().padding(Spacing.lg),
+            modifier = Modifier.fillMaxWidth().padding(Spacing.lg).blockForOnboarding(previewOnly),
             shape = RoundedCornerShape(CornerRadius.bezel),
             colors = CardDefaults.cardColors(containerColor = CreamRaised),
             border = BorderStroke(1.dp, Hairline),
@@ -589,6 +655,7 @@ fun MonthlyBudgetDialog(
                     modifier = Modifier.weight(1f)
                 )
                 IconButton(
+                    enabled = !previewOnly,
                     onClick = { showMonthlyBudgetInfo = !showMonthlyBudgetInfo },
                     modifier = Modifier.size(28.dp).padding(start = 4.dp)
                 ) {
@@ -644,6 +711,7 @@ fun MonthlyBudgetDialog(
 
                 OutlinedTextField(
                     value = budgetInput,
+                    enabled = !previewOnly,
                     onValueChange = { field ->
                         // Sama seperti field transaksi: hanya digit, kursor terjaga,
                         // dan batas 12 digit ditangani satu helper.
@@ -708,7 +776,7 @@ fun MonthlyBudgetDialog(
                         Card(
                             modifier = Modifier
                                 .weight(1f)
-                                .clickable {
+                                .clickable(enabled = !previewOnly) {
                                     val formatted = FormatUtils.formatInputNumber(value.toLong().toString())
                                     budgetInput = TextFieldValue(formatted, TextRange(formatted.length))
                                     budgetError = null
@@ -743,6 +811,7 @@ fun MonthlyBudgetDialog(
                         modifier = Modifier.weight(1f)
                     )
                     IconButton(
+                        enabled = !previewOnly,
                         onClick = { showCategoryBudgetInfo = !showCategoryBudgetInfo },
                         modifier = Modifier.size(24.dp)
                     ) {
@@ -786,7 +855,8 @@ fun MonthlyBudgetDialog(
                         .fillMaxWidth()
                         .background(Cream, RoundedCornerShape(12.dp))
                         .border(1.dp, Hairline, RoundedCornerShape(12.dp))
-                        .clickable { showCategoryPickerPopup = true }
+                        .then(pickerAnchor?.modifier() ?: Modifier)
+                        .then(if (previewOnly) Modifier else Modifier.clickable { showCategoryPickerPopup = true })
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
@@ -823,7 +893,7 @@ fun MonthlyBudgetDialog(
                     }
                 }
 
-                if (showCategoryPickerPopup) {
+                if (!previewOnly && showCategoryPickerPopup) {
                     EditorialDialog(onDismissRequest = { showCategoryPickerPopup = false }) {
                         Card(
                             colors = CardDefaults.cardColors(containerColor = CreamRaised),
@@ -968,6 +1038,7 @@ fun MonthlyBudgetDialog(
 
                                     OutlinedTextField(
                                         value = localState.value,
+                                        enabled = !previewOnly,
                                         onValueChange = { field ->
                                             // Hanya digit, kursor terjaga, batas 12 digit.
                                             FormatUtils.formatAmountInput(field)?.let { next ->
@@ -1005,6 +1076,7 @@ fun MonthlyBudgetDialog(
                                     )
 
                                     IconButton(
+                                        enabled = !previewOnly,
                                         onClick = {
                                             selectedEnabledCategories.remove(category)
                                             localCategoryBudgets[category] = ""
@@ -1040,7 +1112,8 @@ fun MonthlyBudgetDialog(
             ) {
                 EditorialButton(
                     text = "Batal",
-                    onClick = onDismiss,
+                    enabled = !previewOnly,
+                    onClick = preview?.onSkip ?: onDismiss,
                     modifier = Modifier.weight(1f),
                     style = EditorialButtonStyle.Ghost,
                     trailingArrow = false,
@@ -1049,10 +1122,11 @@ fun MonthlyBudgetDialog(
                 val parsedBudget = parseBudgetInput(budgetInput.text)
                 EditorialButton(
                     text = "Simpan",
-                    enabled = parsedBudget != null,
+                    enabled = !previewOnly && parsedBudget != null,
                     // Tombol separuh lebar: panah dimatikan supaya label satu baris.
                     trailingArrow = false,
                     onClick = {
+                        if (previewOnly) return@EditorialButton
                         if (parsedBudget == null) {
                             budgetError = "Nilai anggaran tidak valid"
                         } else {
@@ -1076,6 +1150,21 @@ fun MonthlyBudgetDialog(
 }
 }
 
+    Box(modifier) {
+        form()
+        if (preview != null) {
+            OnboardingSpotlight(
+                step = OnboardingStep.CATEGORY_BUDGET,
+                anchor = pickerAnchor,
+                onPrevious = preview.onPrevious,
+                onNext = preview.onNext,
+                onSkip = preview.onSkip
+            )
+        }
+    }
+    if (preview != null) {
+        LaunchedEffect(pickerAnchor) { pickerAnchor?.reveal() }
+    }
 }
 
 /**

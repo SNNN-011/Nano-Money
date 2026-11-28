@@ -384,6 +384,23 @@ fun TrashSection(
         }
     }
 
+    if (showRestoreAllConfirm) {
+        AppConfirmDialog(
+            title = "Pulihkan semua?",
+            message = "${
+                deletedRecords.size
+            } transaksi di Sampah akan dikembalikan ke daftar transaksi.",
+            confirmText = "Pulihkan",
+            onConfirm = {
+                showRestoreAllConfirm = false
+                onRestoreAll()
+            },
+            onDismiss = { showRestoreAllConfirm = false },
+            confirmTestTag = "confirm_restore_all_button",
+            dismissTestTag = "cancel_restore_all_button"
+        )
+    }
+
     if (showEmptyConfirm) {
         AppConfirmDialog(
             title = "Kosongkan Sampah?",
