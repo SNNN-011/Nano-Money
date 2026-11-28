@@ -2,6 +2,7 @@ package com.example.ui.common
 
 import android.app.Application
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
@@ -52,6 +53,23 @@ import com.example.ui.calendar.CalendarViewModel
 import com.example.ui.analysis.AnalysisViewModel
 import com.example.ui.export.EksporImporTabContent
 import com.example.ui.export.ImportCsvConfirmDialog
+import com.example.ui.onboarding.ONBOARDING_ANCHOR_TIMEOUT_MS
+import com.example.ui.onboarding.OnboardingAnchor
+import com.example.ui.onboarding.OnboardingAnchorTarget
+import com.example.ui.onboarding.OnboardingController
+import com.example.ui.onboarding.OnboardingOutcome
+import com.example.ui.onboarding.OnboardingSpotlight
+import com.example.ui.onboarding.OnboardingStep
+import com.example.ui.onboarding.anchorTarget
+import com.example.ui.onboarding.blockForOnboarding
+import com.example.ui.onboarding.isAvailable
+import com.example.ui.onboarding.isBudgetPreview
+import com.example.ui.onboarding.onboardingStepTabActive
+import com.example.ui.onboarding.requiredTab
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import com.example.R
 import java.util.*
 import androidx.compose.animation.core.*
@@ -80,13 +98,18 @@ private val YearsMonthsSaver = listSaver<List<java.time.YearMonth>, Int>(
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun FinancialTrackerScreen(
+internal fun FinancialTrackerScreen(
     application: Application,
     showStartupSplash: Boolean = true,
     viewModel: FinancialTrackerViewModel = viewModel(factory = FinancialTrackerViewModel.provideFactory(application)),
     calendarViewModel: CalendarViewModel = viewModel(factory = CalendarViewModel.provideFactory(application)),
     chatViewModel: ChatViewModel = viewModel(factory = ChatViewModel.provideFactory(application)),
-    analysisViewModel: AnalysisViewModel = viewModel(factory = AnalysisViewModel.provideFactory(application))
+    analysisViewModel: AnalysisViewModel = viewModel(factory = AnalysisViewModel.provideFactory(application)),
+    onboardingController: OnboardingController? = null,
+    onOnboardingReplay: (() -> Unit)? = null,
+    onboardingGateReady: () -> Boolean = { false },
+    onboardingAutoStart: () -> Boolean = { false },
+    onOnboardingFinish: (OnboardingOutcome, Boolean) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
@@ -204,6 +227,70 @@ fun FinancialTrackerScreen(
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route ?: TrackerTab.BERANDA.name
+    val dashboardReady = navBackStackEntry?.destination?.route == TrackerTab.BERANDA.name
+    val addAnchor = remember { OnboardingAnchor() }
+    val dashboardAnchor = remember { OnboardingAnchor() }
+    val chatAnchor = remember { OnboardingAnchor() }
+    val calendarAnchor = remember { OnboardingAnchor() }
+    val saveAnchor = remember { OnboardingAnchor() }
+    val recurringAnchor = remember { OnboardingAnchor() }
+    val seedDataAnchor = remember { OnboardingAnchor() }
+    val tourSession = onboardingController?.session?.takeIf { onboardingGateReady() && !isLaunching }
+    val tourActive = tourSession != null
+    val skipTour: () -> Unit = { onboardingController?.skip(onOnboardingFinish) }
+    val nextTour: () -> Unit = { onboardingController?.next(onOnboardingFinish) }
+    val previousTour: () -> Unit = { onboardingController?.previous() }
+    val windowInfo = LocalWindowInfo.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val recurringDialogOpen = remember { mutableStateOf(false) }
+    val recurringInfoDialogOpen = remember { mutableStateOf(false) }
+    val latestGateReady by rememberUpdatedState(onboardingGateReady)
+    val latestAutoStart by rememberUpdatedState(onboardingAutoStart)
+    fun canStartTour(onDashboard: Boolean): Boolean {
+        val trackerDialogOpen = showBudgetDialog || showDeleteBudgetDialog || showCategoryDialog ||
+            showDeleteAllDialog || showDatePickerDialog || recordToDelete != null ||
+            pendingImportCsv != null || (alertTitle != null && alertMessage != null) ||
+            recurringDialogOpen.value || recurringInfoDialogOpen.value
+        return latestGateReady() && latestAutoStart() && !isLaunching && !trackerDialogOpen &&
+            onDashboard && windowInfo.isWindowFocused && onboardingController?.autoStartClaimed == false
+    }
+    val mayStartTour = canStartTour(dashboardReady)
+    var initialAnchorWaited by remember { mutableStateOf(false) }
+    LaunchedEffect(onboardingController, mayStartTour) {
+        if (mayStartTour) {
+            onboardingController?.startAutoWhenReady(
+                canStart = { canStartTour(navController.currentDestination?.route == TrackerTab.BERANDA.name) },
+                awaitAnchor = {
+                    if (!initialAnchorWaited) {
+                        withTimeoutOrNull(ONBOARDING_ANCHOR_TIMEOUT_MS) {
+                            snapshotFlow { addAnchor.bounds }.first { it != null }
+                        }
+                        initialAnchorWaited = true
+                    }
+                }
+            )
+        }
+    }
+    LaunchedEffect(tourActive) {
+        if (tourActive) {
+            focusManager.clearFocus(force = true)
+            keyboard?.hide()
+        }
+    }
+    // Tur memindahkan tab sendiri. Pengguna tidak bisa membatalkannya karena
+    // Scaffold diblokir selama tur; Back tetap berarti Lewati. Navigasi hanya
+    // diminta sekali per langkah, lalu efek anchor menunggu route aktif.
+    val tourStep = tourSession?.step
+    LaunchedEffect(tourActive, tourStep) {
+        val step = tourStep ?: return@LaunchedEffect
+        val destination = step.requiredTab().name
+        if (navController.currentDestination?.route != destination) {
+            navController.navigate(destination) {
+                popUpTo(TrackerTab.BERANDA.name) { inclusive = false }
+                launchSingleTop = true
+            }
+        }
+    }
 
     LaunchedEffect(currentRoute) {
         com.example.util.TelemetryHelper.trackScreenView(currentRoute)
@@ -323,7 +410,7 @@ fun FinancialTrackerScreen(
         }
     }
 
-    if (alertTitle != null && alertMessage != null) {
+    if (!tourActive && alertTitle != null && alertMessage != null) {
         MessageAlertDialog(
             title = alertTitle ?: "",
             message = alertMessage ?: "",
@@ -367,7 +454,7 @@ fun FinancialTrackerScreen(
 
     // Konfirmasi impor: file sudah dibaca, data baru disentuh setelah user memilih mode.
     val pendingImportData = pendingImportCsv
-    if (pendingImportData != null) {
+    if (!tourActive && pendingImportData != null) {
         ImportCsvConfirmDialog(
             rowCount = pendingImportRowCount,
             activeCount = allRecords.size,
@@ -398,7 +485,17 @@ fun FinancialTrackerScreen(
         )
     }
 
-    if (showBudgetDialog) {
+    // Keluar dari langkah kategori melepas jendela pratinjau, bukan menyimpan form.
+    if (dashboardReady && tourSession.isBudgetPreview) {
+        MonthlyBudgetDialog(
+            currentBudgetLimit = monthlyBudgetLimit,
+            categoryBudgets = categoryBudgets,
+            expenseCategories = expenseCategoryEntitiesState,
+            onConfirm = { _, _ -> },
+            onDismiss = skipTour,
+            preview = BudgetOnboardingPreview(previousTour, nextTour, skipTour)
+        )
+    } else if (!tourActive && showBudgetDialog) {
         MonthlyBudgetDialog(
             currentBudgetLimit = monthlyBudgetLimit,
             categoryBudgets = categoryBudgets,
@@ -436,6 +533,51 @@ fun FinancialTrackerScreen(
             .background(Cream)
     ) {
         val isWideScreen = maxWidth > 720.dp
+        val budgetAnchor = remember(isWideScreen, monthlyBudgetLimit > 0L) { OnboardingAnchor() }
+
+        // Peta langkah -> anchor. Langkah pratinjau anggaran hidup di jendela
+        // dialog, jadi tidak punya anchor di layar dasar.
+        fun anchorFor(step: OnboardingStep): OnboardingAnchor? = when (step) {
+            OnboardingStep.ADD_TRANSACTION -> addAnchor
+            OnboardingStep.DASHBOARD -> dashboardAnchor
+            OnboardingStep.MONTHLY_BUDGET -> budgetAnchor
+            OnboardingStep.CATEGORY_BUDGET -> null
+            OnboardingStep.RECURRING -> recurringAnchor
+            OnboardingStep.CHAT -> chatAnchor
+            OnboardingStep.CALENDAR -> calendarAnchor
+            OnboardingStep.SAVE -> saveAnchor
+            OnboardingStep.SEED_DATA -> seedDataAnchor
+        }
+
+        // Balon hanya tampil setelah tab tujuan benar-benar aktif dan anchor
+        // terpasang. Tidak ada busy loop: efek diulang saat route berubah dan
+        // menunggu lewat snapshotFlow. Anchor hilang = langkah dilewati.
+        var readyStep by remember { mutableStateOf<OnboardingStep?>(null) }
+        LaunchedEffect(tourSession?.step, currentRoute) {
+            val step = tourSession?.step
+            if (step == null) {
+                readyStep = null
+                return@LaunchedEffect
+            }
+            if (!onboardingStepTabActive(step, currentRoute)) {
+                readyStep = null
+                return@LaunchedEffect
+            }
+            val anchor = anchorFor(step)
+            val anchorFound = step.anchorTarget() == OnboardingAnchorTarget.NONE || (
+                anchor != null && withTimeoutOrNull(ONBOARDING_ANCHOR_TIMEOUT_MS) {
+                    snapshotFlow { anchor.bounds }.first { it != null }
+                    true
+                } == true
+                )
+            if (step.isAvailable { anchorFound }) {
+                readyStep = step
+            } else if (onboardingController?.session?.step == step) {
+                // Termasuk langkah 9: tanpa tombol data contoh (sudah punya
+                // transaksi), langkah dilewati dan tur langsung selesai.
+                onboardingController?.skipUnavailable(onOnboardingFinish)
+            }
+        }
 
         // Kelima tab memakai palet editorial, jadi bar atas dan bar bawah ikut
         // krem-tinta supaya tidak beradu dengan latar krem halamannya.
@@ -449,7 +591,7 @@ fun FinancialTrackerScreen(
         val barIndicatorColor = Ink
 
         Scaffold(
-            modifier = Modifier.navigationBarsPadding(),
+            modifier = Modifier.navigationBarsPadding().blockForOnboarding(tourActive),
             containerColor = Color.Transparent,
             topBar = {
                 Column {
@@ -524,7 +666,7 @@ fun FinancialTrackerScreen(
                             unselectedTextColor = barUnselectedColor,
                             indicatorColor = barIndicatorColor
                         ),
-                        modifier = Modifier.testTag("nav_beranda")
+                        modifier = Modifier.testTag("nav_beranda").then(dashboardAnchor.modifier())
                     )
                     NavigationBarItem(
                         selected = currentRoute == TrackerTab.CHAT.name,
@@ -544,7 +686,7 @@ fun FinancialTrackerScreen(
                             unselectedTextColor = barUnselectedColor,
                             indicatorColor = barIndicatorColor
                         ),
-                        modifier = Modifier.testTag("nav_chat")
+                        modifier = Modifier.testTag("nav_chat").then(chatAnchor.modifier())
                     )
                     NavigationBarItem(
                         selected = currentRoute == TrackerTab.TRANSAKSI_BARU.name,
@@ -567,7 +709,7 @@ fun FinancialTrackerScreen(
                             unselectedTextColor = barUnselectedColor,
                             indicatorColor = barIndicatorColor
                         ),
-                        modifier = Modifier.testTag("nav_transaksi_baru")
+                        modifier = Modifier.testTag("nav_transaksi_baru").then(addAnchor.modifier())
                     )
                     NavigationBarItem(
                         selected = currentRoute == TrackerTab.KALENDER.name,
@@ -587,7 +729,7 @@ fun FinancialTrackerScreen(
                             unselectedTextColor = barUnselectedColor,
                             indicatorColor = barIndicatorColor
                         ),
-                        modifier = Modifier.testTag("nav_kalender")
+                        modifier = Modifier.testTag("nav_kalender").then(calendarAnchor.modifier())
                     )
                     NavigationBarItem(
                         selected = currentRoute == TrackerTab.EKSPOR_IMPOR.name,
@@ -607,7 +749,7 @@ fun FinancialTrackerScreen(
                             unselectedTextColor = barUnselectedColor,
                             indicatorColor = barIndicatorColor
                         ),
-                        modifier = Modifier.testTag("nav_ekspor_impor")
+                        modifier = Modifier.testTag("nav_ekspor_impor").then(saveAnchor.modifier())
                     )
                 }
                 }
@@ -666,7 +808,19 @@ fun FinancialTrackerScreen(
                             onToggleRecurringActive = { viewModel.toggleRecurringTransactionActive(it) },
                             welcomeMessage = welcomeMessage,
                             welcomeMessageColor = welcomeMessageColor,
-                            showNewFeature = showNewFeature
+                            showNewFeature = showNewFeature,
+                            recurringDialogOpen = recurringDialogOpen,
+                            recurringInfoDialogOpen = recurringInfoDialogOpen,
+                            budgetMonthNavigationEnabled = !tourActive,
+                            monthlyTourAnchor = budgetAnchor.takeIf {
+                                tourSession?.step == OnboardingStep.MONTHLY_BUDGET && dashboardReady
+                            },
+                            recurringTourAnchor = recurringAnchor.takeIf {
+                                tourSession?.step == OnboardingStep.RECURRING && dashboardReady
+                            },
+                            seedDataTourAnchor = seedDataAnchor.takeIf {
+                                tourSession?.step == OnboardingStep.SEED_DATA && dashboardReady
+                            }
                         )
                     }
 
@@ -772,14 +926,32 @@ fun FinancialTrackerScreen(
                             deletedRecords = viewModel.deletedRecords.collectAsState().value,
                             onRestoreRecord = { viewModel.restoreFromTrash(it) },
                             onRestoreAllRecords = { viewModel.restoreAllFromTrash() },
-                            onEmptyTrash = { viewModel.emptyTrash() }
+                            onEmptyTrash = { viewModel.emptyTrash() },
+                            onReplayOnboarding = onOnboardingReplay
                         )
                     }
                 }
             }
         }
 
+        if (tourSession != null && !tourSession.isBudgetPreview && readyStep == tourSession.step) {
+            val step = tourSession.step
+            OnboardingSpotlight(
+                step = step,
+                anchor = anchorFor(step),
+                onPrevious = previousTour,
+                onNext = nextTour,
+                onSkip = skipTour,
+                safeArea = true,
+                anchorWaited = initialAnchorWaited && !tourSession.isReplay &&
+                    step == OnboardingStep.ADD_TRANSACTION
+            )
+        }
+
         // Startup splash / launcher screen overlay
         StartupScreen(visible = isLaunching)
     }
+
+    // Ganti perilaku Back hanya selama tur; NavHost/dialog tetap menangani jalur normal.
+    BackHandler(enabled = tourActive, onBack = skipTour)
 }
