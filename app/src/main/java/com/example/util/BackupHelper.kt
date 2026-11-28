@@ -49,8 +49,11 @@ object BackupHelper {
      * - sync_meta: posisi sinkron perangkat ini (kalau ikut, sinkronisasi kacau)
      * - secure_db_prefs: wadah kunci DB (kunci sendiri ikut lewat entri db_key.txt)
      * - pin_prefs: hash PIN (sengaja tidak dipindah antar perangkat)
+     * - onboarding_prefs: klasifikasi instalasi dan status tur khusus perangkat ini
      */
-    private val EXCLUDED_PREFS = setOf("sync_meta", "secure_db_prefs", "pin_prefs")
+    private val EXCLUDED_PREFS = setOf(
+        "sync_meta", "secure_db_prefs", "pin_prefs", com.example.ui.onboarding.ONBOARDING_PREFS_NAME
+    )
 
     /**
      * Prefs terenkripsi. XML mentahnya terikat Keystore perangkat asal sehingga
@@ -62,6 +65,9 @@ object BackupHelper {
         "app_security_prefs",
         "financial_tracker_prefs"
     )
+
+    internal fun canTransferRawPreferences(name: String): Boolean =
+        name !in EXCLUDED_PREFS && name !in ENCRYPTED_PREFS
 
     sealed interface BackupResult {
         data class Success(val file: File) : BackupResult
@@ -183,7 +189,7 @@ object BackupHelper {
                     if (sharedPrefsDir.exists() && sharedPrefsDir.isDirectory) {
                         sharedPrefsDir.listFiles { _, name -> name.endsWith(".xml") }?.forEach { xmlFile ->
                             val baseName = xmlFile.name.removeSuffix(".xml")
-                            if (baseName in EXCLUDED_PREFS || baseName in ENCRYPTED_PREFS) return@forEach
+                            if (!canTransferRawPreferences(baseName)) return@forEach
                             zos.putNextEntry(ZipEntry("$PREFIX_RAW_PREFS${xmlFile.name}"))
                             xmlFile.inputStream().use { input -> input.copyTo(zos) }
                             zos.closeEntry()
@@ -299,7 +305,7 @@ object BackupHelper {
                                 val fileName = entryName.substringAfter(PREFIX_RAW_PREFS)
                                 val baseName = fileName.removeSuffix(".xml")
                                 if (fileName.endsWith(".xml") && isSafeFileName(fileName) &&
-                                    baseName !in EXCLUDED_PREFS && baseName !in ENCRYPTED_PREFS
+                                    canTransferRawPreferences(baseName)
                                 ) {
                                     rawPrefs[fileName] = readEntryBytes(zis, MAX_PREFS_BYTES)
                                 }
@@ -430,7 +436,9 @@ object BackupHelper {
             }
 
             // Hasil restore tidak boleh kalah dari versi lama di Firestore.
-            RestoreSyncMarker.markPending(context)
+            check(RestoreSyncMarker.markPending(context)) {
+                "Berkas cadangan sudah dipulihkan, tetapi penanda pemulihan gagal disimpan. Aplikasi tidak dimulai ulang otomatis."
+            }
 
             TelemetryHelper.trackBackupAction("restore", true)
             SecureLog.d(
