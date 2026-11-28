@@ -92,9 +92,16 @@ fun DashboardStatsSection(
     // saat aplikasi ditutup dan dibuka lagi, bukan reset tiap scope dibuat ulang.
     balanceVisible: Boolean,
     onToggleBalanceVisible: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    budgetTourAnchor: Modifier = Modifier,
+    recurringTourAnchor: Modifier = Modifier,
+    recurringInfoDialogOpen: MutableState<Boolean> = remember { mutableStateOf(false) },
+    budgetMonthNavigationEnabled: Boolean = true
 ) {
-    var showRutinInfo by remember { mutableStateOf(false) }
+    var showRutinInfo by recurringInfoDialogOpen
+    DisposableEffect(recurringInfoDialogOpen) {
+        onDispose { recurringInfoDialogOpen.value = false }
+    }
 
     val displayBalance = if (balanceVisible) {
         FormatUtils.formatRupiah(currentBalance)
@@ -160,7 +167,10 @@ fun DashboardStatsSection(
             categoryNameById = categoryNameById,
             categorySpending = categorySpending,
             onSetBudgetClick = onSetBudgetClick,
-            onDeleteBudgetClick = onDeleteBudgetClick
+            onDeleteBudgetClick = onDeleteBudgetClick,
+            budgetTourAnchor = budgetTourAnchor,
+            recurringTourAnchor = recurringTourAnchor,
+            budgetMonthNavigationEnabled = budgetMonthNavigationEnabled
         )
     }
 
@@ -238,7 +248,10 @@ private fun BudgetSlip(
     categoryNameById: Map<String, String>,
     categorySpending: Map<String, Long>,
     onSetBudgetClick: () -> Unit,
-    onDeleteBudgetClick: () -> Unit
+    onDeleteBudgetClick: () -> Unit,
+    budgetTourAnchor: Modifier,
+    recurringTourAnchor: Modifier,
+    budgetMonthNavigationEnabled: Boolean
 ) {
     BezelCard {
         // ── Bagian saldo ────────────────────────────────────────────────────
@@ -283,6 +296,7 @@ private fun BudgetSlip(
                     text = "Rutin",
                     selected = false,
                     onClick = onRecurringClick,
+                    modifier = recurringTourAnchor,
                     testTag = "recurring_transactions_inline_button"
                 )
             }
@@ -341,6 +355,7 @@ private fun BudgetSlip(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             IconButton(
+                enabled = budgetMonthNavigationEnabled,
                 onClick = { onBudgetOffsetChange(selectedBudgetOffset - 1) },
                 modifier = Modifier
                     .size(28.dp)
@@ -374,6 +389,7 @@ private fun BudgetSlip(
             }
 
             IconButton(
+                enabled = budgetMonthNavigationEnabled,
                 onClick = { onBudgetOffsetChange(selectedBudgetOffset + 1) },
                 modifier = Modifier
                     .size(28.dp)
@@ -412,6 +428,7 @@ private fun BudgetSlip(
                     text = "Atur",
                     selected = true,
                     onClick = onSetBudgetClick,
+                    modifier = budgetTourAnchor,
                     testTag = "set_budget_cta_button"
                 )
             }
@@ -455,6 +472,7 @@ private fun BudgetSlip(
                         modifier = Modifier
                             .size(28.dp)
                             .testTag("edit_budget_button")
+                            .then(budgetTourAnchor)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Edit,
@@ -975,7 +993,8 @@ fun DashboardEmptyState(
     isFiltered: Boolean,
     onSeedData: () -> Unit,
     onClearFilters: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    seedDataTourAnchor: Modifier = Modifier
 ) {
     Column(
         modifier = modifier
@@ -1018,6 +1037,7 @@ fun DashboardEmptyState(
             EditorialButton(
                 text = "Isi Data Contoh",
                 onClick = onSeedData,
+                modifier = seedDataTourAnchor,
                 testTag = "seed_data_button"
             )
         }
