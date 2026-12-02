@@ -136,11 +136,14 @@ internal fun BerandaTabContent(
                         budgetMonthNavigationEnabled = budgetMonthNavigationEnabled
                     )
 
+                    // Penjelas singkat untuk kolom kiri di layar lebar. Isinya
+                    // fakta tentang halaman ini dan di mana ekspor berada, bukan
+                    // kalimat jualan: "aman & modern" tidak memberi tahu apa pun.
                     BezelCard {
                         Eyebrow(text = "Catatan keuangan")
                         Spacer(modifier = Modifier.height(Spacing.sm))
                         Text(
-                            text = "Kelola pemasukan dan pengeluaran harian dalam satu aplikasi yang aman & modern. Data Anda dapat diekspor kapan saja lewat halaman cadangan.",
+                            text = "Saldo total, batas belanja bulan berjalan, dan seluruh riwayat transaksi. Berkas cadangan dan ekspor ada di tab Simpan.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = InkMuted
                         )
@@ -151,8 +154,7 @@ internal fun BerandaTabContent(
                 BezelCard(
                     modifier = Modifier
                         .weight(6f)
-                        .fillMaxHeight(),
-                    contentPadding = Spacing.lg
+                        .fillMaxHeight()
                 ) {
                     Column(modifier = Modifier.fillMaxSize()) {
                         DashboardHistoryFilter(
