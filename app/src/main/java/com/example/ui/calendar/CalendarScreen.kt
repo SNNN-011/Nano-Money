@@ -3,23 +3,24 @@ package com.example.ui.calendar
 import androidx.compose.animation.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.data.FinancialRecord
 import com.example.ui.theme.*
 import com.example.ui.components.BezelCard
@@ -32,18 +33,6 @@ import com.example.ui.analysis.AnalysisTabContent
 import com.example.ui.analysis.PeriodFilterRow
 import com.example.ui.transaction.TransactionListItem
 import java.time.LocalDate
-
-/**
- * Warna bersama kalender + grafik latarnya. Nama lama dipertahankan karena
- * CalendarTrendBackdrop dan tab Analisa memakai konstanta yang sama; isinya
- * sekarang token editorial, bukan palet gelap.
- */
-val CalBgUtama: Color @Composable @ReadOnlyComposable get() = Cream
-val CalBgCardSheet: Color @Composable @ReadOnlyComposable get() = CreamRaised
-val CalTeksUtama: Color @Composable @ReadOnlyComposable get() = Ink
-val CalTeksSekunder: Color @Composable @ReadOnlyComposable get() = InkMuted
-val CalPemasukan: Color @Composable @ReadOnlyComposable get() = ForestGreen
-val CalPengeluaran: Color @Composable @ReadOnlyComposable get() = BurntOrange
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -98,9 +87,7 @@ fun CalendarTabContent(
 
     MaterialTheme(typography = EditorialTypography) {
         Box(
-            modifier = modifier
-                .fillMaxSize()
-                .background(Color.Transparent)
+            modifier = modifier.fillMaxSize()
         ) {
             Column(
                 modifier = Modifier
@@ -113,22 +100,27 @@ fun CalendarTabContent(
 
                 Eyebrow(text = "Kalender")
 
-                // Navigasi bulan: panah tinta di ujung, nama bulan serif di tengah.
+                // Navigasi bulan: panah redup di ujung, nama bulan serif di tengah.
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
+                    // Panah 36 dp dengan ikon 18 dp, sama seperti navigasi
+                    // bulan pada kartu anggaran di Beranda.
                     IconButton(
                         onClick = {
                             calendarViewModel.setCurrentMonthYear(currentYm.minusMonths(1))
                         },
-                        modifier = Modifier.testTag("prev_month_btn")
+                        modifier = Modifier
+                            .size(36.dp)
+                            .testTag("prev_month_btn")
                     ) {
                         Icon(
-                            imageVector = Icons.Default.ChevronLeft,
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                             contentDescription = "Bulan sebelumnya",
-                            tint = Ink
+                            tint = InkMuted,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
 
@@ -143,12 +135,15 @@ fun CalendarTabContent(
                         onClick = {
                             calendarViewModel.setCurrentMonthYear(currentYm.plusMonths(1))
                         },
-                        modifier = Modifier.testTag("next_month_btn")
+                        modifier = Modifier
+                            .size(36.dp)
+                            .testTag("next_month_btn")
                     ) {
                         Icon(
-                            imageVector = Icons.Default.ChevronRight,
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                             contentDescription = "Bulan berikutnya",
-                            tint = Ink
+                            tint = InkMuted,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
@@ -186,8 +181,7 @@ fun CalendarTabContent(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(vertical = 2.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                        .padding(vertical = 2.dp)
                                 ) {
                                     for (c in 0..6) {
                                         val dayDate = daysInGrid[r * 7 + c]
@@ -256,7 +250,7 @@ fun CalendarTabContent(
                                                                         modifier = Modifier
                                                                             .size(4.dp)
                                                                             .background(
-                                                                                if (isSelected) Cream else CalPemasukan,
+                                                                                if (isSelected) Cream else ForestGreen,
                                                                                 CircleShape
                                                                             )
                                                                     )
@@ -266,7 +260,7 @@ fun CalendarTabContent(
                                                                         modifier = Modifier
                                                                             .size(4.dp)
                                                                             .background(
-                                                                                if (isSelected) Cream else CalPengeluaran,
+                                                                                if (isSelected) Cream else BurntOrange,
                                                                                 CircleShape
                                                                             )
                                                                     )
@@ -312,7 +306,13 @@ fun CalendarTabContent(
                         // Redup memakai lapisan gelap tema, bukan tinta: di mode
                         // gelap tinta berwarna terang dan akan menutupi layar.
                         .background(Scrim.copy(alpha = 0.35f))
-                        .clickable { showBottomSheet = false }
+                        // Ketuk latar untuk menutup; tanpa riak karena
+                        // lapisannya selebar layar.
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClickLabel = "Tutup"
+                        ) { showBottomSheet = false }
                 )
             }
 
@@ -325,9 +325,7 @@ fun CalendarTabContent(
                 modifier = Modifier.align(Alignment.BottomCenter)
             ) {
                 Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .align(Alignment.BottomCenter),
+                    modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(
                         topStart = CornerRadius.bezel,
                         topEnd = CornerRadius.bezel
@@ -342,7 +340,7 @@ fun CalendarTabContent(
                             .windowInsetsPadding(WindowInsets.navigationBars)
                             .padding(horizontal = Spacing.lg, vertical = Spacing.lg)
                     ) {
-                        // Pegangan geser: garis rambut di tengah.
+                        // Pegangan lembar: garis rambut di tengah.
                         Box(
                             modifier = Modifier
                                 .align(Alignment.CenterHorizontally)
@@ -363,31 +361,43 @@ fun CalendarTabContent(
                         )
 
                         if (selectedDateTransactions.isEmpty()) {
+                            // Bentuk keadaan kosong mengikuti tab Beranda: ikon
+                            // redup, judul serif, keterangan, lalu aksi.
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(vertical = Spacing.lg),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(Spacing.md)
+                                horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.CalendarToday,
                                     contentDescription = null,
-                                    tint = InkMuted,
-                                    modifier = Modifier.size(32.dp)
+                                    tint = InkMuted.copy(alpha = 0.45f),
+                                    modifier = Modifier.size(36.dp)
                                 )
+                                Spacer(modifier = Modifier.height(Spacing.md))
                                 Text(
-                                    text = "Belum ada transaksi di tanggal ini",
+                                    text = "Belum ada transaksi",
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    color = Ink,
+                                    textAlign = TextAlign.Center
+                                )
+                                Spacer(modifier = Modifier.height(Spacing.xs))
+                                Text(
+                                    text = "Catat pemasukan atau pengeluaran pertama di tanggal ini",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = InkMuted,
                                     textAlign = TextAlign.Center
                                 )
+                                Spacer(modifier = Modifier.height(Spacing.lg))
                                 EditorialButton(
                                     text = "Tambah transaksi",
                                     onClick = {
                                         onNavigateToNewTransaction(selectedDate)
                                         showBottomSheet = false
                                     },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    expanded = true,
                                     testTag = "bottom_sheet_add_trans_empty_btn"
                                 )
                             }

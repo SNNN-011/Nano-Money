@@ -2,6 +2,7 @@ package com.example.ui.calendar
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -10,12 +11,15 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import com.example.ui.analysis.DailyAggregation
+import com.example.ui.theme.BurntOrange
+import com.example.ui.theme.ForestGreen
+import com.example.ui.theme.Ink
 
 /**
  * Dua garis yang saling menindih di belakang grid kalender.
  *
- * Pengeluaran merah, pemasukan hijau. Sengaja redup (alpha rendah) dan tanpa
- * label: fungsinya memberi bentuk Bipolar di belakang tanggal, bukan elemen bacaan
+ * Pengeluaran jingga, pemasukan hijau. Sengaja redup (alpha rendah) dan tanpa
+ * label: fungsinya memberi bentuk di belakang tanggal, bukan elemen bacaan
  * utama. Angka dan tanggal tetap di atasnya.
  */
 @Composable
@@ -28,13 +32,31 @@ fun CalendarTrendBackdrop(
 
     // Palet dibaca di sini (composable), bukan di dalam Canvas yang bukan scope
     // composable, supaya garis ikut berganti warna saat tema berubah.
-    val incomeColor = CalPemasukan
-    val expenseColor = CalPengeluaran
-    val pointColor = CalTeksUtama
+    val incomeColor = ForestGreen
+    val expenseColor = BurntOrange
+    val pointColor = Ink
+
+    // Satu keranjang tanggal gabungan untuk kedua garis, dihitung sekali per
+    // data berubah. Tiap seri hanya berisi hari yang punya nominalnya sendiri,
+    // jadi kalau posisi x diambil dari indeks per seri, kedua garis bergeser
+    // saat jumlah titiknya berbeda.
+    val bucketDates = remember(expenseTrends, incomeTrends) {
+        (expenseTrends + incomeTrends)
+            .groupBy { it.dateString }
+            .mapValues { (_, items) -> items.minOf { it.dateMs } }
+            .entries
+            .sortedBy { it.value }
+            .map { it.key }
+    }
+    val bucketIndex = remember(bucketDates) {
+        bucketDates.withIndex().associate { (index, date) -> date to index }
+    }
 
     Canvas(modifier = modifier) {
-        val leftInset = 6f
-        val bottomInset = 4f
+        // Inset dalam dp, bukan piksel mentah: 6 px di layar padat hampir
+        // tidak terlihat dan garis menempel ke tepi.
+        val leftInset = 6.dp.toPx()
+        val bottomInset = 4.dp.toPx()
         val usableWidth = (size.width - leftInset * 2).coerceAtLeast(1f)
         val usableHeight = (size.height - bottomInset * 2).coerceAtLeast(1f)
 
@@ -46,29 +68,19 @@ fun CalendarTrendBackdrop(
             incomeTrends.maxOfOrNull { it.totalAmount } ?: 0L
         ).toFloat().coerceAtLeast(1f)
 
-        // Keranjang tanggal disamakan lebih dulu. Kalau income tidak punya entri
-        // pada hari yang ada pengeluaran, titiknya harus tetap dibuat, kalau tidak
-        // kedua garis akan menggeser dan tidak benar-benar saling menindih.
-        val buckets = (expenseTrends.map { it.dateString } + incomeTrends.map { it.dateString })
-            .distinct()
-            .size
-            .coerceAtLeast(1)
+        val bucketCount = bucketDates.size.coerceAtLeast(1)
 
         val pointsFor: (List<DailyAggregation>) -> List<Offset> = { trends ->
-            if (trends.isEmpty()) {
-                emptyList()
-            } else if (trends.size == 1) {
-                val y = size.height - bottomInset -
-                    (trends.first().totalAmount.toFloat() / maxAmount) * usableHeight
-                listOf(Offset(leftInset + usableWidth / 2f, y))
-            } else {
-                val stepX = usableWidth / (trends.size - 1)
-                trends.mapIndexed { index, agg ->
-                    val x = leftInset + index * stepX
-                    val y = size.height - bottomInset -
-                        (agg.totalAmount.toFloat() / maxAmount) * usableHeight
-                    Offset(x, y)
+            trends.map { agg ->
+                val index = bucketIndex[agg.dateString] ?: 0
+                val x = if (bucketCount == 1) {
+                    leftInset + usableWidth / 2f
+                } else {
+                    leftInset + usableWidth * index / (bucketCount - 1).toFloat()
                 }
+                val y = size.height - bottomInset -
+                    (agg.totalAmount.toFloat() / maxAmount) * usableHeight
+                Offset(x, y)
             }
         }
 
@@ -78,7 +90,7 @@ fun CalendarTrendBackdrop(
 
         // Poin penanda hanya bila jumlahnya masih terbaca; mode "Semua Bulan"
         // bisa punya banyak titik dan akan berubah jadi kotak padat.
-        if (buckets in 2..40) {
+        if (bucketCount in 2..40) {
             pointsFor(expenseTrends).forEach { point ->
                 drawCircle(color = pointColor.copy(alpha = 0.22f), radius = 2.dp.toPx(), center = point)
             }
