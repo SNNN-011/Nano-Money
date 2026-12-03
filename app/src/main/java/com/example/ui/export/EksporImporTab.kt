@@ -235,13 +235,13 @@ fun EksporImporTabContent(
                 ) {
                     Eyebrow(text = "Tampilan")
                     Text(
-                        text = "Mode gelap",
+                        text = "Tema tampilan",
                         style = MaterialTheme.typography.titleLarge,
                         fontFamily = SerifFamily,
                         color = Ink
                     )
                     Text(
-                        text = "Pilih tema aplikasi. Sistem mengikuti pengaturan perangkat.",
+                        text = "Pilih tema aplikasi atau ikuti pengaturan perangkat.",
                         style = MaterialTheme.typography.labelSmall,
                         color = InkMuted
                     )
@@ -255,7 +255,7 @@ fun EksporImporTabContent(
                                 selected = ThemeController.mode == mode,
                                 onClick = { ThemeController.set(context, mode) },
                                 modifier = Modifier.weight(1f),
-                                contentPadding = 8.dp,
+                                contentPadding = Spacing.sm,
                                 testTag = "theme_${mode.name.lowercase()}"
                             )
                         }
@@ -341,9 +341,9 @@ fun EksporImporTabContent(
                     EditorialDialog(onDismissRequest = { showSecurityInfo = false }) {
                         EditorialDialogCard(title = "Tentang PIN aplikasi") {
                             Text(
-                                text = "PIN mengunci aplikasi saat dibuka, jadi orang lain tidak bisa melihat catatan keuangan Anda.\n\n" +
-                                    "PIN hanya tersimpan di perangkat ini dan tidak ikut tercadang ke Google Drive, sehingga perangkat hasil pemulihan cadangan akan meminta PIN baru.\n\n" +
-                                    "Mematikan PIN meminta PIN lama dimasukkan lebih dulu.",
+                                text = "PIN mengunci aplikasi saat dibuka, jadi orang lain tidak bisa melihat catatan keuangan kamu.\n\n" +
+                                    "PIN hanya tersimpan di perangkat ini dan tidak ikut dicadangkan ke Google Drive, sehingga perangkat hasil pemulihan cadangan akan meminta PIN baru.\n\n" +
+                                    "Untuk mematikan PIN, masukkan PIN lama lebih dulu.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = InkMuted,
                                 lineHeight = 20.sp

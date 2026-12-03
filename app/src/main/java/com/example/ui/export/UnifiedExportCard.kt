@@ -130,10 +130,14 @@ fun UnifiedExportCard(
 
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                verticalArrangement = Arrangement.spacedBy(Spacing.xs)
             ) {
                 Text(
-                    text = "Periode terpilih (${selectedMonths.size} bulan)",
+                    text = if (selectedMonths.isEmpty()) {
+                        "Periode terpilih"
+                    } else {
+                        "Periode terpilih (${selectedMonths.size} bulan)"
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = InkMuted
                 )
@@ -193,7 +197,7 @@ fun UnifiedExportCard(
             EditorialDialogCard(title = "Informasi ekspor laporan") {
                 Text(
                     text = "Pilih bulan lewat kolom periode. Bisa satu atau beberapa bulan.\n\n" +
-                        "PDF: setiap bulan jadi halaman terpisah, berisi ringkasan statistik, grafik arus kas, pie chart kategori pengeluaran, dan tabel transaksi. File langsung tersimpan di perangkat dan bisa dibagikan kapan saja.\n\n" +
+                        "PDF: setiap bulan jadi halaman terpisah, berisi ringkasan statistik, grafik arus kas, diagram kategori pengeluaran, dan tabel transaksi. File langsung tersimpan di perangkat dan bisa dibagikan kapan saja.\n\n" +
                         "Excel: data mentah transaksi pada bulan terpilih, bisa dibuka di aplikasi lembar kerja.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = InkMuted,

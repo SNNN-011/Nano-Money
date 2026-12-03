@@ -1,15 +1,10 @@
 package com.example.ui.export
 
 import android.widget.Toast
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -17,20 +12,17 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import com.example.data.FinancialRecord
 import com.example.ui.components.EditorialButton
 import com.example.ui.components.EditorialButtonStyle
 import com.example.ui.components.EditorialDialog
 import com.example.ui.components.EditorialDialogCard
+import com.example.ui.components.EditorialTextField
 import com.example.ui.components.Eyebrow
 import com.example.ui.components.HairlineDivider
 import com.example.ui.components.Tag
@@ -65,8 +57,8 @@ fun DeleteAllRecordsDialog(
 
     if (step == 0) {
         AppConfirmDialog(
-            title = "Hapus Semua Transaksi?",
-            message = "$activeCount transaksi akan dihapus dari daftar utama dan dipindahkan ke Sampah. Saldo dan statistik ikut ter-reset.",
+            title = "Hapus semua transaksi?",
+            message = "$activeCount transaksi akan dihapus dari daftar utama dan dipindahkan ke Sampah. Saldo dan statistik ikut direset.",
             confirmText = "Lanjutkan",
             onConfirm = { step = 1 },
             onDismiss = onDismiss,
@@ -75,89 +67,48 @@ fun DeleteAllRecordsDialog(
         )
     } else {
         EditorialDialog(onDismissRequest = onDismiss) {
-            Card(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                shape = RoundedCornerShape(CornerRadius.bezel),
-                colors = CardDefaults.cardColors(containerColor = CreamRaised),
-                border = BorderStroke(1.dp, Hairline),
-                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-            ) {
-                Box(modifier = Modifier.background(CreamRaised)) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(24.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        Text(
-                            text = "Yakin Sekali lagi?",
-                            color = Ink,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontFamily = SerifFamily,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            text = "Ketik HAPUS untuk mengonfirmasi. $activeCount transaksi akan dipindahkan ke Sampah dan masih bisa dipulihkan.",
-                            color = InkMuted,
-                            style = MaterialTheme.typography.bodyMedium,
-                            lineHeight = 20.sp
-                        )
+            EditorialDialogCard(title = "Yakin sekali lagi?") {
+                Text(
+                    text = "Ketik HAPUS untuk mengonfirmasi. $activeCount transaksi akan dipindahkan ke Sampah dan masih bisa dipulihkan.",
+                    color = InkMuted,
+                    style = MaterialTheme.typography.bodyMedium,
+                    lineHeight = 20.sp
+                )
 
-                        OutlinedTextField(
-                            value = confirmText,
-                            onValueChange = { if (it.length <= 5) confirmText = it.uppercase() },
-                            singleLine = true,
-                            placeholder = {
-                                Text(
-                                    "HAPUS",
-                                    color = InkMuted,
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("delete_all_confirm_input"),
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                color = Ink,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = Ink,
-                                unfocusedBorderColor = Hairline,
-                                cursorColor = BurntOrange
-                            )
-                        )
+                EditorialTextField(
+                    value = confirmText,
+                    onValueChange = { if (it.length <= 5) confirmText = it.uppercase() },
+                    placeholder = "HAPUS",
+                    testTag = "delete_all_confirm_input"
+                )
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            EditorialButton(
-                                text = "Batal",
-                                onClick = onDismiss,
-                                modifier = Modifier.weight(1f),
-                                style = EditorialButtonStyle.Ghost,
-                                trailingArrow = false,
-                                testTag = "delete_all_step2_cancel"
-                            )
-                            EditorialButton(
-                                text = "Hapus Semua",
-                                onClick = {
-                                    onDismiss()
-                                    onConfirm()
-                                },
-                                // Nonaktif sampai kata kuncinya diketik benar.
-                                enabled = confirmText == "HAPUS",
-                                // Aksi merusak memakai aksen jingga, sama dengan
-                                // nominal pengeluaran di Dashboard.
-                                accent = BurntOrange,
-                                trailingArrow = false,
-                                modifier = Modifier.weight(1.2f),
-                                testTag = "delete_all_step2_confirm"
-                            )
-                        }
-                    }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+                ) {
+                    EditorialButton(
+                        text = "Batal",
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f),
+                        style = EditorialButtonStyle.Ghost,
+                        trailingArrow = false,
+                        testTag = "delete_all_step2_cancel"
+                    )
+                    EditorialButton(
+                        text = "Hapus semua",
+                        onClick = {
+                            onDismiss()
+                            onConfirm()
+                        },
+                        // Nonaktif sampai kata kuncinya diketik benar.
+                        enabled = confirmText == "HAPUS",
+                        // Aksi merusak memakai aksen jingga, sama dengan
+                        // nominal pengeluaran di Dashboard.
+                        accent = BurntOrange,
+                        trailingArrow = false,
+                        modifier = Modifier.weight(1.2f),
+                        testTag = "delete_all_step2_confirm"
+                    )
                 }
             }
         }
@@ -185,57 +136,34 @@ fun AppConfirmDialog(
     dismissTestTag: String = ""
 ) {
     EditorialDialog(onDismissRequest = onDismiss) {
-        Card(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            shape = RoundedCornerShape(CornerRadius.bezel),
-            colors = CardDefaults.cardColors(containerColor = CreamRaised),
-            border = BorderStroke(1.dp, Hairline),
-            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-        ) {
-            Box(modifier = Modifier.background(CreamRaised)) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(24.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    Text(
-                        text = title,
-                        color = Ink,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontFamily = SerifFamily,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Text(
-                        text = message,
-                        color = InkMuted,
-                        style = MaterialTheme.typography.bodyMedium,
-                        lineHeight = 20.sp
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        EditorialButton(
-                            text = dismissText,
-                            onClick = onDismiss,
-                            modifier = Modifier.weight(1f),
-                            style = EditorialButtonStyle.Ghost,
-                            trailingArrow = false,
-                            testTag = dismissTestTag
-                        )
-                        EditorialButton(
-                            text = confirmText,
-                            onClick = onConfirm,
-                            // Aksen jingga untuk aksi merusak, tinta untuk yang aman.
-                            accent = if (isDestructive) BurntOrange else Ink,
-                            trailingArrow = false,
-                            modifier = Modifier.weight(1.2f),
-                            testTag = confirmTestTag
-                        )
-                    }
-                }
+        EditorialDialogCard(title = title) {
+            Text(
+                text = message,
+                color = InkMuted,
+                style = MaterialTheme.typography.bodyMedium,
+                lineHeight = 20.sp
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+            ) {
+                EditorialButton(
+                    text = dismissText,
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                    style = EditorialButtonStyle.Ghost,
+                    trailingArrow = false,
+                    testTag = dismissTestTag
+                )
+                EditorialButton(
+                    text = confirmText,
+                    onClick = onConfirm,
+                    // Aksen jingga untuk aksi merusak, tinta untuk yang aman.
+                    accent = if (isDestructive) BurntOrange else Ink,
+                    trailingArrow = false,
+                    modifier = Modifier.weight(1.2f),
+                    testTag = confirmTestTag
+                )
             }
         }
     }
@@ -364,7 +292,7 @@ fun TrashSection(
 
     if (showTrashInfo) {
         EditorialDialog(onDismissRequest = { showTrashInfo = false }) {
-            EditorialDialogCard(title = "Tentang Sampah") {
+            EditorialDialogCard(title = "Tentang sampah") {
                 Text(
                     text = "Transaksi yang dihapus pindah ke Sampah, bukan langsung hilang. " +
                         "Pulihkan satu per satu, atau semuanya sekaligus.\n\n" +
@@ -403,10 +331,10 @@ fun TrashSection(
 
     if (showEmptyConfirm) {
         AppConfirmDialog(
-            title = "Kosongkan Sampah?",
+            title = "Kosongkan sampah?",
             message = "${
                 deletedRecords.size
-            } transaksi akan dihapus permanen dan tidak bisa dipulihkan lagi. Tindakan ini tidak bisa dibatalkan.",
+            } transaksi akan dihapus permanen dan tidak bisa dipulihkan.",
             confirmText = "Hapus",
             onConfirm = {
                 showEmptyConfirm = false
@@ -440,25 +368,16 @@ private fun TrashItem(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = formatted,
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 13.sp),
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = Ink,
                 maxLines = 1
             )
-            Spacer(modifier = Modifier.height(2.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = if (isIncome) "+" else "-",
-                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 12.sp),
-                    color = if (isIncome) ForestGreen else BurntOrange
-                )
-                Text(
-                    text = FormatUtils.formatRupiah(record.amount),
-                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 12.sp),
-                    color = if (isIncome) ForestGreen else BurntOrange
-                )
-            }
+            Spacer(modifier = Modifier.height(Spacing.xs))
+            Text(
+                text = (if (isIncome) "+" else "-") + FormatUtils.formatRupiah(record.amount),
+                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                color = if (isIncome) ForestGreen else BurntOrange
+            )
         }
 
         TextButton(
@@ -476,8 +395,7 @@ private fun TrashItem(
             Text(
                 text = "Pulihkan",
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 10.sp
+                    fontWeight = FontWeight.SemiBold
                 ),
                 color = Ink,
                 maxLines = 1

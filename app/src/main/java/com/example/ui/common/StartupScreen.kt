@@ -80,7 +80,7 @@ fun StartupScreen(
                 val logoShape = RoundedCornerShape(CornerRadius.xl)
                 Image(
                     painter = painterResource(id = R.drawable.logo),
-                    contentDescription = "Logo Aplikasi",
+                    contentDescription = "Logo aplikasi",
                     modifier = Modifier
                         .size(84.dp)
                         .clip(logoShape)
@@ -98,7 +98,7 @@ fun StartupScreen(
                 )
 
                 Text(
-                    text = "MENCATAT KEUANGAN SEMUDAH CHAT TEMAN",
+                    text = "Catat keuangan lewat chat",
                     style = EyebrowTextStyle,
                     color = InkMuted,
                     textAlign = TextAlign.Center,
