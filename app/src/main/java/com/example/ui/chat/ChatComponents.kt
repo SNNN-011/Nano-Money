@@ -19,12 +19,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.material.icons.filled.ReceiptLong
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -107,7 +102,7 @@ fun UserImageMessageBubble(bitmap: Bitmap) {
             ) {
                 Image(
                     bitmap = bitmap.asImageBitmap(),
-                    contentDescription = "Struk Belanjaan",
+                    contentDescription = "Struk belanja",
                     modifier = Modifier
                         .size(width = imageWidth, height = imageHeight)
                         .clip(RoundedCornerShape(CornerRadius.md)),
@@ -189,7 +184,7 @@ fun AiMessageBubble(
                     )
                     Spacer(modifier = Modifier.width(Spacing.xs))
                     Text(
-                        text = "Coba Lagi",
+                        text = "Coba lagi",
                         style = MaterialTheme.typography.labelLarge
                     )
                 }
@@ -263,25 +258,19 @@ fun ConfirmationTransactionCard(record: FinancialRecord) {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                // Category
-                val (parsedEmoji, cleanCategory) = CategoryIconMapper.extractEmojiAndLabel(record.category)
+                // Category: emoji dari nama kategori dibuang, selalu ikon garis
+                // yang sama dengan daftar transaksi di tab lain.
+                val (_, cleanCategory) = CategoryIconMapper.extractEmojiAndLabel(record.category)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    if (parsedEmoji != null) {
-                        Text(
-                            text = parsedEmoji,
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                    } else {
-                        Icon(
-                            imageVector = CategoryIconMapper.getIcon(record.category),
-                            contentDescription = "Kategori",
-                            tint = InkMuted,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = CategoryIconMapper.getIcon(record.category),
+                        contentDescription = "Kategori",
+                        tint = InkMuted,
+                        modifier = Modifier.size(16.dp)
+                    )
                     Text(
                         text = cleanCategory,
                         color = InkMuted,
@@ -411,48 +400,14 @@ fun ScanningReceiptIndicatorRow() {
             colors = CardDefaults.cardColors(containerColor = CardCore),
             border = BorderStroke(1.dp, Hairline)
         ) {
-            val transition = rememberInfiniteTransition(label = "scanning_receipt")
-            
-            // Pulsing scale for active AI scanner icon
-            val iconScale by transition.animateFloat(
-                initialValue = 0.9f,
-                targetValue = 1.1f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(1000, easing = FastOutSlowInEasing),
-                    repeatMode = RepeatMode.Reverse
-                ),
-                label = "scanner_icon_scale"
-            )
-            
-            // Rotating high-tech scanning ring effect
-            val ringRotation by transition.animateFloat(
-                initialValue = 0f,
-                targetValue = 360f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(2500, easing = LinearEasing),
-                    repeatMode = RepeatMode.Restart
-                ),
-                label = "scanner_ring_rotation"
-            )
-
-            // Sweep of neon laser line
-            val laserOffset by transition.animateFloat(
-                initialValue = -25f,
-                targetValue = 25f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(1500, easing = FastOutSlowInEasing),
-                    repeatMode = RepeatMode.Reverse
-                ),
-                label = "scanner_laser_offset"
-            )
-
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(Spacing.lg),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Futuristic Glowing Scanner Graphic
+                // Ikon struk tenang: tanpa laser, ring berputar, atau pulsing.
+                // Status proses dibawa oleh teks dan progress bawaan aplikasi.
                 Box(
                     modifier = Modifier
                         .size(56.dp)
@@ -461,56 +416,11 @@ fun ScanningReceiptIndicatorRow() {
                         .border(1.dp, Hairline, RoundedCornerShape(14.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    // Moving scan line (laser) drawn behind/above
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(2.dp)
-                            .offset(y = laserOffset.dp)
-                            .background(
-                                brush = Brush.horizontalGradient(
-                                    colors = listOf(
-                                        Color.Transparent,
-                                        BurntOrange,
-                                        Color.Transparent
-                                    )
-                                )
-                            )
-                    )
-                    
-                    // Rotating futuristic frame
-                    val ringAccent = BurntOrange
-                    Box(
-                        modifier = Modifier
-                            .size(46.dp)
-                            .drawBehind {
-                                drawArc(
-                                    brush = Brush.sweepGradient(
-                                        colors = listOf(
-                                            ringAccent.copy(alpha = 0.1f),
-                                            ringAccent,
-                                            ringAccent.copy(alpha = 0.7f),
-                                            ringAccent.copy(alpha = 0.1f)
-                                        )
-                                    ),
-                                    startAngle = ringRotation,
-                                    sweepAngle = 280f,
-                                    useCenter = false,
-                                    style = androidx.compose.ui.graphics.drawscope.Stroke(
-                                        width = 2.dp.toPx()
-                                    )
-                                )
-                            }
-                    )
-                    
-                    // Pulsing main receipt list icon
                     Icon(
                         imageVector = Icons.Default.ReceiptLong,
-                        contentDescription = "Fitur OCR / Membaca Struk",
+                        contentDescription = "Membaca struk",
                         tint = BurntOrange,
-                        modifier = Modifier
-                            .size(24.dp)
-                            .scale(iconScale)
+                        modifier = Modifier.size(24.dp)
                     )
                 }
 
@@ -520,31 +430,18 @@ fun ScanningReceiptIndicatorRow() {
                 Column(
                     modifier = Modifier.weight(1f)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = "Memproses struk belanja Anda...",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = Ink
-                            )
-                        )
-                        Icon(
-                            imageVector = Icons.Default.AutoAwesome,
-                            contentDescription = "Kecerdasan Buatan",
-                            tint = BurntOrange,
-                            modifier = Modifier
-                                .size(14.dp)
-                                .scale(iconScale)
-                        )
-                    }
-                    
-                    Spacer(modifier = Modifier.height(4.dp))
-                    
                     Text(
-                        text = "Membaca nominal belanja, tanggal & rincian transaksi menggunakan AI. Mohon tidak menutup layar ini ya 😊",
+                        text = "Memproses struk belanja",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = Ink
+                        )
+                    )
+
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    Text(
+                        text = "Nominal, tanggal, dan rincian transaksi dibaca AI. Jangan tutup layar ini.",
                         style = MaterialTheme.typography.bodySmall.copy(
                             color = InkMuted
                         )

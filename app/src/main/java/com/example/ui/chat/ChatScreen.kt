@@ -151,19 +151,19 @@ private fun ChatScreenContent(
         ) {
             Icon(
                 imageVector = Icons.Default.AccountCircle,
-                contentDescription = "Login Required",
+                contentDescription = "Perlu masuk",
                 tint = BurntOrange,
                 modifier = Modifier.size(80.dp)
             )
             Spacer(modifier = Modifier.height(24.dp))
             Text(
-                text = "Autentikasi Diperlukan",
+                text = "Masuk untuk memakai AI",
                 style = MaterialTheme.typography.headlineMedium,
                 color = Ink
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "Untuk menggunakan fitur Asisten AI Cerdas, Anda harus masuk dengan Akun Google terlebih dahulu. Hal ini untuk memastikan keamanan permintaan AI Anda.",
+                text = "Masuk dengan akun Google untuk memakai asisten AI di tab ini.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = InkMuted,
                 textAlign = TextAlign.Center
@@ -299,46 +299,50 @@ private fun ChatScreenContent(
                     )
 
                     Text(
-                        text = "Nano AI punya dua otak:\n" +
-                            "• AI Cloud — butuh internet, bisa membaca foto struk. " +
+                        text = "Nano AI punya dua pilihan otak:\n" +
+                            "• AI Cloud: butuh internet, bisa membaca foto struk. " +
                             "Kalau model utama tidak tersedia, otomatis mencoba model cadangan.\n" +
-                            "• AI Lokal — jalan di HP tanpa internet dan tanpa kirim data " +
-                            "ke mana pun. Model (±397 MB) diunduh sekali saat kamu klik; " +
+                            "• AI Lokal: jalan di HP tanpa internet dan tanpa mengirim data " +
+                            "ke mana pun. Model (±397 MB) diunduh sekali; " +
                             "belum bisa membaca foto struk.",
                         color = InkMuted,
                         style = MaterialTheme.typography.bodyMedium
                     )
 
                     Text(
-                        text = "Catatan: AI Lokal memakai model kecil yang berjalan langsung di " +
-                            "HP, jadi tingkat akurasinya belum sebaik AI Cloud. Model ini hanya " +
-                            "dilatih dengan kategori bawaan — kategori buatanmu sendiri belum " +
-                            "dikenali dengan baik, sehingga hasilnya sering jatuh ke kategori " +
-                            "bawaan atau ke Lainnya. Kalau butuh hasil paling tepat, pilih AI Cloud.",
+                        text = "Catatan: AI Lokal memakai model kecil yang berjalan di HP, " +
+                            "jadi akurasinya belum sebaik AI Cloud. Kategori buatanmu sendiri " +
+                            "belum dikenali dengan baik dan sering jatuh ke kategori bawaan " +
+                            "atau Lainnya. Untuk hasil paling tepat, pilih AI Cloud.",
                         color = InkMuted,
                         style = MaterialTheme.typography.bodySmall
                     )
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                        EditorialButton(
-                            text = if (engineMode == com.example.ui.config.Qwen3Config.ENGINE_GEMINI) "AI Cloud ✓" else "AI Cloud",
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+                    ) {
+                        EditorialPill(
+                            text = "AI Cloud",
+                            selected = engineMode == com.example.ui.config.Qwen3Config.ENGINE_GEMINI,
                             onClick = { viewModel.setEngine(com.example.ui.config.Qwen3Config.ENGINE_GEMINI) },
                             modifier = Modifier.weight(1f),
-                            style = com.example.ui.components.EditorialButtonStyle.Ghost,
-                            trailingArrow = false
+                            textStyle = MaterialTheme.typography.labelLarge,
+                            contentPadding = Spacing.sm
                         )
-                        EditorialButton(
-                            text = if (engineMode == com.example.ui.config.Qwen3Config.ENGINE_QWEN3) "AI Lokal ✓" else "AI Lokal",
+                        EditorialPill(
+                            text = "AI Lokal",
+                            selected = engineMode == com.example.ui.config.Qwen3Config.ENGINE_QWEN3,
                             onClick = { viewModel.setEngine(com.example.ui.config.Qwen3Config.ENGINE_QWEN3) },
                             modifier = Modifier.weight(1f),
-                            style = com.example.ui.components.EditorialButtonStyle.Ghost,
-                            trailingArrow = false
+                            textStyle = MaterialTheme.typography.labelLarge,
+                            contentPadding = Spacing.sm
                         )
                     }
 
                     when (val ms = modelState) {
                         is com.example.data.local.ModelState.NotDownloaded -> EditorialButton(
-                            text = "Unduh Model AI Lokal (±397 MB)",
+                            text = "Unduh model AI lokal (±397 MB)",
                             onClick = { viewModel.downloadModel() }
                         )
                         is com.example.data.local.ModelState.Downloading -> Column(
@@ -349,19 +353,19 @@ private fun ChatScreenContent(
                                 modifier = Modifier.fillMaxWidth()
                             )
                             Text(
-                                text = "Mengunduh… ${(ms.fraction * 100).toInt()}%",
+                                text = "Mengunduh ${(ms.fraction * 100).toInt()}%",
                                 color = InkMuted,
                                 style = MaterialTheme.typography.bodySmall
                             )
-                            EditorialButton(text = "Batal Unduh", onClick = { viewModel.cancelDownload() })
+                            EditorialButton(text = "Batal unduh", onClick = { viewModel.cancelDownload() })
                         }
                         is com.example.data.local.ModelState.Verifying -> Text(
-                            text = "Memverifikasi checksum model…",
+                            text = "Memeriksa checksum model",
                             color = InkMuted,
                             style = MaterialTheme.typography.bodyMedium
                         )
                         is com.example.data.local.ModelState.Ready -> Text(
-                            text = "Model lokal siap dipakai ✓",
+                            text = "Model lokal siap dipakai",
                             color = ForestGreen,
                             style = MaterialTheme.typography.bodyMedium
                         )
@@ -369,7 +373,7 @@ private fun ChatScreenContent(
                             verticalArrangement = Arrangement.spacedBy(Spacing.xs)
                         ) {
                             Text(text = ms.message, color = Ink, style = MaterialTheme.typography.bodySmall)
-                            EditorialButton(text = "Coba Unduh Lagi", onClick = { viewModel.downloadModel() })
+                            EditorialButton(text = "Coba unduh lagi", onClick = { viewModel.downloadModel() })
                         }
                     }
 
@@ -401,20 +405,20 @@ private fun ChatScreenContent(
                     verticalArrangement = Arrangement.spacedBy(Spacing.md)
                 ) {
                     Text(
-                        text = "Ambil Struk Belanja",
+                        text = "Ambil struk belanja",
                         style = MaterialTheme.typography.headlineSmall,
                         color = Ink
                     )
 
                     Text(
-                        text = "Silakan pilih sumber foto struk belanja Anda untuk dipindai oleh AI.",
+                        text = "Pilih sumber foto struk untuk dipindai AI.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = InkMuted
                     )
 
                     Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                         EditorialButton(
-                            text = "Ambil Foto Langsung",
+                            text = "Ambil foto langsung",
                             onClick = {
                                 showSourceSelector = false
                                 cameraLauncher.launch(null)
@@ -425,7 +429,7 @@ private fun ChatScreenContent(
                         )
 
                         EditorialButton(
-                            text = "Pilih dari Galeri",
+                            text = "Pilih dari galeri",
                             onClick = {
                                 showSourceSelector = false
                                 imagePickerLauncher.launch("image/*")
@@ -536,7 +540,7 @@ private fun ChatScreenContent(
                         IconButton(onClick = { showModelInfo = true }) {
                             Icon(
                                 imageVector = Icons.Default.Info,
-                                contentDescription = "Info Model",
+                                contentDescription = "Info model",
                                 tint = InkMuted,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -553,9 +557,9 @@ private fun ChatScreenContent(
                         )
                         val statusText = when {
                             engineMode == com.example.ui.config.Qwen3Config.ENGINE_QWEN3 &&
-                                modelState is com.example.data.local.ModelState.Ready -> "AI Lokal — Siap"
-                            engineMode == com.example.ui.config.Qwen3Config.ENGINE_QWEN3 -> "AI Lokal — model belum diunduh"
-                            else -> "Aktif & Siap Membantu"
+                                modelState is com.example.data.local.ModelState.Ready -> "AI lokal siap"
+                            engineMode == com.example.ui.config.Qwen3Config.ENGINE_QWEN3 -> "AI lokal: model belum diunduh"
+                            else -> "Aktif dan siap membantu"
                         }
                         Eyebrow(text = statusText, color = ForestGreen)
                     }
@@ -656,7 +660,7 @@ private fun ChatScreenContent(
                 ) {
                     Icon(
                         imageVector = Icons.Default.AddAPhoto,
-                        contentDescription = "Pindai Struk Belanja",
+                        contentDescription = "Pindai struk belanja",
                         tint = if (receiptDisabled) InkMuted else Ink
                     )
                 }
@@ -668,10 +672,10 @@ private fun ChatScreenContent(
                     placeholder = {
                         val isScanning = messages.any { it is ChatMessage.ScanningReceiptIndicator }
                         val placeholderText = when {
-                            isAiProcessing && isScanning -> "Sedang menganalisis struk..."
-                            isAiProcessing -> "AI sedang memproses..."
-                            hasPending -> "Selesaikan konfirmasi transaksi..."
-                            else -> "Ketik pesan transaksimu..."
+                            isAiProcessing && isScanning -> "Menganalisis struk"
+                            isAiProcessing -> "AI sedang memproses"
+                            hasPending -> "Selesaikan konfirmasi transaksi"
+                            else -> "Ketik pesan transaksimu"
                         }
                         Text(
                             placeholderText,
@@ -683,7 +687,7 @@ private fun ChatScreenContent(
                         .weight(1f)
                         .testTag("chat_input_field"),
                     // Gaya kolom isian editorial: latar krem, bingkai rambut yang
-                    // menyala jingga saat fokus â€” sama seperti kolom di dialog.
+                    // menyala jingga saat fokus, sama seperti kolom di dialog.
                     colors = editorialFieldColors(),
                     shape = RoundedCornerShape(CornerRadius.md),
                     maxLines = 3,
@@ -793,7 +797,7 @@ private fun ChatMessageList(
                         text = message.text,
                         record = message.record,
                         isError = message.isError,
-                        // Tombol "Coba Lagi" hanya untuk kegagalan yang
+                        // Tombol "Coba lagi" hanya untuk kegagalan yang
                         // teks aslinya masih tersimpan.
                         onRetry = message.retryText?.let { { viewModel.retryMessage(message) } }
                     )
@@ -969,7 +973,7 @@ private fun PendingTransactionSheet(
                 EditorialTextField(
                     value = pending.notes ?: "",
                     onValueChange = { if (it.length <= 100) viewModel.updatePendingTransaction(pending.copy(notes = it)) },
-                    placeholder = "Ketik catatan...",
+                    placeholder = "Ketik catatan",
                     testTag = "pending_transaction_notes_input"
                 )
             }
@@ -1009,7 +1013,7 @@ private fun PendingReceiptSheet(
         ) {
             Eyebrow(text = "Periksa struk belanja")
             Text(
-                text = "${receipt.grouped.size} kelompok transaksi  â€¢  Total ${FormatUtils.formatRupiah(receipt.total)}",
+                text = "${receipt.grouped.size} kelompok transaksi · Total ${FormatUtils.formatRupiah(receipt.total)}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = InkMuted
             )
@@ -1205,7 +1209,7 @@ private fun ConfirmFooter(
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
     ) {
         EditorialButton(
-            text = "Ya, Simpan",
+            text = "Ya, simpan",
             onClick = onConfirm,
             modifier = Modifier.weight(1f),
             // Separuh lebar: panah dimatikan supaya label tetap satu baris.

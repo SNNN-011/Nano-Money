@@ -36,7 +36,7 @@ sealed class ChatMessage {
         val record: FinancialRecord? = null,
         /** True kalau pesan ini pemberitahuan kegagalan, bukan jawaban AI. */
         val isError: Boolean = false,
-        /** Teks user yang bisa dikirim ulang lewat tombol "Coba Lagi". */
+        /** Teks user yang bisa dikirim ulang lewat tombol "Coba lagi". */
         val retryText: String? = null
     ) : ChatMessage()
     object TypingIndicator : ChatMessage()
@@ -157,7 +157,7 @@ class ChatViewModel(
 
     private val _messages = MutableStateFlow<List<ChatMessage>>(
         listOf(
-            ChatMessage.AiMessage("Halo! Ceritakan transaksimu, contoh: 'beli eskrim 20rb' atau Foto struk belanja kamu😊")
+            ChatMessage.AiMessage("Halo! Ceritakan transaksimu, contoh: 'beli eskrim 20rb', atau kirim foto struk belanja.")
         )
     )
     val messages: StateFlow<List<ChatMessage>> = _messages.asStateFlow()
@@ -212,7 +212,7 @@ class ChatViewModel(
         currentList.add(ChatMessage.UserMessage("Batal"))
         _messages.value = currentList
 
-        addAiMessage("Oke, transaksi dibatalkan 👍")
+        addAiMessage("Oke, transaksi dibatalkan.")
 
         // Multi transaksi (Qwen3): batal satu item, lanjut menawarkan item berikutnya.
         if (_pendingQueue.value.isNotEmpty()) {
@@ -358,7 +358,7 @@ class ChatViewModel(
                     is com.example.domain.RequestResult.Success -> {
                         val parsed = resultStatus.data
                         if (parsed.error == "bukan_struk") {
-                            addAiMessage("Maaf, gambar yang dikirim sepertinya bukan struk belanjaan yang valid atau tidak dapat dibaca dengan jelas. Silakan coba unggah foto struk yang lebih terang dan jelas ya 😊")
+                            addAiMessage("Maaf, gambar yang dikirim sepertinya bukan struk belanja atau tidak terbaca jelas. Coba unggah foto struk yang lebih terang dan jelas.")
                         } else {
                             showReceiptConfirmation(parsed)
                         }
@@ -380,12 +380,11 @@ class ChatViewModel(
         
         val dateStr = java.text.SimpleDateFormat("dd MMM yyyy", java.util.Locale("id", "ID")).format(java.util.Date(parsed.dateMillis))
         val breakdown = java.lang.StringBuilder()
-        breakdown.append("Aku berhasil membaca bukti transaksi dari ${parsed.title} (Tanggal: $dateStr)!\nTotal nominal: ${FormatUtils.formatRupiah(parsed.total)}.\n\nBerikut rincian transaksinya:\n")
+        breakdown.append("Aku sudah membaca struk ${parsed.title} ($dateStr).\nTotal: ${FormatUtils.formatRupiah(parsed.total)}.\n\nRincian transaksi:\n")
         
         parsed.grouped.forEach { grp ->
-            val emoji = grp.emoji
             val typeStr = if (grp.type == "income") "[Pemasukan]" else "[Pengeluaran]"
-            breakdown.append("- $emoji $typeStr ${grp.category} (${grp.description}): ${FormatUtils.formatRupiah(grp.amount)}\n")
+            breakdown.append("- $typeStr ${grp.category} (${grp.description}): ${FormatUtils.formatRupiah(grp.amount)}\n")
         }
         
         // Kategori hasil bacaan struk yang tidak cocok dengan kategori milik user
@@ -403,12 +402,12 @@ class ChatViewModel(
             .distinct()
         if (kePenampung.isNotEmpty()) {
             breakdown.append(
-                "\n💡 Yang tidak punya kategori yang cocok, jadi masuk ke ${CategoryResolver.CATCH_ALL_NAME}: " +
+                "\nKategori yang tidak cocok masuk ke ${CategoryResolver.CATCH_ALL_NAME}: " +
                     kePenampung.joinToString(", ")
             )
         }
         
-        breakdown.append("\nApakah kamu ingin mencatat transaksi di atas?")
+        breakdown.append("\nMau catat transaksi di atas?")
         
         addAiMessage(breakdown.toString())
     }
@@ -452,7 +451,7 @@ class ChatViewModel(
                 }
             }
             if (count > 0) pushPendingToCloud()
-            addAiMessage("Berhasil mencatat transaksi dari ${pending.title} ke data keuangan Anda! 🎉")
+            addAiMessage("Berhasil mencatat transaksi dari ${pending.title} ke data keuanganmu.")
         }
     }
 
@@ -469,7 +468,7 @@ class ChatViewModel(
         currentList.add(ChatMessage.UserMessage("Batal"))
         _messages.value = currentList
 
-        addAiMessage("Siap, rekaman struk belanja dibatalkan 👍")
+        addAiMessage("Siap, pencatatan struk dibatalkan.")
     }
 
     private val useCase = com.example.domain.TransactionParserUseCase()
@@ -509,7 +508,7 @@ class ChatViewModel(
     /**
      * Menjalankan permintaan parsing ke AI beserta indikator prosesnya.
      *
-     * Dipisah dari [sendMessage] supaya jalur "Coba Lagi" memakai kode yang sama
+     * Dipisah dari [sendMessage] supaya jalur "Coba lagi" memakai kode yang sama
      * persis tanpa menambah gelembung pesan user baru.
      */
     private fun runAiRequest(userText: String) {
@@ -570,14 +569,14 @@ class ChatViewModel(
                     // membuat semuanya jadi "Terjadi kesalahan" yang tidak membantu.
                     val errorMessage = resultStatus.message.ifBlank {
                         if (e is IOException) {
-                            "Gagal terhubung. Periksa koneksi internet Anda."
+                            "Gagal terhubung. Periksa koneksi internetmu."
                         } else {
-                            "Terjadi kesalahan. Silakan coba lagi atau gunakan tab 'Transaksi Baru'."
+                            "Terjadi kesalahan. Coba lagi atau pakai tab 'Transaksi Baru'."
                         }
                     }
                     com.example.util.SecureLog.e("ChatVM", "AI request failed", e)
                     addAiMessage(
-                        text = "$errorMessage\n\n(Catatan: Anda tetap dapat mencatat langsung melalui tab 'Transaksi Baru'.)",
+                        text = "$errorMessage\n\n(Catatan: kamu tetap bisa mencatat lewat tab 'Transaksi Baru'.)",
                         isError = true,
                         retryText = userText
                     )
@@ -587,7 +586,7 @@ class ChatViewModel(
                     val result = items.first()
                     when {
                         result.error == "bukan_transaksi" -> {
-                            addAiMessage("Aku hanya bisa mencatat transaksi keuangan 😊")
+                            addAiMessage("Aku hanya bisa mencatat transaksi keuangan.")
                             _pendingClarificationContext.value = null
                             _clarificationAttempts.value = 0
                         }
@@ -597,7 +596,7 @@ class ChatViewModel(
                             if (currentAttempts >= 3) {
                                 _pendingClarificationContext.value = null
                                 _clarificationAttempts.value = 0
-                                addAiMessage("Sepertinya aku kesulitan memahami transaksi ini. Coba catat manual lewat tab 'Transaksi Baru' ya 😊")
+                                addAiMessage("Sepertinya aku kesulitan memahami transaksi ini. Coba catat manual lewat tab 'Transaksi Baru'.")
                             } else {
                                 addAiMessage(result.pertanyaan ?: "Bisa tolong jelaskan kembali transaksimu?")
                                 _pendingClarificationContext.value = pendingContext ?: userText
@@ -658,7 +657,7 @@ class ChatViewModel(
 
         val recordAmount = result.amount ?: 0L
         if (recordAmount <= 0L) {
-            addAiMessage("Nominal tidak valid, coba tulis ulang ya 🙏")
+            addAiMessage("Nominal tidak valid, coba tulis ulang.")
             return
         }
         val recordDescription = result.description ?: "Transaksi AI"
@@ -740,7 +739,7 @@ class ChatViewModel(
         // beberapa nominal tetap jadi satu catatan. Sisanya bukan urusan model:
         // user yang diberi tahu, supaya tidak mengira semuanya sudah tercatat.
         val catatanBanyak = if (total <= 1 && AmountReader.looksLikeMultiple(userText)) {
-            "\n⚠️ Kamu menyebut lebih dari satu nominal. Yang ini dicatat dulu, sisanya tolong catat sendiri ya."
+            "\nKamu menyebut lebih dari satu nominal. Yang ini dicatat dulu, sisanya catat sendiri."
         } else {
             ""
         }
@@ -748,12 +747,12 @@ class ChatViewModel(
         addAiMessage(
             """
             Mau catat ini?
-            📝 ${result.description ?: "Transaksi"}
-            💰 $tipe $nominal
-            🏷️ $recordCategory
-            📅 $tanggal$catatanBanyak${if (total > 1) "\n🔢 Transaksi $position dari $total — dikonfirmasi satu per satu" else ""}
+            ${result.description ?: "Transaksi"}
+            $tipe $nominal
+            $recordCategory
+            $tanggal$catatanBanyak${if (total > 1) "\nTransaksi $position dari $total, dikonfirmasi satu per satu" else ""}
             
-            Silakan pilih tombol opsi 'Ya, Simpan' atau 'Batal' di bawah ini.
+            Pilih 'Ya, simpan' atau 'Batal' di bawah ini.
             """.trimIndent()
         )
     }
