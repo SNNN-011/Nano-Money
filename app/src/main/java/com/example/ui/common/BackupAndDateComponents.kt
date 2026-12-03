@@ -109,7 +109,7 @@ fun CustomDatePickerDialog(
                         accent = InkMuted
                     )
                     EditorialButton(
-                        text = "Pilih",
+                        text = "Pilih tanggal",
                         onClick = {
                             val outCal = Calendar.getInstance().apply {
                                 set(Calendar.YEAR, selectedYear)
@@ -160,7 +160,7 @@ private fun PickerColumn(
         IconButton(onClick = onUp, modifier = Modifier.size(36.dp)) {
             Icon(
                 imageVector = Icons.Default.KeyboardArrowUp,
-                contentDescription = "$label naik",
+                contentDescription = "Naikkan $label",
                 tint = InkMuted,
                 modifier = Modifier.size(20.dp)
             )
@@ -175,7 +175,7 @@ private fun PickerColumn(
         IconButton(onClick = onDown, modifier = Modifier.size(36.dp)) {
             Icon(
                 imageVector = Icons.Default.KeyboardArrowDown,
-                contentDescription = "$label turun",
+                contentDescription = "Turunkan $label",
                 tint = InkMuted,
                 modifier = Modifier.size(20.dp)
             )

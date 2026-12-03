@@ -129,7 +129,7 @@ private fun FormHeader(
         )
         Spacer(modifier = Modifier.height(Spacing.xs))
         Text(
-            text = "Isi nominal dulu, sisanya menyusul. Semua isian masih bisa diubah sebelum disimpan.",
+            text = "Lengkapi isian di bawah. Semua isian masih bisa diubah sebelum disimpan.",
             style = MaterialTheme.typography.bodyMedium,
             color = InkMuted
         )
