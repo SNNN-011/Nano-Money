@@ -1,6 +1,5 @@
 package com.example.ui.analysis
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,7 +7,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -19,6 +20,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import com.example.data.CategoryAggregation
 import com.example.ui.components.EditorialPill
 import com.example.ui.components.Eyebrow
@@ -52,7 +55,11 @@ fun AnalysisTabContent(
     SummaryStatsCard(
         totalIncome = totalIncome,
         totalExpense = totalExpense,
-        topCategoryName = topCategory?.category ?: "-",
+        // Emoji dibuang dari nama kategori; ikon garis dipakai di baris rincian.
+        topCategoryName = topCategory?.category
+            ?.let { CategoryIconMapper.extractEmojiAndLabel(it).second }
+            .orEmpty()
+            .ifEmpty { "Belum ada" },
         totalTransactions = totalTransactions,
         aggregations = categoryAggregations,
         showCategoryList = true,
@@ -69,7 +76,6 @@ fun PeriodFilterRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
             .testTag("period_filter_row"),
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
         verticalAlignment = Alignment.CenterVertically
@@ -79,7 +85,9 @@ fun PeriodFilterRow(
                 text = period.displayName,
                 selected = selectedPeriod == period,
                 onClick = { onPeriodSelect(period) },
-                textStyle = MaterialTheme.typography.labelMedium
+                modifier = Modifier.weight(1f),
+                textStyle = MaterialTheme.typography.labelLarge,
+                contentPadding = Spacing.sm
             )
         }
     }
@@ -135,7 +143,7 @@ fun SummaryStatsCard(
             )
             StatItem(
                 title = "Transaksi",
-                value = "${totalTransactions}x",
+                value = totalTransactions.toString(),
                 valueColor = Ink,
                 alignment = Alignment.End,
                 modifier = Modifier.weight(1f)
@@ -195,23 +203,33 @@ private fun CategoryRow(aggregation: CategoryAggregation, totalExpense: Long) {
             .padding(vertical = Spacing.sm),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        Icon(
+            imageVector = CategoryIconMapper.getIcon(aggregation.category),
+            contentDescription = null,
+            tint = InkMuted,
+            modifier = Modifier.size(16.dp)
+        )
+        Spacer(modifier = Modifier.width(Spacing.md))
         Text(
             text = cleanCategory,
             style = MaterialTheme.typography.bodyMedium,
             color = Ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
         Text(
             text = String.format("%.1f%%", percentage),
             style = MaterialTheme.typography.labelSmall,
             color = InkMuted,
-            modifier = Modifier.padding(end = Spacing.sm)
+            modifier = Modifier.padding(horizontal = Spacing.sm)
         )
         Text(
-            text = FormatUtils.formatRupiahCompact(aggregation.totalAmount),
+            text = FormatUtils.formatRupiah(aggregation.totalAmount),
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.SemiBold,
-            color = Ink
+            color = Ink,
+            maxLines = 1
         )
     }
 }
