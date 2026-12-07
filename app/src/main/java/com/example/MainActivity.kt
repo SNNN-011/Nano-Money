@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -83,6 +84,15 @@ class MainActivity : FragmentActivity() {
   override fun onStop() {
     super.onStop()
     stoppedAtMillis = System.currentTimeMillis()
+  }
+
+  /** Mode gelap efektif saat ini (dipakai sebelum Compose hidup). */
+  private fun isDarkThemeNow(): Boolean = when (ThemeController.mode) {
+    ThemeMode.SYSTEM -> (resources.configuration.uiMode and
+        android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+        android.content.res.Configuration.UI_MODE_NIGHT_YES
+    ThemeMode.LIGHT -> false
+    ThemeMode.DARK -> true
   }
 
   override fun onSaveInstanceState(outState: Bundle) {
@@ -139,9 +149,32 @@ class MainActivity : FragmentActivity() {
     }.also { onboardingStartup = it }
 
     val tour = ViewModelProvider(this)[OnboardingController::class.java]
+    // Muat pilihan tema sebelum frame pertama supaya tidak ada kedip mode.
+    ThemeController.load(applicationContext)
+    // Latar jendela sebelum Compose menggambar ikut mode tema: tanpa ini mode
+    // gelap masih menyala krem sekejap saat layar dibuka.
+    window.setBackgroundDrawable(
+      android.graphics.drawable.ColorDrawable(
+        (if (isDarkThemeNow()) DarkEditorialPalette.bg else LightEditorialPalette.bg)
+          .toArgb()
+      )
+    )
     enableEdgeToEdge()
     setContent {
-      MyApplicationTheme {
+      val darkTheme = when (ThemeController.mode) {
+        ThemeMode.SYSTEM -> androidx.compose.foundation.isSystemInDarkTheme()
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+      }
+      MyApplicationTheme(darkTheme = darkTheme) {
+        val view = androidx.compose.ui.platform.LocalView.current
+        LaunchedEffect(darkTheme) {
+          val window = (view.context as android.app.Activity).window
+          androidx.core.view.WindowCompat.getInsetsController(window, view).apply {
+            isAppearanceLightStatusBars = !darkTheme
+            isAppearanceLightNavigationBars = !darkTheme
+          }
+        }
         Surface(
           modifier = Modifier.fillMaxSize(),
           color = MaterialTheme.colorScheme.background
