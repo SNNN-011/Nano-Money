@@ -599,7 +599,7 @@ internal fun FinancialTrackerScreen(
                         title = {
                             Column {
                                 Text(
-                                    text = "Nano Money ",
+                                    text = "Nano Money",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Medium,
                                     fontFamily = SerifFamily,
@@ -609,17 +609,17 @@ internal fun FinancialTrackerScreen(
                                 AnimatedContent(
                                     targetState = currentRoute,
                                     transitionSpec = {
-                                        fadeIn(animationSpec = androidx.compose.animation.core.tween(700)) togetherWith fadeOut(animationSpec = androidx.compose.animation.core.tween(700))
+                                        fadeIn(animationSpec = androidx.compose.animation.core.tween(200)) togetherWith fadeOut(animationSpec = androidx.compose.animation.core.tween(200))
                                     },
                                     label = "title_transition"
                                 ) { route ->
                                     Text(
                                         text = when (route) {
-                                            TrackerTab.BERANDA.name -> "DASHBOARD"
-                                            TrackerTab.TRANSAKSI_BARU.name -> if (editingRecordId != null) "EDIT TRANSAKSI" else "TRANSAKSI BARU"
-                                            TrackerTab.KALENDER.name -> "KALENDER"
-                                            TrackerTab.CHAT.name -> "AI CHATBOT"
-                                            TrackerTab.EKSPOR_IMPOR.name -> "CADANGKAN & PEMULIHAN"
+                                            TrackerTab.BERANDA.name -> "Dashboard"
+                                            TrackerTab.TRANSAKSI_BARU.name -> if (editingRecordId != null) "Edit transaksi" else "Transaksi baru"
+                                            TrackerTab.KALENDER.name -> "Kalender"
+                                            TrackerTab.CHAT.name -> "Chat AI"
+                                            TrackerTab.EKSPOR_IMPOR.name -> "Cadangkan & pemulihan"
                                             else -> ""
                                         },
                                         style = EyebrowTextStyle,

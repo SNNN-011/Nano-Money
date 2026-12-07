@@ -36,7 +36,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.ui.components.EditorialButton
 import com.example.ui.components.EditorialButtonStyle
 import com.example.ui.components.EditorialPill
@@ -51,7 +50,7 @@ import com.example.ui.theme.CornerRadius
 import com.example.ui.theme.Cream
 import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.ForestGreen
-import com.example.ui.theme.HairlineStrong
+import com.example.ui.theme.Hairline
 import com.example.ui.theme.Ink
 import com.example.ui.theme.InkMuted
 import com.example.ui.theme.Spacing
@@ -75,7 +74,7 @@ fun CategorySelectionChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val (parsedEmoji, cleanLabel) = CategoryIconMapper.extractEmojiAndLabel(label)
+    val (_, cleanLabel) = CategoryIconMapper.extractEmojiAndLabel(label)
     val shape = RoundedCornerShape(CornerRadius.pill)
 
     Row(
@@ -84,23 +83,19 @@ fun CategorySelectionChip(
             .background(if (selected) Ink else Color.Transparent)
             .then(
                 if (selected) Modifier
-                else Modifier.border(1.dp, HairlineStrong, shape)
+                else Modifier.border(1.dp, Hairline, shape)
             )
             .clickable { onClick() }
             .padding(horizontal = Spacing.md, vertical = Spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
     ) {
-        if (parsedEmoji != null) {
-            Text(text = parsedEmoji, fontSize = 13.sp)
-        } else {
-            Icon(
-                imageVector = CategoryIconMapper.getIcon(label),
-                contentDescription = null,
-                modifier = Modifier.size(13.dp),
-                tint = if (selected) Cream else InkMuted
-            )
-        }
+        Icon(
+            imageVector = CategoryIconMapper.getIcon(label),
+            contentDescription = null,
+            modifier = Modifier.size(13.dp),
+            tint = if (selected) Cream else InkMuted
+        )
         Text(
             text = cleanLabel,
             style = MaterialTheme.typography.labelMedium,
@@ -307,7 +302,7 @@ fun TransactionFormCard(
             EditorialTextField(
                 value = notes,
                 onValueChange = { if (it.length <= 100) onNotesChanged(it) },
-                placeholder = "Ketik catatan...",
+                placeholder = "cth: dibayar tunai",
                 testTag = "form_notes_input"
             )
         }
@@ -329,7 +324,7 @@ fun TransactionFormCard(
                 testTag = "form_reset_button"
             )
             EditorialButton(
-                text = if (isEditing) "Simpan Edit" else "Catat Transaksi",
+                text = if (isEditing) "Simpan perubahan" else "Catat transaksi",
                 onClick = { onSave() },
                 testTag = "form_submit_button"
             )

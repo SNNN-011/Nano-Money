@@ -81,13 +81,13 @@ fun PinScreen(
     val isChange = mode == PinMode.CHANGE_OLD
 
     val resolvedTitle = title ?: when {
-        isUnlock -> "Buka Kunci"
-        isChange -> "Masukkan PIN Lama"
-        step == 0 && mode == PinMode.SETUP -> "Buat PIN Baru"
+        isUnlock -> "Buka kunci"
+        isChange -> "Masukkan PIN lama"
+        step == 0 && mode == PinMode.SETUP -> "Buat PIN baru"
         step == 1 && mode == PinMode.SETUP -> "Konfirmasi PIN"
         else -> "Masukkan PIN"
     }
-    val resolvedSubtitle = if (isVerifying) "Memverifikasi..." else (subtitle ?: when {
+    val resolvedSubtitle = if (isVerifying) "Memeriksa PIN" else (subtitle ?: when {
         isUnlock -> "Masukkan PIN untuk membuka aplikasi"
         isChange -> "Verifikasi PIN lama sebelum mengganti"
         step == 0 -> "PIN 4-6 digit"
@@ -140,7 +140,7 @@ fun PinScreen(
 
             // Titik penanda jumlah digit: kosong = garis rambut, terisi = tinta.
             Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.padding(vertical = Spacing.xs)
             ) {
@@ -383,7 +383,7 @@ private fun PinDialogFrame(
             modifier = Modifier
                 .widthIn(max = 400.dp)
                 .fillMaxWidth()
-                .padding(Spacing.md),
+                .padding(Spacing.lg),
             shape = RoundedCornerShape(CornerRadius.bezel),
             colors = CardDefaults.cardColors(containerColor = CreamRaised),
             border = BorderStroke(1.dp, Hairline),
@@ -392,7 +392,7 @@ private fun PinDialogFrame(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(Spacing.card)
+                    .padding(Spacing.xl)
             ) {
                 content()
             }

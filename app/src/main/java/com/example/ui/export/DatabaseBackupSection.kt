@@ -158,7 +158,7 @@ fun DatabaseBackupSection(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "Akun: ${connectedGoogleAccount.email ?: "Terhubung"}",
+                        text = connectedGoogleAccount.email?.let { "Akun: $it" } ?: "Akun Google terhubung",
                         style = MaterialTheme.typography.labelMedium,
                         color = InkMuted,
                         modifier = Modifier.weight(1f)
@@ -170,7 +170,7 @@ fun DatabaseBackupSection(
                         Icon(
                             imageVector = Icons.Default.CloudOff,
                             contentDescription = "Putuskan akun",
-                            tint = ErrorRed,
+                            tint = BurntOrange,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -217,10 +217,10 @@ fun DatabaseBackupSection(
                     val state = syncWorkInfo?.state
                     if (previousState == WorkInfo.State.RUNNING) {
                         if (state == WorkInfo.State.SUCCEEDED) {
-                            val msg = syncWorkInfo.outputData.getString("message") ?: "Sinkronisasi Sukses!"
+                            val msg = syncWorkInfo.outputData.getString("message") ?: "Sinkronisasi berhasil"
                             Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                         } else if (state == WorkInfo.State.FAILED) {
-                            val msg = syncWorkInfo.outputData.getString("message") ?: "kesalahan jaringan"
+                            val msg = syncWorkInfo.outputData.getString("message") ?: "Kesalahan jaringan"
                             Toast.makeText(context, "Gagal sinkronisasi: $msg", Toast.LENGTH_LONG).show()
                         }
                     }
@@ -256,7 +256,7 @@ fun DatabaseBackupSection(
                     )
 
                     EditorialButton(
-                        text = if (isDeletingCloud) "Menghapus..." else "Hapus cloud",
+                        text = if (isDeletingCloud) "Menghapus" else "Hapus cloud",
                         onClick = { showDeleteCloudConfirm = true },
                         modifier = Modifier.weight(1f),
                         style = EditorialButtonStyle.Ghost,
@@ -381,7 +381,7 @@ fun DatabaseBackupSection(
                 // diunggah ke Drive, lalu dihapus dari perangkat.
                 if (connectedGoogleAccount != null) {
                     EditorialButton(
-                        text = if (isDriveProcessing) "Mengunggah..." else "Cadangkan ke Google Drive",
+                        text = if (isDriveProcessing) "Mengunggah" else "Cadangkan ke Google Drive",
                         onClick = {
                             coroutineScope.launch {
                                 onIsDriveProcessingChanged(true)
@@ -525,7 +525,7 @@ fun DatabaseBackupSection(
         EditorialDialog(onDismissRequest = { showFirestoreHelpInfo = false }) {
             EditorialDialogCard(title = "Panduan sinkronisasi realtime") {
                 Text(
-                    text = "Sinkronkan catatan transaksi secara otomatis ke cloud, lalu data tersinkron antar perangkat yang memakai akun Google sama.\n\n" +
+                    text = "Sinkronkan catatan transaksi secara otomatis ke cloud, lalu data tersinkron antar perangkat yang memakai akun Google yang sama.\n\n" +
                         "Saat sakelar mati, tidak ada data yang diunggah; semuanya tetap di HP ini.\n\n" +
                         "Hubungkan akun Google dulu untuk memakai fitur ini.",
                     style = MaterialTheme.typography.bodyMedium,
@@ -548,7 +548,7 @@ fun DatabaseBackupSection(
         EditorialDialog(onDismissRequest = { showBackupInfo = false }) {
             EditorialDialogCard(title = "Tentang cadangan Google Drive") {
                 Text(
-                    text = "Cadangan berisi seluruh data aplikasi (transaksi, kategori, anggaran, dan pengaturan) dan disimpan di Google Drive akun Anda.\n\n" +
+                    text = "Cadangan berisi seluruh data aplikasi (transaksi, kategori, anggaran, dan pengaturan) dan disimpan di Google Drive akun yang terhubung.\n\n" +
                         "Pencadangan otomatis mengunggah cadangan secara berkala selama akun terhubung.\n\n" +
                         "Memulihkan cadangan akan menggantikan data di HP dengan isi cadangan. Sebelum menimpa, aplikasi membuat cadangan pengaman ke Drive.",
                     style = MaterialTheme.typography.bodyMedium,
@@ -571,7 +571,7 @@ fun DatabaseBackupSection(
         EditorialDialog(onDismissRequest = { showDisconnectConfirmation = false }) {
             EditorialDialogCard(title = "Putuskan akun Google?") {
                 Text(
-                    text = "Anda akan keluar dari akun Google yang terhubung dan tidak dapat melakukan sinkronisasi otomatis lagi.",
+                    text = "Kamu akan keluar dari akun Google yang terhubung, jadi sinkronisasi otomatis berhenti.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = InkMuted,
                     lineHeight = 20.sp
@@ -599,7 +599,7 @@ fun DatabaseBackupSection(
                                 firestoreSyncEnabled = false
                                 onConnectedGoogleAccountChanged(null)
                                 onDriveBackupListChanged(emptyList())
-                                Toast.makeText(context, "Akses Google & penyelarasan cloud terputus.", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "Akses Google dan sinkronisasi cloud terputus.", Toast.LENGTH_SHORT).show()
                             }
                         },
                         modifier = Modifier.weight(1f),
@@ -617,7 +617,7 @@ fun DatabaseBackupSection(
         EditorialDialog(onDismissRequest = { driveBackupFileToDelete = null }) {
             EditorialDialogCard(title = "Hapus cadangan Google Drive") {
                 Text(
-                    text = "Salinan '${driveBackupFileToDelete?.name}' akan dihapus dari akun Google Drive Anda. Tindakan ini permanen.",
+                    text = "Salinan '${driveBackupFileToDelete?.name}' akan dihapus dari Google Drive. Tindakan ini permanen.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = InkMuted,
                     lineHeight = 20.sp
@@ -675,8 +675,8 @@ fun DatabaseBackupSection(
         EditorialDialog(onDismissRequest = { showSyncWarning = false }) {
             EditorialDialogCard(title = "Nyalakan sinkronisasi cloud?") {
                 Text(
-                    text = "Seluruh data aplikasi (transaksi, transaksi berulang, kategori, anggaran, dan pengaturan) akan DIUNGGAH PENUH ke cloud, lalu disinkronkan otomatis antar perangkat yang memakai akun Google yang sama.\n\n" +
-                        "Data yang masuk ke cloud tidak terenkripsi oleh aplikasi ini. Jangan nyalakan kalau Anda tidak nyaman dengan hal itu.\n\n" +
+                    text = "Seluruh data aplikasi (transaksi, transaksi berulang, kategori, anggaran, dan pengaturan) akan diunggah ke cloud, lalu disinkronkan otomatis antar perangkat yang memakai akun Google yang sama.\n\n" +
+                        "Data yang masuk ke cloud tidak terenkripsi oleh aplikasi ini. Jangan nyalakan kalau kamu tidak nyaman dengan hal itu.\n\n" +
                         "Data di HP tetap utuh. Mematikan kembali sinkronisasi tidak menghapus data apa pun.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = InkMuted,
@@ -723,8 +723,8 @@ fun DatabaseBackupSection(
         EditorialDialog(onDismissRequest = { if (!isDeletingCloud) showDeleteCloudConfirm = false }) {
             EditorialDialogCard(title = "Hapus data cloud?") {
                 Text(
-                    text = "Seluruh data aplikasi yang tersimpan di cloud akan DIHAPUS PERMANEN.\n\n" +
-                        "Data di HP ini TIDAK dihapus dan tetap bisa dipakai. Sinkronisasi akan dimatikan otomatis setelah selesai. " +
+                    text = "Seluruh data aplikasi yang tersimpan di cloud akan dihapus permanen.\n\n" +
+                        "Data di HP ini tidak dihapus dan tetap bisa dipakai. Sinkronisasi akan dimatikan otomatis setelah selesai. " +
                         "Kalau dinyalakan lagi nanti, seluruh data aplikasi akan diunggah ulang dari awal.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = InkMuted,
@@ -741,7 +741,7 @@ fun DatabaseBackupSection(
                             color = BurntOrange
                         )
                         Text(
-                            text = "Menghapus data cloud...",
+                            text = "Menghapus data cloud",
                             style = MaterialTheme.typography.bodySmall,
                             color = InkMuted
                         )
@@ -810,7 +810,7 @@ fun DatabaseBackupSection(
                     color = InkMuted
                 )
                 Text(
-                    text = "Seluruh data dan pengaturan di HP ini akan DIGANTIKAN isi cadangan. " +
+                    text = "Seluruh data dan pengaturan di HP ini akan digantikan isi cadangan. " +
                         "Sebelum menimpa, aplikasi otomatis membuat cadangan pengaman ke Google Drive " +
                         "(bila akun terhubung). Kunci database ikut dipulihkan sehingga cadangan dari " +
                         "perangkat lain tetap bisa dibuka. PIN perangkat tidak ikut dipulihkan. " +
@@ -830,7 +830,7 @@ fun DatabaseBackupSection(
                             color = Ink
                         )
                         Text(
-                            text = "Memulihkan... jangan tutup aplikasi.",
+                            text = "Memulihkan, jangan tutup aplikasi.",
                             style = MaterialTheme.typography.bodySmall,
                             color = InkMuted
                         )
