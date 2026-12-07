@@ -55,7 +55,7 @@ class OnboardingBudgetIntegrationTest {
             }
         }
         compose.onNodeWithTag(OnboardingOverlayTags.PROGRESS).assertIsDisplayed()
-        compose.onNodeWithText("Pilih Kategori Anggaran", useUnmergedTree = true)
+        compose.onNodeWithText("Pilih kategori anggaran", useUnmergedTree = true)
             .assertIsDisplayed().assertHasNoClickAction().performTouchInput { click() }
         compose.onNodeWithTag("budget_limit_input", useUnmergedTree = true).assertIsNotEnabled()
         compose.onNodeWithTag("save_budget_button", useUnmergedTree = true).assertIsNotEnabled()
