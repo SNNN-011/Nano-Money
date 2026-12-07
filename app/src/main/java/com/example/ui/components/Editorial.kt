@@ -30,6 +30,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,6 +57,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.example.ui.config.FormatUtils
+import com.example.ui.theme.BezelHighlight
 import com.example.ui.theme.BurntOrange
 import com.example.ui.theme.CardCore
 import com.example.ui.theme.CardVeil
@@ -68,6 +70,7 @@ import com.example.ui.theme.Hairline
 import com.example.ui.theme.HairlineStrong
 import com.example.ui.theme.Ink
 import com.example.ui.theme.InkMuted
+import com.example.ui.theme.LocalEditorialPalette
 import com.example.ui.theme.SerifFamily
 import com.example.ui.theme.Spacing
 import com.example.ui.theme.StampTextStyle
@@ -104,6 +107,7 @@ fun BezelCard(
     contentPadding: Dp = Spacing.card,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val highlightColor = BezelHighlight
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -119,7 +123,7 @@ fun BezelCard(
                 .background(CardCore)
                 .drawBehind {
                     drawRect(
-                        color = Color.White.copy(alpha = 0.85f),
+                        color = highlightColor,
                         size = Size(size.width, 1.dp.toPx())
                     )
                 }
@@ -373,9 +377,16 @@ fun EditorialDialog(
     onDismissRequest: () -> Unit,
     content: @Composable () -> Unit
 ) {
+    // Dialog dikomposisi di jendela sendiri, jadi palet dan skema warna
+    // diteruskan secara eksplisit: isi dialog tidak boleh jatuh ke tema bawaan
+    // dan berubah terang saat aplikasi sedang mode gelap.
+    val palette = LocalEditorialPalette.current
+    val colorScheme = MaterialTheme.colorScheme
     Dialog(onDismissRequest = onDismissRequest) {
-        MaterialTheme(typography = EditorialTypography) {
-            content()
+        CompositionLocalProvider(LocalEditorialPalette provides palette) {
+            MaterialTheme(colorScheme = colorScheme, typography = EditorialTypography) {
+                content()
+            }
         }
     }
 }

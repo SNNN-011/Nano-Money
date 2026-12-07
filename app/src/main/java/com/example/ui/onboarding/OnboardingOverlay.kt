@@ -61,6 +61,7 @@ import com.example.ui.theme.HairlineStrong
 import com.example.ui.theme.Ink
 import com.example.ui.theme.InkMuted
 import com.example.ui.theme.SerifFamily
+import com.example.ui.theme.Scrim
 import com.example.ui.theme.Spacing
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -168,12 +169,14 @@ internal fun OnboardingOverlay(
 
         val scrollWholeBalloon = maxBalloonHeightPx < with(density) { 220.dp.toPx() }
         MaterialTheme(typography = EditorialTypography) {
+            val scrimBase = Scrim
+            val holeOutline = BurntOrange
             // The scrim is a sibling, not a pointer-input ancestor of the card.
             // It shields the screen without stealing the card's click/scroll gestures.
             Canvas(modifier = Modifier.matchParentSize().pointerInput(Unit) {
                 awaitEachGesture { awaitFirstDown(requireUnconsumed = false).consume() }
             }) {
-                val scrimColor = Ink.copy(alpha = 0.74f)
+                val scrimColor = scrimBase.copy(alpha = 0.74f)
                 if (hole == null) {
                     drawRect(color = scrimColor)
                 } else {
@@ -196,7 +199,7 @@ internal fun OnboardingOverlay(
                     }
                     drawPath(path = path, color = scrimColor)
                     drawRoundRect(
-                        color = BurntOrange.copy(alpha = 0.9f),
+                        color = holeOutline.copy(alpha = 0.9f),
                         topLeft = hole.topLeft,
                         size = hole.size,
                         cornerRadius = CornerRadius(visualHoleRadius, visualHoleRadius),

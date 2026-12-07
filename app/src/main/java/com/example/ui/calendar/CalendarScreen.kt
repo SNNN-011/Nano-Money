@@ -38,12 +38,12 @@ import java.time.LocalDate
  * CalendarTrendBackdrop dan tab Analisa memakai konstanta yang sama; isinya
  * sekarang token editorial, bukan palet gelap.
  */
-val CalBgUtama = Cream
-val CalBgCardSheet = CreamRaised
-val CalTeksUtama = Ink
-val CalTeksSekunder = InkMuted
-val CalPemasukan = ForestGreen
-val CalPengeluaran = BurntOrange
+val CalBgUtama: Color @Composable @ReadOnlyComposable get() = Cream
+val CalBgCardSheet: Color @Composable @ReadOnlyComposable get() = CreamRaised
+val CalTeksUtama: Color @Composable @ReadOnlyComposable get() = Ink
+val CalTeksSekunder: Color @Composable @ReadOnlyComposable get() = InkMuted
+val CalPemasukan: Color @Composable @ReadOnlyComposable get() = ForestGreen
+val CalPengeluaran: Color @Composable @ReadOnlyComposable get() = BurntOrange
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -309,7 +309,9 @@ fun CalendarTabContent(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Ink.copy(alpha = 0.35f))
+                        // Redup memakai lapisan gelap tema, bukan tinta: di mode
+                        // gelap tinta berwarna terang dan akan menutupi layar.
+                        .background(Scrim.copy(alpha = 0.35f))
                         .clickable { showBottomSheet = false }
                 )
             }

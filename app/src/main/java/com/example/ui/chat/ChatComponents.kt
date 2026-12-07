@@ -479,6 +479,7 @@ fun ScanningReceiptIndicatorRow() {
                     )
                     
                     // Rotating futuristic frame
+                    val ringAccent = BurntOrange
                     Box(
                         modifier = Modifier
                             .size(46.dp)
@@ -486,10 +487,10 @@ fun ScanningReceiptIndicatorRow() {
                                 drawArc(
                                     brush = Brush.sweepGradient(
                                         colors = listOf(
-                                            BurntOrange.copy(alpha = 0.1f),
-                                            BurntOrange,
-                                            BurntOrange.copy(alpha = 0.7f),
-                                            BurntOrange.copy(alpha = 0.1f)
+                                            ringAccent.copy(alpha = 0.1f),
+                                            ringAccent,
+                                            ringAccent.copy(alpha = 0.7f),
+                                            ringAccent.copy(alpha = 0.1f)
                                         )
                                     ),
                                     startAngle = ringRotation,

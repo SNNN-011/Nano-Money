@@ -26,6 +26,12 @@ fun CalendarTrendBackdrop(
 ) {
     if (expenseTrends.isEmpty() && incomeTrends.isEmpty()) return
 
+    // Palet dibaca di sini (composable), bukan di dalam Canvas yang bukan scope
+    // composable, supaya garis ikut berganti warna saat tema berubah.
+    val incomeColor = CalPemasukan
+    val expenseColor = CalPengeluaran
+    val pointColor = CalTeksUtama
+
     Canvas(modifier = modifier) {
         val leftInset = 6f
         val bottomInset = 4f
@@ -66,18 +72,18 @@ fun CalendarTrendBackdrop(
             }
         }
 
-        drawSeries(pointsFor(incomeTrends), CalPemasukan, 0.22f, 0.08f)
+        drawSeries(pointsFor(incomeTrends), incomeColor, 0.22f, 0.08f)
         // Pengeluaran digambar belakangan supaya tidak tertutup garis pemasukan.
-        drawSeries(pointsFor(expenseTrends), CalPengeluaran, 0.28f, 0.10f)
+        drawSeries(pointsFor(expenseTrends), expenseColor, 0.28f, 0.10f)
 
         // Poin penanda hanya bila jumlahnya masih terbaca; mode "Semua Bulan"
         // bisa punya banyak titik dan akan berubah jadi kotak padat.
         if (buckets in 2..40) {
             pointsFor(expenseTrends).forEach { point ->
-                drawCircle(color = CalTeksUtama.copy(alpha = 0.22f), radius = 2.dp.toPx(), center = point)
+                drawCircle(color = pointColor.copy(alpha = 0.22f), radius = 2.dp.toPx(), center = point)
             }
             pointsFor(incomeTrends).forEach { point ->
-                drawCircle(color = CalTeksUtama.copy(alpha = 0.16f), radius = 2.dp.toPx(), center = point)
+                drawCircle(color = pointColor.copy(alpha = 0.16f), radius = 2.dp.toPx(), center = point)
             }
         }
     }

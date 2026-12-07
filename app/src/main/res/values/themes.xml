@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <!-- Latar jendela sebelum Compose menggambar, samakan dengan latar halaman (Cream)
-         supaya tidak ada kilatan gelap bawaan tema perangkat. -->
+    <!-- Latar jendela sebelum Compose menggambar, samakan dengan latar halaman
+         supaya tidak ada kilatan gelap bawaan tema perangkat. Varian gelap ada
+         di values-night/colors.xml; pilihan tema pengguna ditimpa di MainActivity. -->
     <style name="Theme.MyApplication" parent="android:Theme.DeviceDefault.NoActionBar">
         <item name="android:windowBackground">@color/cream</item>
     </style>

@@ -1,77 +1,80 @@
 package com.example.ui.theme
 
 import android.os.Build
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.foundation.text.selection.LocalTextSelectionColors
-import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 
 private val DarkColorScheme = darkColorScheme(
     primary = NeonViolet,
     secondary = Comet,
     tertiary = CelestialLight,
-    background = MidnightAbyss,
-    surface = MidnightAbyss,
+    background = DarkEditorialPalette.bg,
+    surface = DarkEditorialPalette.bgRaised,
     onPrimary = GhostWhite,
-    onBackground = GhostWhite,
-    onSurface = Comet,
-    surfaceVariant = TranslucentForm,
-    onSurfaceVariant = ArcticMist,
+    onBackground = DarkEditorialPalette.fg,
+    onSurface = DarkEditorialPalette.fg,
+    surfaceVariant = DarkEditorialPalette.bgRaised,
+    onSurfaceVariant = DarkEditorialPalette.fgMuted,
+    outline = DarkEditorialPalette.lineStrong,
     error = Color(0xFFFF6B6B),
     onError = GhostWhite
 )
 
-private val LightColorScheme = DarkColorScheme // Only Dark Theme for AuthKit
+private val LightColorScheme = lightColorScheme(
+    primary = NeonViolet,
+    secondary = LightEditorialPalette.fg,
+    tertiary = LightEditorialPalette.accent2,
+    background = LightEditorialPalette.bg,
+    surface = LightEditorialPalette.bgRaised,
+    onPrimary = GhostWhite,
+    onBackground = LightEditorialPalette.fg,
+    onSurface = LightEditorialPalette.fg,
+    surfaceVariant = LightEditorialPalette.bgRaised,
+    onSurfaceVariant = LightEditorialPalette.fgMuted,
+    outline = LightEditorialPalette.lineStrong,
+    error = Color(0xFFB3261E),
+    onError = GhostWhite
+)
 
+/**
+ * Tema aplikasi: memasang skema Material + palet editorial yang sesuai mode
+ * tampilan. Ganti [darkTheme] (dari [ThemeController]) dan seluruh layar ikut
+ * berubah karena semua token warna membaca palet ini.
+ */
 @Composable
 fun MyApplicationTheme(
-    darkTheme: Boolean = true,
+    darkTheme: Boolean = androidx.compose.foundation.isSystemInDarkTheme(),
     dynamicColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    val colorScheme = DarkColorScheme
+    val context = LocalContext.current
+    val colorScheme = when {
+        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        darkTheme -> DarkColorScheme
+        else -> LightColorScheme
+    }
+    val editorialPalette = if (darkTheme) DarkEditorialPalette else LightEditorialPalette
 
-    val customTextSelectionColors = remember {
+    val customTextSelectionColors = remember(editorialPalette) {
         TextSelectionColors(
-            handleColor = SteelBlue,
-            backgroundColor = SteelBlue.copy(alpha = 0.4f)
+            handleColor = editorialPalette.accent,
+            backgroundColor = editorialPalette.accent.copy(alpha = 0.4f)
         )
     }
 
     CompositionLocalProvider(
+        LocalEditorialPalette provides editorialPalette,
         LocalTextSelectionColors provides customTextSelectionColors
     ) {
         MaterialTheme(
@@ -81,4 +84,3 @@ fun MyApplicationTheme(
         )
     }
 }
-

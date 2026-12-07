@@ -1,5 +1,7 @@
 package com.example.ui.theme
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
 
 val MidnightAbyss = Color(0xFF0D0C15) // Deep indigo-black
@@ -45,20 +47,21 @@ val SurfaceViolet = Color(0xFF221A3B) // kotak ikon di kartu pemindaian
 val SurfaceDisabled = Color(0xFF0F0F14) // kolom input saat nonaktif
 
 // ── Palet editorial ──────────────────────────────────────────────────────────
-// Diambil langsung dari referensi portfolio
-// (C:\Users\yasin\portfolio\css\styles.css, blok :root). Tab Dashboard memakai
-// palet ini lebih dulu; tab lain menyusul, jadi nilai gelap di atas sengaja
-// tidak dihapus supaya layar yang belum di-redesign tidak ikut berubah.
-val Cream = Color(0xFFF3EEE4) // --bg: latar halaman
-val CreamRaised = Color(0xFFFBF7EF) // --bg-2: latar kolom isian
-val Ink = Color(0xFF18130E) // --fg: teks utama
-val InkMuted = Color(0xFF6B6357) // --muted: teks sekunder
-val Hairline = Color(0xFF18130E).copy(alpha = 0.12f) // --line
-val HairlineStrong = Color(0xFF18130E).copy(alpha = 0.22f) // --line-strong
-val BurntOrange = Color(0xFFD63F1A) // --accent
-val ForestGreen = Color(0xFF264136) // --accent-2
-val Amber = Color(0xFFB8922E) // --accent-3
-val CardVeil = Color(0xFFFFFFFF).copy(alpha = 0.55f) // --card: bingkai bezel
-val CardCore = Color(0xFFFFFDF8) // --card-core: inti bezel
+// Nama token dipertahankan supaya layar tidak perlu diubah satu per satu. Nilai
+// aslinya sekarang diambil dari [LocalEditorialPalette] sesuai mode tampilan
+// (Terang/Gelap), jadi semua layar ikut berubah saat tema diganti.
+val Cream: Color @Composable @ReadOnlyComposable get() = LocalEditorial.bg
+val CreamRaised: Color @Composable @ReadOnlyComposable get() = LocalEditorial.bgRaised
+val Ink: Color @Composable @ReadOnlyComposable get() = LocalEditorial.fg
+val InkMuted: Color @Composable @ReadOnlyComposable get() = LocalEditorial.fgMuted
+val Hairline: Color @Composable @ReadOnlyComposable get() = LocalEditorial.line
+val HairlineStrong: Color @Composable @ReadOnlyComposable get() = LocalEditorial.lineStrong
+val BurntOrange: Color @Composable @ReadOnlyComposable get() = LocalEditorial.accent
+val ForestGreen: Color @Composable @ReadOnlyComposable get() = LocalEditorial.accent2
+val Amber: Color @Composable @ReadOnlyComposable get() = LocalEditorial.accent3
+val CardVeil: Color @Composable @ReadOnlyComposable get() = LocalEditorial.cardVeil
+val CardCore: Color @Composable @ReadOnlyComposable get() = LocalEditorial.cardCore
+val BezelHighlight: Color @Composable @ReadOnlyComposable get() = LocalEditorial.bezelHighlight
+val Scrim: Color @Composable @ReadOnlyComposable get() = LocalEditorial.scrim
 
 
