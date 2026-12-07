@@ -57,8 +57,8 @@ import java.util.Locale
  * Pemasukan memakai hijau hutan, pengeluaran memakai terakota: dua aksen yang
  * sama dengan referensi (--accent-2 dan --accent).
  */
-val AmountIncomeColor = ForestGreen
-val AmountExpenseColor = BurntOrange
+val AmountIncomeColor: Color @Composable @ReadOnlyComposable get() = ForestGreen
+val AmountExpenseColor: Color @Composable @ReadOnlyComposable get() = BurntOrange
 
 /**
  * Ringkasan dashboard: satu kartu anggaran bulan berjalan yang sekaligus memuat
@@ -123,11 +123,12 @@ fun DashboardStatsSection(
 
     Column(modifier = modifier.fillMaxWidth()) {
         if (welcomeMessage.isNotEmpty()) {
-            val parsedColor = remember(welcomeMessageColor) {
+            val fallbackAccent = BurntOrange
+            val parsedColor = remember(welcomeMessageColor, fallbackAccent) {
                 try {
                     Color(android.graphics.Color.parseColor(welcomeMessageColor))
                 } catch (e: Exception) {
-                    BurntOrange
+                    fallbackAccent
                 }
             }
             Text(
