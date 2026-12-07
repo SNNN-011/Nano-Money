@@ -114,14 +114,14 @@ fun DeleteTransactionDialog(
                     modifier = Modifier.size(40.dp).padding(bottom = Spacing.sm)
                 )
                 Text(
-                    text = "Hapus Transaksi",
+                    text = "Hapus transaksi",
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium),
                     fontFamily = SerifFamily,
                     color = Ink,
                     modifier = Modifier.padding(bottom = Spacing.sm)
                 )
                 Text(
-                    text = "Apakah Anda yakin ingin menghapus transaksi \"${record.description}\" senilai ${FormatUtils.formatRupiah(record.amount)}?",
+                    text = "Hapus transaksi \"${record.description}\" senilai ${FormatUtils.formatRupiah(record.amount)}?",
                     style = MaterialTheme.typography.bodyMedium,
                     color = InkMuted,
                     textAlign = TextAlign.Center,
@@ -129,7 +129,7 @@ fun DeleteTransactionDialog(
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.md)
                 ) {
                     EditorialButton(
                         text = "Batal",
@@ -283,7 +283,7 @@ fun CategoryManagementDialog(
                 if (categoryNameError != null) {
                     Text(
                         text = categoryNameError ?: "",
-                        color = ErrorRed,
+                        color = BurntOrange,
                         style = MaterialTheme.typography.labelSmall
                     )
                 }
@@ -363,7 +363,7 @@ fun CategoryManagementDialog(
                                     Text(
                                         text = renameError ?: "",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = ErrorRed
+                                        color = BurntOrange
                                     )
                                 }
                             }
@@ -397,7 +397,7 @@ fun CategoryManagementDialog(
                                 IconButton(
                                     onClick = {
                                         if (currentCategories.size <= 1) {
-                                            categoryNameError = "Tidak bisa menghapus kategori terakhir!"
+                                            categoryNameError = "Tidak bisa menghapus kategori terakhir"
                                         } else {
                                             // H7: selalu lewat dialog konfirmasi,
                                             // jangan langsung eksekusi.
@@ -410,8 +410,8 @@ fun CategoryManagementDialog(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.DeleteOutline,
-                                        contentDescription = "Hapus Kategori $cat",
-                                        tint = ErrorRed,
+                                        contentDescription = "Hapus kategori $cat",
+                                        tint = BurntOrange,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -491,7 +491,7 @@ fun CategoryManagementDialog(
                                 renameScope.launch {
                                     val deleted = onDeleteCategory(deletingCategory)
                                     pendingDeleteCategory = null
-                                    categoryNameError = if (deleted) null else "Gagal menghapus kategori!"
+                                    categoryNameError = if (deleted) null else "Gagal menghapus kategori"
                                 }
                             },
                             modifier = Modifier.weight(1f),
@@ -639,7 +639,7 @@ internal fun MonthlyBudgetDialogContent(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(Spacing.xl),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                    verticalArrangement = Arrangement.spacedBy(Spacing.lg)
                 ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -647,7 +647,7 @@ internal fun MonthlyBudgetDialogContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = "Atur Anggaran Bulanan",
+                    text = "Atur anggaran bulanan",
                     style = MaterialTheme.typography.titleLarge,
                     fontFamily = SerifFamily,
                     fontWeight = FontWeight.Medium,
@@ -657,24 +657,24 @@ internal fun MonthlyBudgetDialogContent(
                 IconButton(
                     enabled = !previewOnly,
                     onClick = { showMonthlyBudgetInfo = !showMonthlyBudgetInfo },
-                    modifier = Modifier.size(28.dp).padding(start = 4.dp)
+                    modifier = Modifier.size(48.dp).padding(start = 4.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Info,
-                        contentDescription = "Informasi Anggaran Bulanan",
+                        contentDescription = "Informasi anggaran bulanan",
                         tint = BurntOrange,
                         modifier = Modifier.size(20.dp)
                     )
                 }
             }
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(Spacing.sm))
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 8.dp)
+                    .padding(top = Spacing.sm)
                     .heightIn(max = 420.dp)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(Spacing.lg)
             ) {
                 if (showMonthlyBudgetInfo) {
                     Card(
@@ -684,16 +684,16 @@ internal fun MonthlyBudgetDialogContent(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            modifier = Modifier.padding(Spacing.md),
+                            verticalArrangement = Arrangement.spacedBy(Spacing.xs)
                         ) {
                             Text(
-                                text = "Mengenai Anggaran Bulanan",
+                                text = "Mengenai anggaran bulanan",
                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                                 color = BurntOrange
                             )
                             Text(
-                                text = "Batas Anggaran Bulanan menetapkan batas pengeluaran maksimum Anda untuk seluruh pengeluaran dalam satu bulan berjalan. Aplikasi ini membantu mengontrol pengeluaran agar Anda tidak boros dan tetap hemat.",
+                                text = "Batas anggaran bulanan menentukan total pengeluaran maksimum dalam satu bulan berjalan.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = InkMuted,
                                 lineHeight = 16.sp
@@ -703,7 +703,7 @@ internal fun MonthlyBudgetDialogContent(
                 }
 
                 Text(
-                    text = "Tentukan batas pengeluaran maksimum Anda untuk bulan ini.",
+                    text = "Tentukan batas pengeluaran untuk bulan ini.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = InkMuted,
                     lineHeight = 20.sp
@@ -718,8 +718,8 @@ internal fun MonthlyBudgetDialogContent(
                         FormatUtils.formatAmountInput(field)?.let { budgetInput = it }
                         budgetError = null
                     },
-                    label = { Text("Batas Anggaran (Rupiah)", style = MaterialTheme.typography.bodyMedium) },
-                    placeholder = { Text("Misal: 5.000.000", style = MaterialTheme.typography.bodyMedium) },
+                    label = { Text("Batas anggaran (rupiah)", style = MaterialTheme.typography.bodyMedium) },
+                    placeholder = { Text("cth: 5.000.000", style = MaterialTheme.typography.bodyMedium) },
                     singleLine = true,
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                         keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
@@ -754,18 +754,18 @@ internal fun MonthlyBudgetDialogContent(
                 }
 
                 // Preset options for better user experience
-                Eyebrow(text = "Pilih Cepat")
+                Eyebrow(text = "Pilih cepat")
 
                 val presets = listOf(
-                    1_000_000L to "1 Juta",
-                    2_000_000L to "2 Juta",
-                    5_000_000L to "5 Juta",
-                    10_000_000L to "10 Juta"
+                    1_000_000L to "1 juta",
+                    2_000_000L to "2 juta",
+                    5_000_000L to "5 juta",
+                    10_000_000L to "10 juta"
                 )
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
                 ) {
                     presets.forEach { (value, label) ->
                         val isSelected = budgetInput.text.replace(".", "") == value.toString()
@@ -787,7 +787,7 @@ internal fun MonthlyBudgetDialogContent(
                             border = BorderStroke(1.dp, borderCol)
                         ) {
                             Box(
-                                modifier = Modifier.padding(vertical = 8.dp).fillMaxWidth(),
+                                modifier = Modifier.padding(vertical = Spacing.sm).fillMaxWidth(),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
@@ -802,22 +802,22 @@ internal fun MonthlyBudgetDialogContent(
 
                 // Section for category budget targeting
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = Spacing.sm),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Eyebrow(
-                        text = "Batas Anggaran Per Kategori (Opsional)",
+                        text = "Batas anggaran per kategori (opsional)",
                         modifier = Modifier.weight(1f)
                     )
                     IconButton(
                         enabled = !previewOnly,
                         onClick = { showCategoryBudgetInfo = !showCategoryBudgetInfo },
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Info,
-                            contentDescription = "Informasi Anggaran Kategori",
+                            contentDescription = "Informasi anggaran kategori",
                             tint = BurntOrange,
                             modifier = Modifier.size(16.dp)
                         )
@@ -832,16 +832,16 @@ internal fun MonthlyBudgetDialogContent(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            modifier = Modifier.padding(Spacing.md),
+                            verticalArrangement = Arrangement.spacedBy(Spacing.xs)
                         ) {
                             Text(
-                                text = "Mengenai Anggaran Kategori",
+                                text = "Mengenai anggaran kategori",
                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                                 color = BurntOrange
                             )
                             Text(
-                                text = "Anggaran Kategori memungkinkan Anda memberikan porsi batasan khusus untuk kategori pengeluaran tertentu (misalnya saja: Makanan, Belanja, Hiburan, dll.). Ini sangat berguna untuk menganalisis dan mencegah keborosan pada sektor pengeluaran tertentu yang spesifik.",
+                                text = "Anggaran kategori memberi batas khusus untuk kategori pengeluaran tertentu, misalnya Makanan atau Hiburan.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = InkMuted,
                                 lineHeight = 16.sp
@@ -865,15 +865,15 @@ internal fun MonthlyBudgetDialogContent(
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
-                            text = "Pilih Kategori Anggaran",
+                            text = "Pilih kategori anggaran",
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                             color = Ink
                         )
                         Text(
                             text = if (selectedEnabledCategories.isEmpty()) {
-                                "Ketuk untuk memilih kategori..."
+                                "Ketuk untuk memilih kategori"
                             } else {
-                                "${selectedEnabledCategories.size} Kategori terpilih"
+                                "${selectedEnabledCategories.size} kategori terpilih"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = InkMuted
@@ -886,7 +886,7 @@ internal fun MonthlyBudgetDialogContent(
                             .padding(horizontal = 10.dp, vertical = 5.dp)
                     ) {
                         Text(
-                            text = "Atur Kategori",
+                            text = "Atur kategori",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = BurntOrange
                         )
@@ -902,17 +902,17 @@ internal fun MonthlyBudgetDialogContent(
                             elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(16.dp)
+                                .padding(Spacing.lg)
                         ) {
                             Box(modifier = Modifier.background(CreamRaised)) {
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(Spacing.xl),
-                                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                                    verticalArrangement = Arrangement.spacedBy(Spacing.lg)
                                 ) {
                                     Text(
-                                        text = "Pilih Kategori Anggaran",
+                                        text = "Pilih kategori anggaran",
                                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium),
                                         fontFamily = SerifFamily,
                                         color = Ink
@@ -925,7 +925,7 @@ internal fun MonthlyBudgetDialogContent(
                                             .verticalScroll(rememberScrollState())
                                     ) {
                                         Column(
-                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            verticalArrangement = Arrangement.spacedBy(Spacing.xs)
                                         ) {
                                             for (category in expenseCategories) {
                                                 val categoryId = category.id
@@ -1012,7 +1012,7 @@ internal fun MonthlyBudgetDialogContent(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Row(
@@ -1087,7 +1087,7 @@ internal fun MonthlyBudgetDialogContent(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.DeleteOutline,
-                                            contentDescription = "Hapus Batas Kategori $category",
+                                            contentDescription = "Hapus batas kategori $category",
                                             tint = BurntOrange.copy(alpha = 0.8f),
                                             modifier = Modifier.size(18.dp)
                                         )
@@ -1098,17 +1098,17 @@ internal fun MonthlyBudgetDialogContent(
                     }
                 } else {
                     Text(
-                        text = "Belum ada kategori dibatasi. Ketuk tombol 'Atur Kategori' di atas untuk membatasi anggaran kategori spesifik.",
+                        text = "Belum ada batas kategori. Ketuk 'Atur kategori' di atas untuk menambahkannya.",
                         style = MaterialTheme.typography.bodySmall,
                         color = InkMuted,
-                        modifier = Modifier.padding(vertical = 8.dp)
+                        modifier = Modifier.padding(vertical = Spacing.sm)
                     )
                 }
             }
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(Spacing.lg))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(Spacing.md)
             ) {
                 EditorialButton(
                     text = "Batal",
@@ -1201,14 +1201,14 @@ fun DeleteBudgetConfirmDialog(
                     modifier = Modifier.size(40.dp).padding(bottom = Spacing.sm)
                 )
                 Text(
-                    text = "Hapus Batas Anggaran?",
+                    text = "Hapus batas anggaran?",
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium),
                     fontFamily = SerifFamily,
                     color = Ink,
-                    modifier = Modifier.padding(bottom = 8.dp)
+                    modifier = Modifier.padding(bottom = Spacing.sm)
                 )
                 Text(
-                    text = "Apakah Anda yakin ingin menghapus semua batasan anggaran bulanan serta batasan kategori yang telah diatur?",
+                    text = "Semua batas anggaran bulanan dan batas kategori yang sudah diatur akan dihapus.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = InkMuted,
                     textAlign = TextAlign.Center,
@@ -1216,7 +1216,7 @@ fun DeleteBudgetConfirmDialog(
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.md)
                 ) {
                     EditorialButton(
                         text = "Batal",
@@ -1227,7 +1227,7 @@ fun DeleteBudgetConfirmDialog(
                         testTag = "dismiss_delete_budget_confirm"
                     )
                     EditorialButton(
-                        text = "Ya, Hapus",
+                        text = "Ya, hapus",
                         onClick = onConfirm,
                         modifier = Modifier.weight(1f),
                         accent = BurntOrange,
@@ -1285,7 +1285,7 @@ fun RecurringTransactionManagementDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(Spacing.xl),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                    verticalArrangement = Arrangement.spacedBy(Spacing.lg)
                 ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1298,7 +1298,7 @@ fun RecurringTransactionManagementDialog(
                     modifier = Modifier.size(24.dp)
                 )
                 Text(
-                    text = if (isAddingNew) "Tambah Rutinitas" else "Transaksi Berulang",
+                    text = if (isAddingNew) "Tambah rutinitas" else "Transaksi berulang",
                     style = MaterialTheme.typography.titleLarge,
                     fontFamily = SerifFamily,
                     fontWeight = FontWeight.Medium,
@@ -1320,7 +1320,7 @@ fun RecurringTransactionManagementDialog(
                         // yang kelihatan separuh kotak kosong tanpa garis bawah.
                         .heightIn(max = 214.dp)
                         .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(Spacing.md)
                 ) {
                     Text(
                         text = "Ditambahkan otomatis ke catatan tiap bulan.",
@@ -1395,7 +1395,7 @@ fun RecurringTransactionManagementDialog(
                         }
                     }
 
-                    LabeledField(label = "Setiap Tanggal") {
+                    LabeledField(label = "Setiap tanggal") {
                         Box {
                             TapField(
                                 text = "Tanggal $dayInput",
@@ -1424,7 +1424,7 @@ fun RecurringTransactionManagementDialog(
                         EditorialTextField(
                             value = notesInput,
                             onValueChange = { if (it.length <= 100) notesInput = it },
-                            placeholder = "Ketik catatan...",
+                            placeholder = "cth: token listrik",
                             testTag = "recurring_notes_input"
                         )
                     }
@@ -1433,7 +1433,7 @@ fun RecurringTransactionManagementDialog(
                 // LIST MODE
                 Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                    verticalArrangement = Arrangement.spacedBy(Spacing.lg)
                 ) {
                     if (recurringTransactions.isEmpty()) {
                         Box(
@@ -1451,7 +1451,7 @@ fun RecurringTransactionManagementDialog(
                                 )
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Text(
-                                    text = "Atur tagihan atau pengeluaran bulanan rutin Anda.",
+                                    text = "Atur tagihan atau pengeluaran bulanan rutin.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = InkMuted,
                                     textAlign = androidx.compose.ui.text.style.TextAlign.Center
@@ -1464,7 +1464,7 @@ fun RecurringTransactionManagementDialog(
                                 .fillMaxWidth()
                                 .heightIn(max = 280.dp)
                                 .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(Spacing.sm)
                         ) {
                             for (item in recurringTransactions) {
                                 Card(
@@ -1473,7 +1473,7 @@ fun RecurringTransactionManagementDialog(
                                     border = BorderStroke(1.dp, Hairline)
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(12.dp),
+                                        modifier = Modifier.padding(Spacing.md),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
@@ -1509,7 +1509,7 @@ fun RecurringTransactionManagementDialog(
 
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
                                         ) {
                                             Switch(
                                                 checked = item.isActive,
@@ -1555,7 +1555,7 @@ fun RecurringTransactionManagementDialog(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.md)
                 ) {
                     EditorialButton(
                         text = "Batal",
@@ -1604,7 +1604,7 @@ fun RecurringTransactionManagementDialog(
                 // di kanan.
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.md)
                 ) {
                     EditorialButton(
                         text = "Tutup",
