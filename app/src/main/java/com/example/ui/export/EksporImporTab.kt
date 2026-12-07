@@ -23,6 +23,7 @@ import com.example.ui.components.EditorialButton
 import com.example.ui.components.EditorialButtonStyle
 import com.example.ui.components.EditorialDialog
 import com.example.ui.components.EditorialDialogCard
+import com.example.ui.components.EditorialPill
 import com.example.ui.components.EditorialToggleRow
 import com.example.ui.components.Eyebrow
 import com.example.ui.components.HairlineDivider
@@ -225,6 +226,42 @@ fun EksporImporTabContent(
 
                 HairlineDivider(color = HairlineStrong)
 
+                // Tampilan: satu-satunya sakelar tema. Nilainya dibaca langsung
+                // oleh MainActivity lewat ThemeController, jadi seluruh layar
+                // (termasuk dialog) ikut berganti tanpa callback tambahan.
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+                ) {
+                    Eyebrow(text = "Tampilan")
+                    Text(
+                        text = "Mode gelap",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontFamily = SerifFamily,
+                        color = Ink
+                    )
+                    Text(
+                        text = "Pilih tema aplikasi. Sistem mengikuti pengaturan perangkat.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = InkMuted
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+                    ) {
+                        ThemeMode.entries.forEach { mode ->
+                            EditorialPill(
+                                text = mode.label(),
+                                selected = ThemeController.mode == mode,
+                                onClick = { ThemeController.set(context, mode) },
+                                modifier = Modifier.weight(1f),
+                                contentPadding = 8.dp,
+                                testTag = "theme_${mode.name.lowercase()}"
+                            )
+                        }
+                    }
+                }
+
                 // Keamanan (PIN) di atas Sampah: pengaturan ini lebih sering dibuka
                 // daripada memulihkan transaksi yang terlanjur dihapus.
                 Column(
@@ -348,4 +385,11 @@ fun EksporImporTabContent(
             }
         }
     }
+}
+
+/** Label Indonesia untuk pilihan mode tampilan. */
+private fun ThemeMode.label(): String = when (this) {
+    ThemeMode.SYSTEM -> "Sistem"
+    ThemeMode.LIGHT -> "Terang"
+    ThemeMode.DARK -> "Gelap"
 }
