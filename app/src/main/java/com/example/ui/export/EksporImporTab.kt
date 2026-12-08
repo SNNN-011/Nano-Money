@@ -37,6 +37,7 @@ import com.example.data.FinancialRecord
 import com.example.ui.components.EditorialButton
 import com.example.ui.components.EditorialDialog
 import com.example.ui.components.EditorialDialogCard
+import com.example.ui.components.NanoTabHeader
 import com.example.ui.theme.*
 import com.example.util.GoogleDriveHelper
 import com.google.android.gms.auth.api.signin.GoogleSignIn
@@ -49,7 +50,6 @@ import java.time.YearMonth
 internal fun EksporImporTabContent(
     page: SimpanPage,
     onPageChanged: (SimpanPage) -> Unit,
-    isWideScreen: Boolean,
     availableMonths: List<YearMonth>,
     onImportCsvFile: () -> Unit,
     onExportCsvFile: (List<YearMonth>) -> Unit,
@@ -159,7 +159,7 @@ internal fun EksporImporTabContent(
 
     val overviewScroll = rememberScrollState()
     val detailScroll = key(page) { rememberScrollState() }
-    MaterialTheme(typography = EditorialTypography) {
+    MaterialTheme(typography = NanoTabTypography) {
         Column(
             modifier = modifier.fillMaxSize().background(Cream)
                 .then(
@@ -174,20 +174,11 @@ internal fun EksporImporTabContent(
             Column(
                 modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()
                     .then(if (page == SimpanPage.TRASH) Modifier.fillMaxHeight() else Modifier)
-                    .padding(horizontal = if (isWideScreen) 28.dp else 20.dp, vertical = 16.dp),
+                    .padding(horizontal = Spacing.lg, vertical = Spacing.lg),
                 verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
                 if (page == SimpanPage.OVERVIEW) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            "Nano Money",
-                            color = Ink,
-                            style = Typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        SimpanHeading("Simpan", size = 42)
-                        HorizontalDivider(color = Hairline, modifier = Modifier.padding(top = 4.dp))
-                    }
+                    NanoTabHeader("Simpan")
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SimpanHeading("Laporan")
                         UnifiedExportCard(

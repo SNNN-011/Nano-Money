@@ -4,7 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -13,7 +14,8 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Search
@@ -23,6 +25,7 @@ import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,8 +37,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.example.data.FinancialRecord
-import com.example.ui.components.BezelCard
-import com.example.ui.components.DashedDivider
 import com.example.ui.components.EditorialButton
 import com.example.ui.components.EditorialButtonStyle
 import com.example.ui.components.EditorialDialog
@@ -43,7 +44,7 @@ import com.example.ui.components.EditorialPill
 import com.example.ui.components.EditorialProgress
 import com.example.ui.components.Eyebrow
 import com.example.ui.components.HairlineDivider
-import com.example.ui.components.Stamp
+import com.example.ui.components.NanoTabHeader
 import com.example.ui.components.Tag
 import com.example.ui.config.FormatUtils
 import com.example.ui.theme.*
@@ -58,14 +59,7 @@ import java.util.Locale
 val AmountIncomeColor: Color @Composable @ReadOnlyComposable get() = ForestGreen
 val AmountExpenseColor: Color @Composable @ReadOnlyComposable get() = BurntOrange
 
-/**
- * Ringkasan dashboard: satu kartu anggaran bulan berjalan yang sekaligus memuat
- * saldo total, pendapatan, dan pengeluaran bulan berjalan.
- *
- * Susunannya mengikuti "build slip" di referensi: label mono kecil di atas
- * angka serif besar, daftar fakta bergaris rambut, dan isi kartu yang dipisah
- * garis titik-titik.
- */
+/** Kartu ringkasan Beranda dan akses ke rincian anggaran. */
 @Composable
 fun DashboardStatsSection(
     totalIncome: Long,
@@ -146,10 +140,6 @@ fun DashboardStatsSection(
             )
         }
 
-        // Saldo, pendapatan, dan pengeluaran tidak lagi berdiri sendiri di atas
-        // kartu: ketiganya masuk ke dalam kartu anggaran bulanan sebagai kepala
-        // "slip". Di luar kartu hanya tinggal pesan sambutan dan penanda fitur
-        // baru, yang memang bukan bagian dari ringkasan bulan.
         BudgetSlip(
             monthlySpendingTotal = monthlySpendingTotal,
             monthlyBudgetLimit = monthlyBudgetLimit,
@@ -159,7 +149,6 @@ fun DashboardStatsSection(
             expenseText = displayExpense,
             onToggleBalanceVisible = onToggleBalanceVisible,
             onRecurringClick = onRecurringClick,
-            onRecurringInfoClick = { showRutinInfo = true },
             selectedBudgetOffset = selectedBudgetOffset,
             onBudgetOffsetChange = onBudgetOffsetChange,
             categoryBudgets = categoryBudgets,
@@ -201,7 +190,7 @@ private fun FactCell(
         modifier = modifier.testTag(testTag),
         horizontalAlignment = horizontalAlignment
     ) {
-        Eyebrow(text = label)
+        Text(label, style = MaterialTheme.typography.bodySmall, color = InkMuted)
         Spacer(modifier = Modifier.height(Spacing.xs))
         Text(
             text = value,
@@ -242,7 +231,6 @@ private fun BudgetSlip(
     expenseText: String,
     onToggleBalanceVisible: () -> Unit,
     onRecurringClick: () -> Unit,
-    onRecurringInfoClick: () -> Unit,
     selectedBudgetOffset: Int,
     onBudgetOffsetChange: (Int) -> Unit,
     categoryBudgets: Map<String, Long>,
@@ -254,419 +242,232 @@ private fun BudgetSlip(
     recurringTourAnchor: Modifier,
     budgetMonthNavigationEnabled: Boolean
 ) {
-    BezelCard {
-        // ── Bagian saldo ────────────────────────────────────────────────────
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+    var showBudget by rememberSaveable { mutableStateOf(false) }
+    val hasBudget = monthlyBudgetLimit > 0L
+    val remaining = monthlyBudgetLimit - monthlySpendingTotal
+    val budgetSummary = when {
+        !hasBudget -> "Atur batas belanja"
+        !balanceVisible -> "Sisa Rp ••••••"
+        remaining < 0L -> "Lebih " + FormatUtils.formatRupiah(-remaining)
+        else -> "Sisa " + FormatUtils.formatRupiah(remaining)
+    }
+
+    NanoTabHeader("Beranda") {
+        IconButton(
+            onClick = onRecurringClick,
+            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(CreamRaised)
+                .then(recurringTourAnchor).testTag("recurring_transactions_inline_button")
         ) {
+            Icon(Icons.Default.Repeat, contentDescription = "Transaksi berulang", tint = InkMuted)
+        }
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+        color = CardCore,
+        shape = RoundedCornerShape(16.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Hairline)
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Eyebrow(
-                    text = "Saldo total",
-                    modifier = Modifier.testTag("total_balance_label")
-                )
-                IconButton(
-                    onClick = onToggleBalanceVisible,
-                    modifier = Modifier
-                        .size(36.dp)
-                        .testTag("toggle_balance_visibility")
-                ) {
+                Text("Saldo total", color = InkMuted, style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f).testTag("total_balance_label"))
+                IconButton(onClick = onToggleBalanceVisible,
+                    modifier = Modifier.size(48.dp).testTag("toggle_balance_visibility")) {
                     Icon(
-                        imageVector = if (balanceVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                        if (balanceVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
                         contentDescription = if (balanceVisible) "Sembunyikan Saldo" else "Tampilkan Saldo",
                         tint = InkMuted,
                         modifier = Modifier.size(18.dp)
                     )
                 }
             }
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                    onClick = onRecurringInfoClick,
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Info,
-                        contentDescription = "Info Transaksi Rutin",
-                        tint = InkMuted,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-                EditorialPill(
-                    text = "Rutin",
-                    selected = false,
-                    onClick = onRecurringClick,
-                    modifier = recurringTourAnchor,
-                    testTag = "recurring_transactions_inline_button"
-                )
-            }
-        }
-
-        // Angka saldo: serif tipis ala h1 hero di referensi. Ukurannya dipilih
-        // menurut panjang nominal supaya nominal miliaran tidak terpotong --
-        // Compose tidak mengecilkan font otomatis untuk satu baris.
-        Text(
-            text = balanceText,
-            style = when {
-                balanceText.length > 16 -> MaterialTheme.typography.headlineLarge
-                balanceText.length > 13 -> MaterialTheme.typography.displaySmall
-                else -> MaterialTheme.typography.displayLarge
-            }.tabularFigures(),
-            color = Ink,
-            maxLines = 1
-        )
-
-        Spacer(modifier = Modifier.height(Spacing.lg))
-        HairlineDivider()
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = Spacing.lg),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.lg)
-        ) {
-            FactCell(
-                label = "Pendapatan",
-                value = incomeText,
-                valueColor = AmountIncomeColor,
-                testTag = "total_income_card",
-                modifier = Modifier.weight(1f)
+            Text(
+                balanceText,
+                style = (if (balanceText.length > 16) MaterialTheme.typography.headlineLarge
+                    else MaterialTheme.typography.displayLarge).tabularFigures(),
+                color = Ink
             )
-            FactCell(
-                label = "Pengeluaran",
-                value = expenseText,
-                valueColor = AmountExpenseColor,
-                testTag = "total_expense_card",
-                modifier = Modifier.weight(1f),
-                horizontalAlignment = Alignment.End
-            )
-        }
-
-        // ── Bagian anggaran bulan berjalan ──────────────────────────────────
-        HairlineDivider()
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = Spacing.md),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            IconButton(
-                enabled = budgetMonthNavigationEnabled,
-                onClick = { onBudgetOffsetChange(selectedBudgetOffset - 1) },
-                modifier = Modifier
-                    .size(36.dp)
-                    .testTag("prev_budget_month_button")
+            HairlineDivider()
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                FactCell("Pendapatan", incomeText, AmountIncomeColor, "total_income_card", Modifier.weight(1f))
+                FactCell("Pengeluaran", expenseText, AmountExpenseColor, "total_expense_card", Modifier.weight(1f))
+            }
+            Surface(
+                onClick = { if (budgetMonthNavigationEnabled) showBudget = true else onSetBudgetClick() },
+                modifier = Modifier.fillMaxWidth().then(budgetTourAnchor)
+                    .testTag(if (hasBudget) "edit_budget_button" else "set_budget_cta_button"),
+                color = Cream,
+                shape = RoundedCornerShape(10.dp)
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                    contentDescription = "Bulan Sebelumnya",
-                    tint = InkMuted,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Eyebrow(text = "Anggaran bulan")
-                Spacer(modifier = Modifier.height(2.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = monthLabel(selectedBudgetOffset),
-                        style = MaterialTheme.typography.labelMedium.tabularFigures(),
-                        fontFamily = MonoFamily,
-                        fontWeight = FontWeight.Medium,
-                        color = BurntOrange,
-                        modifier = Modifier.testTag("budget_current_month_label")
-                    )
-                    if (selectedBudgetOffset == 0) {
-                        Spacer(modifier = Modifier.width(Spacing.sm))
-                        Tag(text = "bulan ini")
-                    }
-                }
-            }
-
-            IconButton(
-                enabled = budgetMonthNavigationEnabled,
-                onClick = { onBudgetOffsetChange(selectedBudgetOffset + 1) },
-                modifier = Modifier
-                    .size(36.dp)
-                    .testTag("next_budget_month_button")
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = "Bulan Selanjutnya",
-                    tint = InkMuted,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(Spacing.md))
-        HairlineDivider()
-        Spacer(modifier = Modifier.height(Spacing.md))
-
-        if (monthlyBudgetLimit <= 0L) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Atur batas belanja bulanan",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = InkMuted,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(modifier = Modifier.width(Spacing.md))
-                // Pil seukuran pil "Rutin" di kepala kartu (tombol editorial
-                // 44 dp + padding 16 dp terlihat kegedean di sini). Tetap
-                // terisi tinta karena ini ajakan utama, bukan pilihan filter.
-                EditorialPill(
-                    text = "Atur",
-                    selected = true,
-                    onClick = onSetBudgetClick,
-                    modifier = budgetTourAnchor,
-                    testTag = "set_budget_cta_button"
-                )
-            }
-        } else {
-            val progress = if (balanceVisible) {
-                (monthlySpendingTotal.toDouble() / monthlyBudgetLimit).coerceIn(0.0, 1.0).toFloat()
-            } else {
-                0f
-            }
-            val isOverBudget = monthlySpendingTotal > monthlyBudgetLimit
-            val isWarningPercent = (monthlySpendingTotal.toDouble() / monthlyBudgetLimit) >= 0.8
-            val progressColor = when {
-                !balanceVisible -> HairlineStrong
-                isOverBudget -> AmountExpenseColor
-                isWarningPercent -> Amber
-                else -> ForestGreen
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .background(progressColor, CircleShape)
-                    )
-                    Spacer(modifier = Modifier.width(Spacing.sm))
-                    Eyebrow(
-                        text = if (isOverBudget) "Lewat anggaran" else "Belanja aman",
-                        color = progressColor
-                    )
-                }
-                // Pensil dan tong sampah jadi satu pasang, ukuran dan warnanya
-                // sama supaya terbaca sebagai satu kelompok aksi.
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = onSetBudgetClick,
-                        modifier = Modifier
-                            .size(36.dp)
-                            .testTag("edit_budget_button")
-                            .then(budgetTourAnchor)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Edit,
-                            contentDescription = "Edit Anggaran",
-                            tint = InkMuted,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = onDeleteBudgetClick,
-                        modifier = Modifier
-                            .size(36.dp)
-                            .testTag("delete_budget_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Delete,
-                            contentDescription = "Hapus Anggaran",
-                            tint = InkMuted,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(Spacing.md))
-            EditorialProgress(
-                progress = progress,
-                color = progressColor,
-                testTag = "budget_progress_bar_fill"
-            )
-            Spacer(modifier = Modifier.height(Spacing.md))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (!balanceVisible) {
-                            "Sisa: Rp ••••••"
-                        } else if (isOverBudget) {
-                            "Sisa: " + FormatUtils.formatRupiah(0L) + " (lebih " + FormatUtils.formatRupiah(monthlySpendingTotal - monthlyBudgetLimit) + ")"
-                        } else {
-                            "Sisa: " + FormatUtils.formatRupiah(monthlyBudgetLimit - monthlySpendingTotal)
-                        },
-                        style = MaterialTheme.typography.titleSmall.tabularFigures(),
-                        fontWeight = FontWeight.SemiBold,
-                        color = progressColor
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = if (balanceVisible) {
-                            "${FormatUtils.formatRupiah(monthlySpendingTotal)} terpakai dari ${FormatUtils.formatRupiah(monthlyBudgetLimit)}"
-                        } else {
-                            "Rp •••••• terpakai dari Rp ••••••"
-                        },
-                        style = MaterialTheme.typography.bodySmall.tabularFigures(),
-                        color = InkMuted
-                    )
-                }
-                val percentInt = ((monthlySpendingTotal.toDouble() / monthlyBudgetLimit) * 100).toInt()
-                Stamp(
-                    text = if (balanceVisible) "$percentInt%" else "••%",
-                    color = progressColor
-                )
-            }
-
-            val activeCategoryBudgets = categoryBudgets.filter { it.value > 0L }
-            if (activeCategoryBudgets.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(Spacing.lg))
-                DashedDivider()
-                Spacer(modifier = Modifier.height(Spacing.md))
-
-                var isExpanded by remember { mutableStateOf(false) }
-
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { isExpanded = !isExpanded }
-                        .padding(vertical = Spacing.xs),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.heightIn(min = 52.dp).padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Eyebrow(text = "Anggaran per kategori")
-                    Icon(
-                        imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                        contentDescription = if (isExpanded) "Sembunyikan" else "Tampilkan",
-                        tint = InkMuted,
-                        modifier = Modifier.size(18.dp)
-                    )
+                    Column(Modifier.weight(1f)) {
+                        Text("Anggaran " + monthLabel(selectedBudgetOffset),
+                            style = MaterialTheme.typography.titleSmall, color = Ink)
+                        Text(budgetSummary, style = MaterialTheme.typography.bodySmall, color = InkMuted)
+                    }
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = InkMuted)
                 }
+            }
+        }
+    }
 
-                if (isExpanded) {
-                    Spacer(modifier = Modifier.height(Spacing.xs))
-                    activeCategoryBudgets.entries.forEachIndexed { index, (catId, limit) ->
-                        // Budget dikunci categoryId; label & spending pakai nama terbaru.
-                        val cat = categoryNameById[catId] ?: catId
-                        val spent = if (balanceVisible) (categorySpending[cat] ?: 0L) else 0L
-                        val catProgress = if (limit > 0L) (spent.toDouble() / limit).coerceIn(0.0, 1.0).toFloat() else 0f
-                        val isCatOver = spent > limit
-                        val isCatWarning = (spent.toDouble() / limit) >= 0.8
-                        val catPercent = ((spent.toDouble() / limit) * 100).toInt()
-                        val catColor = when {
-                            !balanceVisible -> HairlineStrong
-                            isCatOver -> AmountExpenseColor
-                            isCatWarning -> Amber
-                            else -> ForestGreen
-                        }
+    if (showBudget) {
+        DashboardBudgetDetails(
+            selectedBudgetOffset = selectedBudgetOffset,
+            onBudgetOffsetChange = onBudgetOffsetChange,
+            spent = monthlySpendingTotal,
+            limit = monthlyBudgetLimit,
+            balanceVisible = balanceVisible,
+            categoryBudgets = categoryBudgets,
+            categoryNameById = categoryNameById,
+            categorySpending = categorySpending,
+            onDismiss = { showBudget = false },
+            onEdit = { showBudget = false; onSetBudgetClick() },
+            onDelete = { showBudget = false; onDeleteBudgetClick() }
+        )
+    }
+}
 
-                        if (index > 0) {
-                            DashedDivider()
-                        }
-
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = Spacing.md)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(7.dp)
-                                            .background(catColor, CircleShape)
-                                    )
-                                    Spacer(modifier = Modifier.width(Spacing.sm))
-                                    Text(
-                                        text = cat,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = Ink
-                                    )
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DashboardBudgetDetails(
+    selectedBudgetOffset: Int,
+    onBudgetOffsetChange: (Int) -> Unit,
+    spent: Long,
+    limit: Long,
+    balanceVisible: Boolean,
+    categoryBudgets: Map<String, Long>,
+    categoryNameById: Map<String, String>,
+    categorySpending: Map<String, Long>,
+    onDismiss: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = CreamRaised,
+        contentColor = Ink
+    ) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Anggaran bulanan", style = MaterialTheme.typography.headlineSmall,
+                    color = Ink, modifier = Modifier.weight(1f))
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Default.Close, contentDescription = "Tutup rincian anggaran", tint = InkMuted)
+                }
+            }
+            Surface(color = Cream, shape = RoundedCornerShape(10.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { onBudgetOffsetChange(selectedBudgetOffset - 1) },
+                        modifier = Modifier.testTag("prev_budget_month_button")) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Bulan Sebelumnya", tint = InkMuted)
+                    }
+                    Text(monthLabel(selectedBudgetOffset), color = Ink, textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f).testTag("budget_current_month_label"))
+                    IconButton(onClick = { onBudgetOffsetChange(selectedBudgetOffset + 1) },
+                        modifier = Modifier.testTag("next_budget_month_button")) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Bulan Selanjutnya", tint = InkMuted)
+                    }
+                }
+            }
+            if (limit > 0L) {
+                BudgetUsage(spent, limit, balanceVisible, "budget_progress_bar_fill", showPercent = false)
+            } else {
+                Text("Belum ada batas belanja untuk bulan ini.", color = InkMuted, style = MaterialTheme.typography.bodyMedium)
+            }
+            val activeCategories = categoryBudgets.filterValues { it > 0L }
+            if (activeCategories.isNotEmpty()) {
+                Text("Per kategori", style = MaterialTheme.typography.titleLarge, color = Ink)
+                activeCategories.forEach { (categoryId, categoryLimit) ->
+                    val category = categoryNameById[categoryId] ?: categoryId
+                    val categorySpent = categorySpending[category] ?: 0L
+                    Surface(color = CardCore, shape = RoundedCornerShape(10.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Hairline)) {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(category, color = Ink, style = MaterialTheme.typography.titleSmall,
+                                    modifier = Modifier.weight(1f))
+                                Text(budgetRemainingLabel(categorySpent, categoryLimit, balanceVisible),
+                                    color = InkMuted, style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.weight(1f), textAlign = TextAlign.End)
+                                IconButton(onClick = onEdit) {
+                                    Icon(Icons.Default.Edit, "Edit anggaran ${category}", tint = InkMuted,
+                                        modifier = Modifier.size(18.dp))
                                 }
-                                Text(
-                                    text = if (balanceVisible) {
-                                        // formatRupiah sudah mem-prefix "Rp",
-                                        // jadi di sini jangan ditambah lagi.
-                                        if (isCatOver) {
-                                            "Lebih ${FormatUtils.formatRupiah(spent - limit)}"
-                                        } else {
-                                            "Sisa ${FormatUtils.formatRupiah(limit - spent)}"
-                                        }
-                                    } else {
-                                        "Rp ••••••"
-                                    },
-                                    style = MaterialTheme.typography.labelSmall.tabularFigures(),
-                                    color = if (isCatOver && balanceVisible) AmountExpenseColor else InkMuted
-                                )
                             }
-
-                            Spacer(modifier = Modifier.height(Spacing.sm))
-                            EditorialProgress(
-                                progress = catProgress,
-                                color = catColor,
-                                height = 6.dp,
-                                testTag = "category_budget_progress_fill_${cat.lowercase(Locale.getDefault())}"
-                            )
-                            Spacer(modifier = Modifier.height(Spacing.xs))
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = if (balanceVisible) {
-                                        "${FormatUtils.formatRupiah(spent)} terpakai dari ${FormatUtils.formatRupiah(limit)}"
-                                    } else {
-                                        "Rp •••••• terpakai"
-                                    },
-                                    style = MaterialTheme.typography.labelSmall.tabularFigures(),
-                                    color = InkMuted
-                                )
-                                Text(
-                                    text = if (balanceVisible) "$catPercent%" else "••%",
-                                    style = MaterialTheme.typography.labelSmall.tabularFigures(),
-                                    fontWeight = FontWeight.Medium,
-                                    color = catColor
-                                )
-                            }
+                            BudgetUsage(categorySpent, categoryLimit, balanceVisible,
+                                "category_budget_progress_fill_${category.lowercase(Locale.ROOT)}",
+                                showRemaining = false)
                         }
                     }
+                }
+            }
+            EditorialButton(text = "Atur anggaran", onClick = onEdit, expanded = true,
+                trailingArrow = false, testTag = "budget_details_edit")
+            if (limit > 0L || activeCategories.isNotEmpty()) {
+                TextButton(onClick = onDelete, modifier = Modifier.align(Alignment.CenterHorizontally)
+                    .testTag("delete_budget_button")) {
+                    Text("Hapus batas anggaran", color = BurntOrange)
                 }
             }
         }
     }
 }
 
+private fun budgetRemainingLabel(spent: Long, limit: Long, visible: Boolean): String = when {
+    !visible -> "Rp ••••••"
+    spent > limit -> "Lebih " + FormatUtils.formatRupiah(spent - limit)
+    else -> "Sisa " + FormatUtils.formatRupiah(limit - spent)
+}
+
+@Composable
+private fun BudgetUsage(
+    spent: Long,
+    limit: Long,
+    visible: Boolean,
+    testTag: String,
+    showPercent: Boolean = true,
+    showRemaining: Boolean = true
+) {
+    val ratio = if (visible) spent.toDouble() / limit else 0.0
+    val color = when {
+        !visible -> HairlineStrong
+        ratio > 1.0 -> AmountExpenseColor
+        ratio >= 0.8 -> Amber
+        else -> ForestGreen
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (showRemaining) {
+            Text(budgetRemainingLabel(spent, limit, visible), color = Ink,
+                style = MaterialTheme.typography.headlineSmall.tabularFigures())
+        }
+        EditorialProgress(progress = ratio.coerceIn(0.0, 1.0).toFloat(), color = color,
+            height = 5.dp, testTag = testTag)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (visible) "${FormatUtils.formatRupiah(spent)} dari ${FormatUtils.formatRupiah(limit)}"
+                else "Rp •••••• dari Rp ••••••",
+                style = MaterialTheme.typography.bodySmall.tabularFigures(),
+                color = InkMuted,
+                modifier = Modifier.weight(1f)
+            )
+            if (showPercent) Text(if (visible) "${(ratio * 100).toInt()}%" else "••%",
+                style = MaterialTheme.typography.bodySmall.tabularFigures(), color = InkMuted)
+        }
+    }
+}
+
 /** "Agustus 2026" untuk selisih bulan [offset] dari bulan berjalan. */
-private fun monthLabel(offset: Int): String {
+internal fun monthLabel(offset: Int): String {
     val cal = java.util.Calendar.getInstance()
     cal.add(java.util.Calendar.MONTH, offset)
     val monthNames = arrayOf(
@@ -731,11 +532,14 @@ private fun RutinInfoDialog(onDismiss: () -> Unit) {
 fun DashboardHistoryFilter(
     currentFilter: String,
     onFilterSelected: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showHeading: Boolean = true
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
-        Eyebrow(text = "Riwayat transaksi", color = Ink)
-        Spacer(modifier = Modifier.height(Spacing.md))
+        if (showHeading) {
+            Text("Riwayat transaksi", style = MaterialTheme.typography.titleLarge, color = Ink)
+            Spacer(Modifier.height(Spacing.md))
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -765,7 +569,8 @@ fun DashboardSearchActions(
     sortByNewest: Boolean,
     onSortToggled: () -> Unit,
     onDeleteAllClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showActions: Boolean = true
 ) {
     Row(
         modifier = modifier
@@ -822,51 +627,53 @@ fun DashboardSearchActions(
             }
         }
 
-        Row(
-            modifier = Modifier
-                .fillMaxHeight()
-                .clip(RoundedCornerShape(CornerRadius.pill))
-                .border(1.dp, HairlineStrong, RoundedCornerShape(CornerRadius.pill))
-                .clickable { onSortToggled() }
-                .padding(horizontal = Spacing.lg)
-                .testTag("history_sort_button"),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
-        ) {
-            Text(
-                text = if (sortByNewest) "Terbaru" else "Terlama",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = Ink
-            )
-            Icon(
-                imageVector = if (sortByNewest) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
-                contentDescription = "Urutkan",
-                tint = Ink,
-                modifier = Modifier.size(16.dp)
-            )
-        }
+        if (showActions) {
+            Row(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(CornerRadius.pill))
+                    .border(1.dp, HairlineStrong, RoundedCornerShape(CornerRadius.pill))
+                    .clickable { onSortToggled() }
+                    .padding(horizontal = Spacing.lg)
+                    .testTag("history_sort_button"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
+            ) {
+                Text(
+                    text = if (sortByNewest) "Terbaru" else "Terlama",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Ink
+                )
+                Icon(
+                    imageVector = if (sortByNewest) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
+                    contentDescription = "Urutkan",
+                    tint = Ink,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
 
-        // Tombol hapus semua transaksi. Ikon saja supaya tidak memakan lebar
-        // baris cari. Bingkainya garis rambut netral seperti tombol kedua yang
-        // lain, bukan kotak berwarna: aksi berbahaya cukup diberi penekanan di
-        // dialog konfirmasinya (DeleteAllRecordsDialog), bukan di layar ini.
-        Box(
-            modifier = Modifier
-                .fillMaxHeight()
-                .aspectRatio(1f)
-                .clip(RoundedCornerShape(CornerRadius.pill))
-                .border(1.dp, HairlineStrong, RoundedCornerShape(CornerRadius.pill))
-                .clickable { onDeleteAllClick() }
-                .testTag("delete_all_button"),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.DeleteOutline,
-                contentDescription = "Hapus Semua Transaksi",
-                tint = InkMuted,
-                modifier = Modifier.size(18.dp)
-            )
+            // Tombol hapus semua transaksi. Ikon saja supaya tidak memakan lebar
+            // baris cari. Bingkainya garis rambut netral seperti tombol kedua yang
+            // lain, bukan kotak berwarna: aksi berbahaya cukup diberi penekanan di
+            // dialog konfirmasinya (DeleteAllRecordsDialog), bukan di layar ini.
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .aspectRatio(1f)
+                    .clip(RoundedCornerShape(CornerRadius.pill))
+                    .border(1.dp, HairlineStrong, RoundedCornerShape(CornerRadius.pill))
+                    .clickable { onDeleteAllClick() }
+                    .testTag("delete_all_button"),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.DeleteOutline,
+                    contentDescription = "Hapus Semua Transaksi",
+                    tint = InkMuted,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
     }
 }
@@ -878,16 +685,13 @@ fun DashboardTransactionRow(
     categoryNameById: Map<String, String>,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showDate: Boolean = true
 ) {
     val isIncome = record.type == "income"
     // Nama kategori me-resolve dari categoryId supaya rename ikut tercermin.
     val resolvedCategory = record.displayCategoryName(categoryNameById)
-    // Emoji dari nama kategori dibuang; baris memakai ikon garis dari set yang
-    // sudah dipakai aplikasi. Satu ukuran, satu warna (teks sekunder), di kolom
-    // yang lebarnya sama untuk semua baris supaya judulnya rata.
     val (_, cleanCategory) = CategoryIconMapper.extractEmojiAndLabel(resolvedCategory)
-    val categoryIcon = CategoryIconMapper.getIcon(resolvedCategory)
     val amountColor = if (isIncome) AmountIncomeColor else AmountExpenseColor
 
     // Huruf besar di awal tiap kata, sama seperti daftar transaksi di tab lain.
@@ -905,22 +709,6 @@ fun DashboardTransactionRow(
             .testTag("record_item_card_${record.id}"),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .padding(top = 2.dp)
-                .size(16.dp)
-                .align(Alignment.Top),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = categoryIcon,
-                contentDescription = null,
-                tint = InkMuted,
-                modifier = Modifier.size(16.dp)
-            )
-        }
-        Spacer(modifier = Modifier.width(Spacing.md))
-
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = capitalizedDescription,
@@ -929,24 +717,11 @@ fun DashboardTransactionRow(
                 maxLines = 2
             )
             Spacer(modifier = Modifier.height(3.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = cleanCategory,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = InkMuted
-                )
-                Box(
-                    modifier = Modifier
-                        .padding(horizontal = Spacing.sm)
-                        .size(3.dp)
-                        .background(InkMuted.copy(alpha = 0.4f), CircleShape)
-                )
-                Text(
-                    text = FormatUtils.formatDate(record.date),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = InkMuted
-                )
-            }
+            Text(
+                text = if (showDate) "$cleanCategory · ${FormatUtils.formatDate(record.date)}" else cleanCategory,
+                style = MaterialTheme.typography.bodySmall,
+                color = InkMuted
+            )
             if (record.notes.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
@@ -959,36 +734,28 @@ fun DashboardTransactionRow(
 
         Spacer(modifier = Modifier.width(Spacing.md))
 
-        Column(horizontalAlignment = Alignment.End) {
-            Text(
-                text = if (isIncome) "+" + FormatUtils.formatRupiah(record.amount) else "-" + FormatUtils.formatRupiah(record.amount),
-                style = MaterialTheme.typography.titleMedium.tabularFigures(),
-                color = amountColor,
-                maxLines = 1
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            // Dua aksi ini satu-satunya kontrol di dalam baris, jadi ukurannya
-            // dinaikkan ke 36 dp: 28 dp terlalu kecil untuk jari dan barisnya
-            // tetap muat di layar 360 dp.
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                IconButton(
-                    onClick = onEdit,
-                    modifier = Modifier
-                        .size(36.dp)
-                        .testTag("edit_record_button"),
-                    colors = IconButtonDefaults.iconButtonColors(contentColor = InkMuted)
-                ) {
-                    Icon(Icons.Default.Edit, contentDescription = "Edit Transaksi", modifier = Modifier.size(16.dp))
-                }
-                IconButton(
-                    onClick = onDelete,
-                    modifier = Modifier
-                        .size(36.dp)
-                        .testTag("delete_record_button"),
-                    colors = IconButtonDefaults.iconButtonColors(contentColor = InkMuted)
-                ) {
-                    Icon(Icons.Default.Delete, contentDescription = "Hapus Transaksi", modifier = Modifier.size(16.dp))
-                }
+        Text(
+            text = (if (isIncome) "+" else "−") + FormatUtils.formatRupiah(record.amount),
+            style = MaterialTheme.typography.titleSmall.tabularFigures(),
+            color = amountColor,
+            maxLines = 1
+        )
+        Box {
+            var showActions by remember { mutableStateOf(false) }
+            IconButton(onClick = { showActions = true }, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Default.MoreVert, "Aksi transaksi", tint = InkMuted, modifier = Modifier.size(18.dp))
+            }
+            DropdownMenu(expanded = showActions, onDismissRequest = { showActions = false }) {
+                DropdownMenuItem(
+                    text = { Text("Edit transaksi") },
+                    onClick = { showActions = false; onEdit() },
+                    modifier = Modifier.testTag("edit_record_button")
+                )
+                DropdownMenuItem(
+                    text = { Text("Hapus transaksi", color = BurntOrange) },
+                    onClick = { showActions = false; onDelete() },
+                    modifier = Modifier.testTag("delete_record_button")
+                )
             }
         }
     }

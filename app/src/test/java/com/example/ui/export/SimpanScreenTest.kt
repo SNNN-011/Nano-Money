@@ -51,7 +51,6 @@ class SimpanScreenTest {
                 EksporImporTabContent(
                     page = page,
                     onPageChanged = { page = it },
-                    isWideScreen = false,
                     availableMonths = listOf(october, december),
                     onImportCsvFile = {},
                     onExportCsvFile = {},
@@ -95,7 +94,6 @@ class SimpanScreenTest {
                     EksporImporTabContent(
                         page = page,
                         onPageChanged = { page = it },
-                        isWideScreen = false,
                         availableMonths = emptyList(),
                         onImportCsvFile = {},
                         onExportCsvFile = {},

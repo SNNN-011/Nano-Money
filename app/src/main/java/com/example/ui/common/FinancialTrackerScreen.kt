@@ -510,7 +510,8 @@ internal fun FinancialTrackerScreen(
                 }
                 showBudgetDialog = false
             },
-            onDismiss = { showBudgetDialog = false }
+            onDismiss = { showBudgetDialog = false },
+            monthLabel = com.example.ui.home.monthLabel(selectedBudgetOffset)
         )
     }
 
@@ -597,7 +598,7 @@ internal fun FinancialTrackerScreen(
             modifier = Modifier.navigationBarsPadding().blockForOnboarding(tourActive),
             containerColor = if (isSimpanRoute) Cream else Color.Transparent,
             topBar = {
-                if (!isSimpanRoute) Column {
+                if (!isSimpanRoute && currentRoute != TrackerTab.BERANDA.name) Column {
                     TopAppBar(
                         title = {
                             Column {
@@ -618,7 +619,6 @@ internal fun FinancialTrackerScreen(
                                 ) { route ->
                                     Text(
                                         text = when (route) {
-                                            TrackerTab.BERANDA.name -> "Dashboard"
                                             TrackerTab.TRANSAKSI_BARU.name -> if (editingRecordId != null) "Edit transaksi" else "Transaksi baru"
                                             TrackerTab.KALENDER.name -> "Kalender"
                                             TrackerTab.CHAT.name -> "Chat AI"
@@ -899,7 +899,6 @@ internal fun FinancialTrackerScreen(
                         EksporImporTabContent(
                             page = simpanPage,
                             onPageChanged = { simpanPage = it },
-                            isWideScreen = isWideScreen,
                             availableMonths = availableMonths,
                             onImportCsvFile = {
                                 try {
