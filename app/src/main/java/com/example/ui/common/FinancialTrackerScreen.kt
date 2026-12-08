@@ -52,6 +52,7 @@ import com.example.ui.calendar.CalendarTabContent
 import com.example.ui.calendar.CalendarViewModel
 import com.example.ui.analysis.AnalysisViewModel
 import com.example.ui.export.EksporImporTabContent
+import com.example.ui.export.SimpanPage
 import com.example.ui.export.ImportCsvConfirmDialog
 import com.example.ui.onboarding.ONBOARDING_ANCHOR_TIMEOUT_MS
 import com.example.ui.onboarding.OnboardingAnchor
@@ -227,6 +228,8 @@ internal fun FinancialTrackerScreen(
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route ?: TrackerTab.BERANDA.name
+    var simpanPage by rememberSaveable { mutableStateOf(SimpanPage.OVERVIEW) }
+    val isSimpanRoute = currentRoute == TrackerTab.EKSPOR_IMPOR.name
     val dashboardReady = navBackStackEntry?.destination?.route == TrackerTab.BERANDA.name
     val addAnchor = remember { OnboardingAnchor() }
     val dashboardAnchor = remember { OnboardingAnchor() }
@@ -592,9 +595,9 @@ internal fun FinancialTrackerScreen(
 
         Scaffold(
             modifier = Modifier.navigationBarsPadding().blockForOnboarding(tourActive),
-            containerColor = Color.Transparent,
+            containerColor = if (isSimpanRoute) Cream else Color.Transparent,
             topBar = {
-                Column {
+                if (!isSimpanRoute) Column {
                     TopAppBar(
                         title = {
                             Column {
@@ -619,7 +622,6 @@ internal fun FinancialTrackerScreen(
                                             TrackerTab.TRANSAKSI_BARU.name -> if (editingRecordId != null) "Edit transaksi" else "Transaksi baru"
                                             TrackerTab.KALENDER.name -> "Kalender"
                                             TrackerTab.CHAT.name -> "Chat AI"
-                                            TrackerTab.EKSPOR_IMPOR.name -> "Cadangkan & pemulihan"
                                             else -> ""
                                         },
                                         style = EyebrowTextStyle,
@@ -639,7 +641,7 @@ internal fun FinancialTrackerScreen(
                 }
             },
             bottomBar = {
-                Column {
+                if (!isSimpanRoute || simpanPage == SimpanPage.OVERVIEW) Column {
                     HorizontalDivider(color = barDivider, thickness = 1.dp)
                 NavigationBar(
                     containerColor = barContainer,
@@ -735,6 +737,7 @@ internal fun FinancialTrackerScreen(
                         selected = currentRoute == TrackerTab.EKSPOR_IMPOR.name,
                         onClick = { 
                             focusManager.clearFocus()
+                            simpanPage = SimpanPage.OVERVIEW
                             navController.navigate(TrackerTab.EKSPOR_IMPOR.name) {
                                 popUpTo(TrackerTab.BERANDA.name) { inclusive = false }
                                 launchSingleTop = true
@@ -894,6 +897,8 @@ internal fun FinancialTrackerScreen(
 
                     composable(TrackerTab.EKSPOR_IMPOR.name) {
                         EksporImporTabContent(
+                            page = simpanPage,
+                            onPageChanged = { simpanPage = it },
                             isWideScreen = isWideScreen,
                             availableMonths = availableMonths,
                             onImportCsvFile = {
