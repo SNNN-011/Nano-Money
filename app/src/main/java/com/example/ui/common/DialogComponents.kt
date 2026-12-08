@@ -7,6 +7,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -532,7 +537,8 @@ internal fun MonthlyBudgetDialog(
     expenseCategories: List<com.example.data.Category>,
     onConfirm: (Long, Map<String, Long>) -> Unit,
     onDismiss: () -> Unit,
-    preview: BudgetOnboardingPreview? = null
+    preview: BudgetOnboardingPreview? = null,
+    monthLabel: String? = null
 ) {
     if (preview == null) {
         EditorialDialog(onDismissRequest = onDismiss) {
@@ -542,6 +548,7 @@ internal fun MonthlyBudgetDialog(
                 expenseCategories = expenseCategories,
                 onConfirm = onConfirm,
                 onDismiss = onDismiss,
+                monthLabel = monthLabel,
                 preview = null
             )
         }
@@ -558,6 +565,7 @@ internal fun MonthlyBudgetDialog(
                     expenseCategories = expenseCategories,
                     onConfirm = onConfirm,
                     onDismiss = onDismiss,
+                    monthLabel = monthLabel,
                     preview = preview
                 )
             }
@@ -584,7 +592,8 @@ internal fun MonthlyBudgetDialogContent(
     onConfirm: (Long, Map<String, Long>) -> Unit,
     onDismiss: () -> Unit,
     preview: BudgetOnboardingPreview?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    monthLabel: String? = null
 ) {
     val previewOnly = preview != null
     val pickerAnchor = remember(previewOnly) { if (previewOnly) OnboardingAnchor() else null }
@@ -628,8 +637,8 @@ internal fun MonthlyBudgetDialogContent(
 
     val form: @Composable () -> Unit = {
         Card(
-            modifier = Modifier.fillMaxWidth().padding(Spacing.lg).blockForOnboarding(previewOnly),
-            shape = RoundedCornerShape(CornerRadius.bezel),
+            modifier = Modifier.widthIn(max = 400.dp).fillMaxWidth().blockForOnboarding(previewOnly),
+            shape = RoundedCornerShape(18.dp),
             colors = CardDefaults.cardColors(containerColor = CreamRaised),
             border = BorderStroke(1.dp, Hairline),
             elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
@@ -638,9 +647,11 @@ internal fun MonthlyBudgetDialogContent(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(Spacing.xl),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.lg)
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+            Box(Modifier.align(Alignment.CenterHorizontally).size(40.dp, 4.dp)
+                .background(HairlineStrong, RoundedCornerShape(2.dp)))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -667,14 +678,13 @@ internal fun MonthlyBudgetDialogContent(
                     )
                 }
             }
-            Spacer(modifier = Modifier.height(Spacing.sm))
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = Spacing.sm)
-                    .heightIn(max = 420.dp)
+                    .weight(1f, fill = false)
+                    .heightIn(max = 440.dp)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(Spacing.lg)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 if (showMonthlyBudgetInfo) {
                     Card(
@@ -702,12 +712,9 @@ internal fun MonthlyBudgetDialogContent(
                     }
                 }
 
-                Text(
-                    text = "Tentukan batas pengeluaran untuk bulan ini.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = InkMuted,
-                    lineHeight = 20.sp
-                )
+                if (monthLabel != null) {
+                    Text(monthLabel, color = InkMuted, style = MaterialTheme.typography.bodySmall)
+                }
 
                 OutlinedTextField(
                     value = budgetInput,
@@ -718,7 +725,7 @@ internal fun MonthlyBudgetDialogContent(
                         FormatUtils.formatAmountInput(field)?.let { budgetInput = it }
                         budgetError = null
                     },
-                    label = { Text("Batas anggaran (rupiah)", style = MaterialTheme.typography.bodyMedium) },
+                    label = { Text("Batas anggaran", style = MaterialTheme.typography.bodyMedium) },
                     placeholder = { Text("cth: 5.000.000", style = MaterialTheme.typography.bodyMedium) },
                     singleLine = true,
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
@@ -754,7 +761,6 @@ internal fun MonthlyBudgetDialogContent(
                 }
 
                 // Preset options for better user experience
-                Eyebrow(text = "Pilih cepat")
 
                 val presets = listOf(
                     1_000_000L to "1 juta",
@@ -787,7 +793,7 @@ internal fun MonthlyBudgetDialogContent(
                             border = BorderStroke(1.dp, borderCol)
                         ) {
                             Box(
-                                modifier = Modifier.padding(vertical = Spacing.sm).fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(vertical = 4.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
@@ -806,8 +812,11 @@ internal fun MonthlyBudgetDialogContent(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Eyebrow(
-                        text = "Batas anggaran per kategori (opsional)",
+                    Text(
+                        "Batas per kategori",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontFamily = SerifFamily,
+                        color = Ink,
                         modifier = Modifier.weight(1f)
                     )
                     IconButton(
@@ -861,132 +870,13 @@ internal fun MonthlyBudgetDialogContent(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = "Pilih kategori anggaran",
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                            color = Ink
-                        )
-                        Text(
-                            text = if (selectedEnabledCategories.isEmpty()) {
-                                "Ketuk untuk memilih kategori"
-                            } else {
-                                "${selectedEnabledCategories.size} kategori terpilih"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = InkMuted
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .background(Hairline, RoundedCornerShape(8.dp))
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                    ) {
-                        Text(
-                            text = "Atur kategori",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = BurntOrange
-                        )
-                    }
-                }
-
-                if (!previewOnly && showCategoryPickerPopup) {
-                    EditorialDialog(onDismissRequest = { showCategoryPickerPopup = false }) {
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = CreamRaised),
-                            shape = RoundedCornerShape(CornerRadius.bezel),
-                            border = BorderStroke(1.dp, Hairline),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(Spacing.lg)
-                        ) {
-                            Box(modifier = Modifier.background(CreamRaised)) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(Spacing.xl),
-                                    verticalArrangement = Arrangement.spacedBy(Spacing.lg)
-                                ) {
-                                    Text(
-                                        text = "Pilih kategori anggaran",
-                                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium),
-                                        fontFamily = SerifFamily,
-                                        color = Ink
-                                    )
-
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(max = 240.dp)
-                                            .verticalScroll(rememberScrollState())
-                                    ) {
-                                        Column(
-                                            verticalArrangement = Arrangement.spacedBy(Spacing.xs)
-                                        ) {
-                                            for (category in expenseCategories) {
-                                                val categoryId = category.id
-                                                val isChecked = selectedEnabledCategories.contains(categoryId)
-                                                Row(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .background(if (isChecked) Cream else Color.Transparent, RoundedCornerShape(8.dp))
-                                                        .clickable {
-                                                            if (isChecked) {
-                                                                selectedEnabledCategories.remove(categoryId)
-                                                                localCategoryBudgets[categoryId] = ""
-                                                            } else {
-                                                                selectedEnabledCategories.add(categoryId)
-                                                            }
-                                                        }
-                                                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.SpaceBetween
-                                                ) {
-                                                    Text(
-                                                        text = category.name,
-                                                        style = MaterialTheme.typography.bodyMedium,
-                                                        color = if (isChecked) BurntOrange else Ink
-                                                    )
-
-                                                    Checkbox(
-                                                        checked = isChecked,
-                                                        onCheckedChange = { checked ->
-                                                            if (!checked) {
-                                                                selectedEnabledCategories.remove(categoryId)
-                                                                localCategoryBudgets[categoryId] = ""
-                                                            } else {
-                                                                selectedEnabledCategories.add(categoryId)
-                                                            }
-                                                        },
-                                                        colors = CheckboxDefaults.colors(
-                                                            checkedColor = Ink,
-                                                            uncheckedColor = HairlineStrong,
-                                                            checkmarkColor = Cream
-                                                        ),
-                                                        modifier = Modifier.size(36.dp)
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.End
-                                    ) {
-                                        EditorialButton(
-                                            text = "Selesai",
-                                            onClick = { showCategoryPickerPopup = false }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    Text("Pilih kategori", color = Ink, style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f))
+                    Text("${selectedEnabledCategories.size} dipilih", color = InkMuted,
+                        style = MaterialTheme.typography.bodySmall)
+                    Spacer(Modifier.width(8.dp))
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = InkMuted,
+                        modifier = Modifier.size(18.dp))
                 }
 
                 if (selectedEnabledCategories.isNotEmpty()) {
@@ -1020,14 +910,6 @@ internal fun MonthlyBudgetDialogContent(
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                         modifier = Modifier.weight(1f)
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(8.dp)
-                                                .background(
-                                                    color = BurntOrange,
-                                                    shape = CircleShape
-                                                )
-                                        )
                                         Text(
                                             text = categoryNameById[category] ?: category,
                                             style = MaterialTheme.typography.bodyMedium,
@@ -1096,53 +978,28 @@ internal fun MonthlyBudgetDialogContent(
                             }
                         }
                     }
-                } else {
-                    Text(
-                        text = "Belum ada batas kategori. Ketuk 'Atur kategori' di atas untuk menambahkannya.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = InkMuted,
-                        modifier = Modifier.padding(vertical = Spacing.sm)
-                    )
                 }
             }
-            Spacer(modifier = Modifier.height(Spacing.lg))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.md)
-            ) {
-                EditorialButton(
-                    text = "Batal",
-                    enabled = !previewOnly,
-                    onClick = preview?.onSkip ?: onDismiss,
-                    modifier = Modifier.weight(1f),
-                    style = EditorialButtonStyle.Ghost,
-                    trailingArrow = false,
-                    testTag = "cancel_budget_button"
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BerandaAction(
+                    "Batal", preview?.onSkip ?: onDismiss,
+                    Modifier.weight(0.8f).testTag("cancel_budget_button"),
+                    primary = false, enabled = !previewOnly
                 )
                 val parsedBudget = parseBudgetInput(budgetInput.text)
-                EditorialButton(
-                    text = "Simpan",
-                    enabled = !previewOnly && parsedBudget != null,
-                    // Tombol separuh lebar: panah dimatikan supaya label satu baris.
-                    trailingArrow = false,
+                BerandaAction(
+                    "Simpan anggaran",
                     onClick = {
-                        if (previewOnly) return@EditorialButton
-                        if (parsedBudget == null) {
-                            budgetError = "Nilai anggaran tidak valid"
-                        } else {
-                            budgetError = null
-                            val resultBudgets = mutableMapOf<String, Long>()
-                            selectedEnabledCategories.forEach { cat ->
-                                val parsedVal = (localCategoryBudgets[cat] ?: "").toLongOrNull()
-                                if (parsedVal != null && parsedVal > 0L) {
-                                    resultBudgets[cat] = parsedVal
-                                }
-                            }
-                            onConfirm(parsedBudget, resultBudgets)
+                        if (parsedBudget != null) {
+                            val result = selectedEnabledCategories.mapNotNull { id ->
+                                val limit = localCategoryBudgets[id]?.toLongOrNull()?.takeIf { it > 0L }
+                                limit?.let { id to it }
+                            }.toMap()
+                            onConfirm(parsedBudget, result)
                         }
                     },
-                    modifier = Modifier.weight(1f),
-                    testTag = "save_budget_button"
+                    modifier = Modifier.weight(1.2f).testTag("save_budget_button"),
+                    enabled = !previewOnly && parsedBudget != null
                 )
             }
         }
@@ -1152,6 +1009,26 @@ internal fun MonthlyBudgetDialogContent(
 
     Box(modifier) {
         form()
+        if (showCategoryPickerPopup && !previewOnly) {
+            EditorialDialog(onDismissRequest = { showCategoryPickerPopup = false }) {
+                BerandaCategoryPicker(
+                    title = "Pilih kategori anggaran",
+                    options = expenseCategories.map { it.id to it.name },
+                    selectedKeys = selectedEnabledCategories.toSet(),
+                    multiple = true,
+                    onSelect = { id, checked ->
+                        if (checked) {
+                            selectedEnabledCategories.add(id)
+                        } else {
+                            selectedEnabledCategories.remove(id)
+                            localCategoryBudgets[id] = ""
+                        }
+                    },
+                    actionLabel = "Selesai",
+                    onAction = { showCategoryPickerPopup = false }
+                )
+            }
+        }
         if (preview != null) {
             OnboardingSpotlight(
                 step = OnboardingStep.CATEGORY_BUDGET,
@@ -1249,289 +1126,170 @@ fun RecurringTransactionManagementDialog(
     onAddRecurring: (description: String, amount: Long, type: String, category: String, dayOfMonth: Int, notes: String) -> Unit,
     onDeleteRecurring: (com.example.data.RecurringTransaction) -> Unit,
     onToggleRecurringActive: (com.example.data.RecurringTransaction) -> Unit,
-    onDismissRequest: () -> Unit
+    onDismissRequest: () -> Unit,
+    onInfoClick: (() -> Unit)? = null
 ) {
-    var isAddingNew by remember { mutableStateOf(false) }
-
-    // Form states
-    var descInput by remember { mutableStateOf("") }
-    // Jumlah disimpan sebagai digit mentah; EditorialNumberField yang mengurus
-    // tampilan "1.500.000" dan posisi kursor.
+    var adding by remember { mutableStateOf(false) }
+    var choosingCategory by remember { mutableStateOf(false) }
+    var expandedDays by remember { mutableStateOf(false) }
+    var description by remember { mutableStateOf("") }
     var amountInput by remember { mutableStateOf("") }
-    var typeInput by remember { mutableStateOf("expense") } // "income" or "expense"
+    var type by remember { mutableStateOf("expense") }
+    var day by remember { mutableIntStateOf(java.time.LocalDate.now().dayOfMonth) }
+    var notes by remember { mutableStateOf("") }
+    val categories = if (type == "income") incomeCategories else expenseCategories
+    var category by remember(type) { mutableStateOf("") }
+    val validCategory = category.takeIf { it in categories }
+    val amount = amountInput.toLongOrNull()?.takeIf {
+        it in 1..com.example.data.FinancialRecordRepository.MAX_AMOUNT
+    }
 
-    // Choose list based on selected type
-    val categories = if (typeInput == "income") incomeCategories else expenseCategories
-    var categoryInput by remember(typeInput) { mutableStateOf(categories.firstOrNull() ?: "") }
+    fun goBack() {
+        when {
+            choosingCategory -> choosingCategory = false
+            adding -> adding = false
+            else -> onDismissRequest()
+        }
+    }
 
-    var dayInput by remember { mutableStateOf(java.time.LocalDate.now().dayOfMonth.toString()) }
-    var notesInput by remember { mutableStateOf("") }
+    val title = when {
+        choosingCategory -> "Pilih kategori"
+        adding -> "Tambah rutinitas"
+        else -> "Transaksi berulang"
+    }
+    EditorialDialog(onDismissRequest = ::goBack) {
+        if (choosingCategory) {
+            BerandaCategoryPicker(
+                title = "Pilih kategori rutinitas",
+                options = categories.map { it to it },
+                selectedKeys = setOfNotNull(validCategory),
+                multiple = false,
+                onSelect = { option, _ ->
+                    category = option
+                    choosingCategory = false
+                },
+                actionLabel = "Batal",
+                onAction = ::goBack
+            )
+            return@EditorialDialog
+        }
 
-    // Kategori dan tanggal sekarang isian ketuk + daftar pilihan, sama seperti
-    // lembar konfirmasi AI di tab Chat.
-    var expandedCategoryMenu by remember { mutableStateOf(false) }
-    var expandedDayMenu by remember { mutableStateOf(false) }
-
-    EditorialDialog(onDismissRequest = onDismissRequest) {
-        Card(
-            modifier = Modifier.fillMaxWidth().padding(Spacing.lg),
-            shape = RoundedCornerShape(CornerRadius.bezel),
-            colors = CardDefaults.cardColors(containerColor = CreamRaised),
-            border = BorderStroke(1.dp, Hairline),
-            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-        ) {
-            Box(modifier = Modifier.background(CreamRaised)) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(Spacing.xl),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.lg)
-                ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Icon(
-                    imageVector = androidx.compose.material.icons.Icons.Default.Add,
-                    contentDescription = null,
-                    tint = BurntOrange,
-                    modifier = Modifier.size(24.dp)
-                )
-                Text(
-                    text = if (isAddingNew) "Tambah rutinitas" else "Transaksi berulang",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontFamily = SerifFamily,
-                    fontWeight = FontWeight.Medium,
-                    color = Ink
-                )
-            }
-            if (isAddingNew) {
-                // FORM MODE
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        // Dulu `weight(1f, fill = false)`: form-nya mengambil
-                        // seluruh sisa tinggi jendela dialog, jadi dialognya
-                        // melar hampir satu layar walau isinya cuma 5 kolom.
-                        // Sekarang tingginya dibatasi dan isinya digulir.
-                        // 214 dp = kalimat pengantar + pil jenis + dua isian
-                        // penuh, dipilih pas di garis bawah isian "Jumlah".
-                        // Batas 200 dp yang lama jatuh di tengah isian, jadi
-                        // yang kelihatan separuh kotak kosong tanpa garis bawah.
-                        .heightIn(max = 214.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.md)
-                ) {
-                    Text(
-                        text = "Ditambahkan otomatis ke catatan tiap bulan.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = InkMuted
-                    )
-
-                    // Jenis: dua pil terbagi rata, sama seperti lembar
-                    // konfirmasi AI di tab Chat.
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+        BerandaPanel(title, onInfo = onInfoClick.takeUnless { adding }) {
+            when {
+                adding -> {
+                    Column(
+                        Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        EditorialPill(
-                            text = "Pengeluaran",
-                            selected = typeInput == "expense",
-                            onClick = { typeInput = "expense" },
-                            modifier = Modifier.weight(1f),
-                            textStyle = MaterialTheme.typography.labelLarge,
-                            contentPadding = Spacing.sm
-                        )
-                        EditorialPill(
-                            text = "Pemasukan",
-                            selected = typeInput == "income",
-                            onClick = { typeInput = "income" },
-                            modifier = Modifier.weight(1f),
-                            textStyle = MaterialTheme.typography.labelLarge,
-                            contentPadding = Spacing.sm
-                        )
-                    }
-
-                    LabeledField(label = "Deskripsi") {
-                        EditorialTextField(
-                            value = descInput,
-                            onValueChange = { if (it.length <= 20) descInput = it },
-                            placeholder = "cth: Sewa kos",
-                            testTag = "recurring_desc_input"
-                        )
-                    }
-
-                    LabeledField(label = "Jumlah (Rp)") {
-                        EditorialNumberField(
-                            value = amountInput,
-                            onValueChange = { amountInput = it },
-                            placeholder = "0",
-                            testTag = "recurring_amount_input"
-                        )
-                    }
-
-                    LabeledField(label = "Kategori") {
-                        Box {
-                            TapField(
-                                text = categoryInput.ifBlank { "Pilih kategori" },
-                                onClick = { expandedCategoryMenu = true },
-                                testTag = "recurring_category_input"
-                            )
-                            DropdownMenu(
-                                expanded = expandedCategoryMenu,
-                                onDismissRequest = { expandedCategoryMenu = false },
-                                modifier = Modifier.background(CreamRaised).border(1.dp, Hairline)
-                            ) {
-                                categories.forEach { category ->
-                                    DropdownMenuItem(
-                                        text = { Text(category, color = Ink) },
-                                        onClick = {
-                                            categoryInput = category
-                                            expandedCategoryMenu = false
+                        Text("Dicatat otomatis tiap bulan.", color = InkMuted, style = MaterialTheme.typography.bodySmall)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            BerandaAction("Pengeluaran", { type = "expense" }, Modifier.weight(1f), primary = type == "expense")
+                            BerandaAction("Pemasukan", { type = "income" }, Modifier.weight(1f), primary = type == "income")
+                        }
+                        BerandaField("Deskripsi") {
+                            EditorialTextField(description, { if (it.length <= 20) description = it },
+                                placeholder = "cth: Sewa kos", testTag = "recurring_desc_input")
+                        }
+                        BerandaField("Jumlah") {
+                            EditorialNumberField(amountInput, { amountInput = it }, placeholder = "Rp 0",
+                                testTag = "recurring_amount_input")
+                        }
+                        BoxWithConstraints(Modifier.fillMaxWidth()) {
+                            val categoryField: @Composable (Modifier) -> Unit = { fieldModifier ->
+                                Column(fieldModifier) {
+                                    BerandaField("Kategori") {
+                                        BerandaChoice(validCategory ?: "Pilih kategori", { choosingCategory = true },
+                                            Modifier.testTag("recurring_category_input"))
+                                    }
+                                }
+                            }
+                            val dayField: @Composable (Modifier) -> Unit = { fieldModifier ->
+                                Column(fieldModifier) {
+                                    BerandaField("Tanggal") {
+                                        Box {
+                                            BerandaChoice(day.toString(), { expandedDays = true }, Modifier.testTag("recurring_day_input"))
+                                            DropdownMenu(expanded = expandedDays, onDismissRequest = { expandedDays = false }) {
+                                                (1..31).forEach { option ->
+                                                    DropdownMenuItem(text = { Text(option.toString(), color = Ink) }, onClick = {
+                                                        day = option
+                                                        expandedDays = false
+                                                    })
+                                                }
+                                            }
                                         }
-                                    )
+                                    }
+                                }
+                            }
+                            if (maxWidth < 230.dp) {
+                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    categoryField(Modifier.fillMaxWidth())
+                                    dayField(Modifier.fillMaxWidth())
+                                }
+                            } else {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    categoryField(Modifier.weight(1.75f))
+                                    dayField(Modifier.weight(1f))
                                 }
                             }
                         }
-                    }
-
-                    LabeledField(label = "Setiap tanggal") {
-                        Box {
-                            TapField(
-                                text = "Tanggal $dayInput",
-                                onClick = { expandedDayMenu = true },
-                                testTag = "recurring_day_input"
-                            )
-                            DropdownMenu(
-                                expanded = expandedDayMenu,
-                                onDismissRequest = { expandedDayMenu = false },
-                                modifier = Modifier.background(CreamRaised).border(1.dp, Hairline)
-                            ) {
-                                (1..31).forEach { day ->
-                                    DropdownMenuItem(
-                                        text = { Text(day.toString(), color = Ink) },
-                                        onClick = {
-                                            dayInput = day.toString()
-                                            expandedDayMenu = false
-                                        }
-                                    )
-                                }
-                            }
+                        Text("Berulang pada tanggal $day setiap bulan.", color = InkMuted, style = MaterialTheme.typography.bodySmall)
+                        BerandaField("Catatan (opsional)") {
+                            EditorialTextField(notes, { if (it.length <= 100) notes = it }, placeholder = "cth: token listrik", testTag = "recurring_notes_input")
                         }
                     }
-
-                    LabeledField(label = "Catatan (opsional)") {
-                        EditorialTextField(
-                            value = notesInput,
-                            onValueChange = { if (it.length <= 100) notesInput = it },
-                            placeholder = "cth: token listrik",
-                            testTag = "recurring_notes_input"
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        BerandaAction("Batal", ::goBack, Modifier.weight(0.8f), primary = false)
+                        BerandaAction(
+                            "Simpan rutinitas",
+                            {
+                                if (amount != null && validCategory != null && description.isNotBlank()) {
+                                    onAddRecurring(description.trim(), amount, type, validCategory, day, notes.trim())
+                                    description = ""
+                                    amountInput = ""
+                                    notes = ""
+                                    day = java.time.LocalDate.now().dayOfMonth
+                                    adding = false
+                                }
+                            },
+                            Modifier.weight(1.2f).testTag("recurring_save_submit"),
+                            enabled = amount != null && validCategory != null && description.isNotBlank()
                         )
                     }
                 }
-            } else {
-                // LIST MODE
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.lg)
-                ) {
+                else -> {
                     if (recurringTransactions.isEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(160.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(
-                                    text = "Belum ada transaksi berulang",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = InkMuted,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = "Atur tagihan atau pengeluaran bulanan rutin.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = InkMuted,
-                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                                )
-                            }
-                        }
+                        Text("Belum ada transaksi berulang.", color = InkMuted, style = MaterialTheme.typography.bodyMedium)
                     } else {
                         Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 280.dp)
-                                .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+                            Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            for (item in recurringTransactions) {
-                                Card(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    colors = CardDefaults.cardColors(containerColor = CreamRaised),
-                                    border = BorderStroke(1.dp, Hairline)
-                                ) {
+                            recurringTransactions.forEach { item ->
+                                Surface(color = CardCore, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, Hairline)) {
                                     Row(
-                                        modifier = Modifier.padding(Spacing.md),
+                                        Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                            ) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(6.dp)
-                                                        .background(if (item.type == "income") ForestGreen else BurntOrange, CircleShape)
-                                                )
-                                                Text(
-                                                    text = item.description,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = Ink
-                                                )
-                                            }
-                                            Spacer(modifier = Modifier.height(2.dp))
-                                            Text(
-                                                text = "${item.category} • ${FormatUtils.formatRupiah(item.amount)}",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = if (item.type == "income") ForestGreen else BurntOrange
-                                            )
-                                            Text(
-                                                text = "Tanggal ${item.dayOfMonth} setiap bulan",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = InkMuted
-                                            )
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            val income = item.type == "income"
+                                            Text(item.description, fontWeight = FontWeight.SemiBold, color = Ink)
+                                            Text((if (income) "+" else "−") + FormatUtils.formatRupiah(item.amount),
+                                                color = if (income) ForestGreen else BurntOrange)
+                                            Text("Tanggal ${item.dayOfMonth} setiap bulan", color = InkMuted,
+                                                style = MaterialTheme.typography.bodySmall)
+                                            Text(item.category, color = InkMuted, style = MaterialTheme.typography.bodySmall)
                                         }
-
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
-                                        ) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                             Switch(
                                                 checked = item.isActive,
                                                 onCheckedChange = { onToggleRecurringActive(item) },
-                                                colors = SwitchDefaults.colors(
-                                                    checkedThumbColor = Cream,
-                                                    checkedTrackColor = Ink,
-                                                    uncheckedThumbColor = InkMuted,
-                                                    uncheckedTrackColor = Cream
-                                                ),
+                                                colors = SwitchDefaults.colors(checkedThumbColor = Cream, checkedTrackColor = Ink,
+                                                    uncheckedThumbColor = CreamRaised, uncheckedTrackColor = HairlineStrong),
                                                 modifier = Modifier.testTag("recurring_toggle_active_${item.id}")
                                             )
-                                            IconButton(
-                                                onClick = { onDeleteRecurring(item) },
-                                                modifier = Modifier.size(36.dp).testTag("delete_recurring_${item.id}")
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.DeleteOutline,
-                                                    contentDescription = "Hapus",
-                                                    tint = BurntOrange,
-                                                    modifier = Modifier.size(20.dp)
-                                                )
+                                            IconButton(onClick = { onDeleteRecurring(item) },
+                                                modifier = Modifier.testTag("delete_recurring_${item.id}")) {
+                                                Icon(Icons.Default.DeleteOutline, "Hapus ${item.description}", tint = BurntOrange)
                                             }
                                         }
                                     }
@@ -1539,92 +1297,132 @@ fun RecurringTransactionManagementDialog(
                             }
                         }
                     }
-                }
-            }
-            // Tidak perlu Spacer lagi: kolom induknya sudah memberi jarak 16 dp
-            // antar anak, jadi spacer ini bikin celahnya jadi 32 dp.
-            if (isAddingNew) {
-                // M12: validasi live; tombol simpan nonaktif sampai semua nilai valid.
-                val recurringAmount = amountInput.trim().toLongOrNull()
-                val recurringDay = dayInput.trim().toIntOrNull()
-                val recurringFormValid = descInput.trim().isNotEmpty() &&
-                    recurringAmount != null &&
-                    recurringAmount in 1..com.example.data.FinancialRecordRepository.MAX_AMOUNT &&
-                    recurringDay != null && recurringDay in 1..31 &&
-                    categoryInput.isNotBlank()
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.md)
-                ) {
-                    EditorialButton(
-                        text = "Batal",
-                        onClick = { isAddingNew = false },
-                        modifier = Modifier.weight(1f),
-                        style = EditorialButtonStyle.Ghost,
-                        trailingArrow = false
-                    )
-                    EditorialButton(
-                        text = "Simpan",
-                        onClick = {
-                            if (recurringFormValid && recurringAmount != null && recurringDay != null) {
-                                onAddRecurring(
-                                    descInput.trim(),
-                                    recurringAmount,
-                                    typeInput,
-                                    categoryInput,
-                                    recurringDay,
-                                    notesInput.trim()
-                                )
-                                // Clear fields & go back to list
-                                descInput = ""
-                                amountInput = ""
-                                dayInput = java.time.LocalDate.now().dayOfMonth.toString()
-                                notesInput = ""
-                                isAddingNew = false
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                        enabled = recurringFormValid,
-                        trailingArrow = false,
-                        testTag = "recurring_save_submit"
-                    )
-                }
-                if (!recurringFormValid) {
-                    Text(
-                        text = "Lengkapi deskripsi, jumlah, kategori, dan tanggal (1-31) sebelum menyimpan.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = InkMuted
-                    )
-                }
-            } else {
-                // Tutup di kiri, aksi utama di kanan: sama dengan pop up hapus
-                // (Batal kiri, Hapus kanan). Dua-duanya separuh lebar supaya
-                // barisnya simetris, bukan dua pil beda ukuran yang nyempil
-                // di kanan.
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.md)
-                ) {
-                    EditorialButton(
-                        text = "Tutup",
-                        onClick = onDismissRequest,
-                        modifier = Modifier.weight(1f),
-                        style = EditorialButtonStyle.Ghost,
-                        trailingArrow = false
-                    )
-                    EditorialButton(
-                        text = "Tambah",
-                        onClick = { isAddingNew = true },
-                        modifier = Modifier.weight(1f),
-                        trailingArrow = false,
-                        testTag = "add_recurring_trigger_button"
-                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        BerandaAction("Tutup", onDismissRequest, Modifier.weight(0.8f), primary = false)
+                        BerandaAction("Tambah rutinitas", { adding = true },
+                            Modifier.weight(1.2f).testTag("add_recurring_trigger_button"))
+                    }
                 }
             }
         }
     }
 }
-}
+
+@Composable
+private fun BerandaCategoryPicker(
+    title: String,
+    options: List<Pair<String, String>>,
+    selectedKeys: Set<String>,
+    multiple: Boolean,
+    onSelect: (String, Boolean) -> Unit,
+    actionLabel: String,
+    onAction: () -> Unit
+) {
+    BerandaPanel(title) {
+        if (options.isEmpty()) {
+            Text("Belum ada kategori.", color = InkMuted)
+        } else {
+            Column(
+                Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                options.forEach { (key, label) ->
+                    val selected = key in selectedKeys
+                    val selection = if (multiple) {
+                        Modifier.toggleable(selected, role = Role.Checkbox) { onSelect(key, it) }
+                    } else {
+                        Modifier.selectable(selected, role = Role.RadioButton, onClick = { onSelect(key, true) })
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
+                            .background(if (selected) Cream else Color.Transparent)
+                            .then(selection).padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(label, color = Ink, style = NanoTabTypography.bodyMedium, modifier = Modifier.weight(1f))
+                        Checkbox(
+                            checked = selected,
+                            onCheckedChange = null,
+                            colors = CheckboxDefaults.colors(
+                                checkedColor = Ink, uncheckedColor = InkMuted, checkmarkColor = Cream
+                            )
+                        )
+                    }
+                }
+            }
+        }
+        BerandaAction(actionLabel, onAction, Modifier.fillMaxWidth())
+    }
 }
 
+@Composable
+private fun BerandaPanel(
+    title: String,
+    onInfo: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Surface(
+        modifier = Modifier.widthIn(max = 400.dp).fillMaxWidth(),
+        color = CreamRaised,
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, Hairline)
+    ) {
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.align(Alignment.CenterHorizontally).size(40.dp, 4.dp)
+                .background(HairlineStrong, RoundedCornerShape(2.dp)))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, style = MaterialTheme.typography.titleLarge, fontFamily = SerifFamily,
+                    color = Ink, modifier = Modifier.weight(1f))
+                if (onInfo != null) IconButton(onClick = onInfo) {
+                    Icon(Icons.Default.Info, "Info transaksi rutin", tint = InkMuted)
+                }
+            }
+            content()
+        }
+    }
+}
+
+@Composable
+private fun BerandaAction(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    primary: Boolean = true,
+    enabled: Boolean = true
+) {
+    Button(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 48.dp),
+        enabled = enabled,
+        shape = RoundedCornerShape(10.dp),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = if (primary) Ink else Cream,
+            contentColor = if (primary) Cream else Ink,
+            disabledContainerColor = Hairline,
+            disabledContentColor = InkMuted
+        )
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+private fun BerandaField(label: String, content: @Composable () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, color = InkMuted, style = MaterialTheme.typography.bodySmall)
+        content()
+    }
+}
+
+@Composable
+private fun BerandaChoice(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(onClick = onClick, modifier = modifier.fillMaxWidth(), color = Cream,
+        shape = RoundedCornerShape(8.dp), border = BorderStroke(1.dp, Hairline)) {
+        Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, color = Ink, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, tint = InkMuted)
+        }
+    }
+}
