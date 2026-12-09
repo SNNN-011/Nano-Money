@@ -12,6 +12,18 @@ FIREBASE_PROJECT_ID = "nano-money-a44b0"
 # Opsional. Default 100 kalau baris ini dikomentari/dihapus.
 # RATE_LIMIT_PER_DAY = "100"
 
+# --- Routing provider AI (di `src/providers.js`) ---
+# Aplikasi hanya mengirim alias `nano-chat`/`nano-receipt`; Worker yang
+# memilih provider+model. Default tetap Gemini.
+# AI_PRIMARY_PROVIDER = "gemini"            # atau "openai-compatible"
+# OPENAI_COMPAT_MODEL = "gpt-4o-mini"
+# OPENAI_COMPAT_BASE_URL contoh: "https://api.openai.com/v1"
+#   Groq: "https://api.groq.com/openai/v1" | OpenRouter: "https://openrouter.ai/api/v1"
+# Secret provider (JANGAN ditulis di file ini), mis.:
+#   wrangler secret put GEMINI_API_KEY
+#   wrangler secret put OPENAI_COMPAT_API_KEY
+# Baris secret OpenAI-compatible hanya perlu bila provider itu dipakai.
+
 # --- Rate limit harian (Cloudflare KV) ---
 # Worker memakai binding KV bernama RATE_LIMIT untuk kuota harian per uid.
 # Blok di bawah sudah aktif; kuota default 100 request/uid/hari (UTC).
