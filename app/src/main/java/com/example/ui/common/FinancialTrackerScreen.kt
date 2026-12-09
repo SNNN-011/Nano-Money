@@ -598,7 +598,7 @@ internal fun FinancialTrackerScreen(
             modifier = Modifier.navigationBarsPadding().blockForOnboarding(tourActive),
             containerColor = if (isSimpanRoute) Cream else Color.Transparent,
             topBar = {
-                if (!isSimpanRoute && currentRoute != TrackerTab.BERANDA.name) Column {
+                if (!isSimpanRoute && currentRoute != TrackerTab.BERANDA.name && currentRoute != TrackerTab.CHAT.name && currentRoute != TrackerTab.TRANSAKSI_BARU.name && currentRoute != TrackerTab.KALENDER.name) Column {
                     TopAppBar(
                         title = {
                             Column {
@@ -620,8 +620,6 @@ internal fun FinancialTrackerScreen(
                                     Text(
                                         text = when (route) {
                                             TrackerTab.TRANSAKSI_BARU.name -> if (editingRecordId != null) "Edit transaksi" else "Transaksi baru"
-                                            TrackerTab.KALENDER.name -> "Kalender"
-                                            TrackerTab.CHAT.name -> "Chat AI"
                                             else -> ""
                                         },
                                         style = EyebrowTextStyle,

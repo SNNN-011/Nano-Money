@@ -1,36 +1,32 @@
 package com.example.ui.transaction
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.example.ui.components.Eyebrow
+import com.example.ui.components.NanoTabHeader
 import com.example.ui.theme.EditorialTypography
-import com.example.ui.theme.Ink
-import com.example.ui.theme.InkMuted
 import com.example.ui.theme.Spacing
 
 /**
  * Tab Tambah (transaksi baru).
  *
- * Bentuknya mengikuti dua tab yang sudah memakai palet editorial: dari tab
- * Dashboard diambil label mono dan angka serifnya, dari tab Chat diambil pola
- * form-nya (label di atas tiap isian, nominal paling menonjol, jenis transaksi
- * berupa dua pil terbagi rata).
- *
- * Satu halaman datar, tanpa kartu pembungkus. Di layar lebar isinya dibatasi
- * selebar kolom baca supaya baris isian tidak melebar mengikuti layar.
+ * Kepala halamannya memakai [NanoTabHeader] yang sama dengan Beranda dan
+ * Chat. Isinya satu kartu struk terpadu (lihat TransactionFormComponents);
+ * di layar lebar kartunya dibatasi selebar kolom baca supaya baris isian
+ * tidak melebar mengikuti layar.
  */
 @Composable
 fun TransaksiBaruTabContent(
@@ -72,6 +68,7 @@ fun TransaksiBaruTabContent(
         Column(
             modifier = modifier
                 .fillMaxSize()
+                .imePadding()
                 .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -81,10 +78,9 @@ fun TransaksiBaruTabContent(
                     .fillMaxWidth()
                     .padding(horizontal = if (isWideScreen) Spacing.xl else Spacing.lg)
             ) {
-                FormHeader(
-                    isEditing = isEditing,
-                    modifier = Modifier.padding(top = Spacing.lg, bottom = Spacing.lg)
-                )
+                Box(modifier = Modifier.padding(top = Spacing.lg, bottom = Spacing.lg)) {
+                    NanoTabHeader(title = if (isEditing) "Ubah transaksi" else "Tambah transaksi")
+                }
                 TransactionFormCard(
                     description = formDescription,
                     amount = formAmount,
@@ -110,28 +106,5 @@ fun TransaksiBaruTabContent(
                 Spacer(modifier = Modifier.height(Spacing.xxl))
             }
         }
-    }
-}
-
-/** Kepala halaman: label mono, judul serif, satu kalimat penjelas. */
-@Composable
-private fun FormHeader(
-    isEditing: Boolean,
-    modifier: Modifier = Modifier
-) {
-    Column(modifier = modifier.fillMaxWidth()) {
-        Eyebrow(text = if (isEditing) "Ubah catatan" else "Transaksi baru")
-        Spacer(modifier = Modifier.height(Spacing.sm))
-        Text(
-            text = if (isEditing) "Ubah transaksi" else "Tambah transaksi",
-            style = MaterialTheme.typography.displaySmall,
-            color = Ink
-        )
-        Spacer(modifier = Modifier.height(Spacing.xs))
-        Text(
-            text = "Lengkapi isian di bawah. Semua isian masih bisa diubah sebelum disimpan.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = InkMuted
-        )
     }
 }

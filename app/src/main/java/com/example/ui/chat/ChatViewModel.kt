@@ -41,6 +41,8 @@ sealed class ChatMessage {
     ) : ChatMessage()
     object TypingIndicator : ChatMessage()
     object ScanningReceiptIndicator : ChatMessage()
+    data class ReceiptError(val message: String) : ChatMessage()
+    data class ReceiptSaved(val title: String, val count: Int, val total: Long) : ChatMessage()
 }
 
 class ChatViewModel(
@@ -155,11 +157,7 @@ class ChatViewModel(
     private var queueUserText = ""
     private var queueTotal = 0
 
-    private val _messages = MutableStateFlow<List<ChatMessage>>(
-        listOf(
-            ChatMessage.AiMessage("Halo! Ceritakan transaksimu, contoh: 'beli eskrim 20rb', atau kirim foto struk belanja.")
-        )
-    )
+    private val _messages = MutableStateFlow<List<ChatMessage>>(emptyList())
     val messages: StateFlow<List<ChatMessage>> = _messages.asStateFlow()
 
     private val _pendingClarificationContext = MutableStateFlow<String?>(null)
@@ -351,14 +349,14 @@ class ChatViewModel(
                         } else {
                             "Gagal memproses struk: ${resultStatus.message}"
                         }
-                        // Tanpa retryText: mengulang butuh bitmap struk, dan bitmap
-                        // sudah dilepas di blok finally di bawah.
-                        addAiMessage(msg, isError = true)
+                        _messages.value += ChatMessage.ReceiptError(msg)
                     }
                     is com.example.domain.RequestResult.Success -> {
                         val parsed = resultStatus.data
                         if (parsed.error == "bukan_struk") {
-                            addAiMessage("Maaf, gambar yang dikirim sepertinya bukan struk belanja atau tidak terbaca jelas. Coba unggah foto struk yang lebih terang dan jelas.")
+                            _messages.value += ChatMessage.ReceiptError(
+                                "Pilih foto struk yang lebih terang dan jelas."
+                            )
                         } else {
                             showReceiptConfirmation(parsed)
                         }
@@ -450,8 +448,13 @@ class ChatViewModel(
                     count++
                 }
             }
-            if (count > 0) pushPendingToCloud()
-            addAiMessage("Berhasil mencatat transaksi dari ${pending.title} ke data keuanganmu.")
+            if (count > 0) {
+                pushPendingToCloud()
+                val total = pending.grouped.filter { it.amount > 0L }.sumOf { it.amount }
+                _messages.value += ChatMessage.ReceiptSaved(pending.title, count, total)
+            } else {
+                addAiMessage("Tidak ada transaksi struk yang bisa disimpan. Pastikan nominal lebih dari Rp 0.")
+            }
         }
     }
 

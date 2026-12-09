@@ -46,7 +46,10 @@ import com.example.ui.components.Eyebrow
 import com.example.ui.components.HairlineDivider
 import com.example.ui.components.NanoTabHeader
 import com.example.ui.components.Tag
+import com.example.ui.common.PilihBulanDialog
 import com.example.ui.config.FormatUtils
+import java.time.YearMonth
+import java.time.temporal.ChronoUnit
 import com.example.ui.theme.*
 import com.example.ui.util.CategoryIconMapper
 import com.example.ui.util.displayCategoryName
@@ -290,7 +293,7 @@ private fun BudgetSlip(
             )
             HairlineDivider()
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                FactCell("Pendapatan", incomeText, AmountIncomeColor, "total_income_card", Modifier.weight(1f))
+                FactCell("Pemasukan", incomeText, AmountIncomeColor, "total_income_card", Modifier.weight(1f))
                 FactCell("Pengeluaran", expenseText, AmountExpenseColor, "total_expense_card", Modifier.weight(1f))
             }
             Surface(
@@ -347,6 +350,7 @@ private fun DashboardBudgetDetails(
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
+    var showMonthPicker by remember { mutableStateOf(false) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -372,7 +376,8 @@ private fun DashboardBudgetDetails(
                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Bulan Sebelumnya", tint = InkMuted)
                     }
                     Text(monthLabel(selectedBudgetOffset), color = Ink, textAlign = TextAlign.Center,
-                        modifier = Modifier.weight(1f).testTag("budget_current_month_label"))
+                        modifier = Modifier.weight(1f).testTag("budget_current_month_label")
+                            .clickable(onClickLabel = "Pilih bulan") { showMonthPicker = true })
                     IconButton(onClick = { onBudgetOffsetChange(selectedBudgetOffset + 1) },
                         modifier = Modifier.testTag("next_budget_month_button")) {
                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Bulan Selanjutnya", tint = InkMuted)
@@ -418,6 +423,18 @@ private fun DashboardBudgetDetails(
                     .testTag("delete_budget_button")) {
                     Text("Hapus batas anggaran", color = BurntOrange)
                 }
+            }
+            if (showMonthPicker) {
+                PilihBulanDialog(
+                    initial = YearMonth.now().plusMonths(selectedBudgetOffset.toLong()),
+                    onSelected = { chosen ->
+                        onBudgetOffsetChange(
+                            ChronoUnit.MONTHS.between(YearMonth.now(), chosen).toInt()
+                        )
+                        showMonthPicker = false
+                    },
+                    onDismissRequest = { showMonthPicker = false }
+                )
             }
         }
     }
@@ -547,7 +564,7 @@ fun DashboardHistoryFilter(
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            listOf("Semua", "Pendapatan", "Pengeluaran").forEach { opt ->
+            listOf("Semua", "Pemasukan", "Pengeluaran").forEach { opt ->
                 EditorialPill(
                     text = opt,
                     selected = currentFilter == opt,

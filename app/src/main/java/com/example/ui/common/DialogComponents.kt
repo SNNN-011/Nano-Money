@@ -98,60 +98,53 @@ fun DeleteTransactionDialog(
 ) {
     EditorialDialog(onDismissRequest = onDismiss) {
         Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(Spacing.lg),
-            shape = RoundedCornerShape(CornerRadius.bezel),
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(CornerRadius.lg),
             colors = CardDefaults.cardColors(containerColor = CreamRaised),
-            border = BorderStroke(1.dp, Hairline),
-            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+            border = BorderStroke(1.dp, Hairline)
         ) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(Spacing.xl),
-                horizontalAlignment = Alignment.CenterHorizontally
+                Modifier.verticalScroll(rememberScrollState()).padding(Spacing.card),
+                verticalArrangement = Arrangement.spacedBy(Spacing.md)
             ) {
-                Icon(
-                    imageVector = Icons.Default.DeleteOutline,
-                    contentDescription = null,
-                    tint = BurntOrange,
-                    modifier = Modifier.size(40.dp).padding(bottom = Spacing.sm)
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+                ) {
+                    Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = BurntOrange)
+                    Text("Hapus transaksi?", style = MaterialTheme.typography.headlineSmall, color = Ink)
+                }
+                HairlineDivider()
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                    Text(record.description.ifBlank { "Transaksi" }, style = MaterialTheme.typography.titleMedium, color = Ink)
+                    Text(FormatUtils.formatRupiah(record.amount), style = MaterialTheme.typography.bodyMedium, color = InkMuted)
+                }
                 Text(
-                    text = "Hapus transaksi",
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium),
-                    fontFamily = SerifFamily,
-                    color = Ink,
-                    modifier = Modifier.padding(bottom = Spacing.sm)
-                )
-                Text(
-                    text = "Hapus transaksi \"${record.description}\" senilai ${FormatUtils.formatRupiah(record.amount)}?",
+                    "Transaksi dipindahkan ke Sampah dan bisa dipulihkan dari tab Simpan.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = InkMuted,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(bottom = Spacing.xl)
+                    color = InkMuted
                 )
+                val shape = RoundedCornerShape(CornerRadius.sm)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.md)
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
                 ) {
-                    EditorialButton(
-                        text = "Batal",
+                    OutlinedButton(
                         onClick = onDismiss,
-                        modifier = Modifier.weight(1f),
-                        style = EditorialButtonStyle.Ghost,
-                        trailingArrow = false,
-                        testTag = "cancel_delete_button"
-                    )
-                    EditorialButton(
-                        text = "Hapus",
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("cancel_delete_button"),
+                        shape = shape,
+                        border = BorderStroke(1.dp, HairlineStrong),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Ink)
+                    ) { Text("Batal") }
+                    Button(
                         onClick = onConfirm,
-                        modifier = Modifier.weight(1f),
-                        accent = BurntOrange,
-                        trailingArrow = false,
-                        testTag = "confirm_delete_button"
-                    )
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("confirm_delete_button"),
+                        shape = shape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError
+                        )
+                    ) { Text("Hapus") }
                 }
             }
         }
@@ -1131,7 +1124,7 @@ fun RecurringTransactionManagementDialog(
 ) {
     var adding by remember { mutableStateOf(false) }
     var choosingCategory by remember { mutableStateOf(false) }
-    var expandedDays by remember { mutableStateOf(false) }
+    var showDayPicker by remember { mutableStateOf(false) }
     var description by remember { mutableStateOf("") }
     var amountInput by remember { mutableStateOf("") }
     var type by remember { mutableStateOf("expense") }
@@ -1206,17 +1199,7 @@ fun RecurringTransactionManagementDialog(
                             val dayField: @Composable (Modifier) -> Unit = { fieldModifier ->
                                 Column(fieldModifier) {
                                     BerandaField("Tanggal") {
-                                        Box {
-                                            BerandaChoice(day.toString(), { expandedDays = true }, Modifier.testTag("recurring_day_input"))
-                                            DropdownMenu(expanded = expandedDays, onDismissRequest = { expandedDays = false }) {
-                                                (1..31).forEach { option ->
-                                                    DropdownMenuItem(text = { Text(option.toString(), color = Ink) }, onClick = {
-                                                        day = option
-                                                        expandedDays = false
-                                                    })
-                                                }
-                                            }
-                                        }
+                                        BerandaChoice(day.toString(), { showDayPicker = true }, Modifier.testTag("recurring_day_input"))
                                     }
                                 }
                             }
@@ -1231,6 +1214,16 @@ fun RecurringTransactionManagementDialog(
                                     dayField(Modifier.weight(1f))
                                 }
                             }
+                        }
+                        if (showDayPicker) {
+                            TanggalRutinitasDialog(
+                                initialDay = day,
+                                onSelected = { picked ->
+                                    day = picked
+                                    showDayPicker = false
+                                },
+                                onDismissRequest = { showDayPicker = false }
+                            )
                         }
                         Text("Berulang pada tanggal $day setiap bulan.", color = InkMuted, style = MaterialTheme.typography.bodySmall)
                         BerandaField("Catatan (opsional)") {
@@ -1309,7 +1302,7 @@ fun RecurringTransactionManagementDialog(
 }
 
 @Composable
-private fun BerandaCategoryPicker(
+internal fun BerandaCategoryPicker(
     title: String,
     options: List<Pair<String, String>>,
     selectedKeys: Set<String>,

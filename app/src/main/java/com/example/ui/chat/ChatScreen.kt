@@ -11,6 +11,8 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -20,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.automirrored.filled.*
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -31,6 +34,11 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -41,7 +49,9 @@ import androidx.compose.ui.unit.dp
 import com.example.data.FinancialRecord
 import com.example.domain.ParsedReceipt
 import com.example.ui.theme.*
+import com.example.data.local.ModelState
 import com.example.ui.config.AiModelConfig
+import com.example.ui.config.Qwen3Config
 import com.example.ui.config.FormatUtils
 
 import android.graphics.Bitmap
@@ -62,17 +72,17 @@ import android.widget.Toast
 import kotlinx.coroutines.launch
 import com.example.util.FirebaseSyncHelper
 import com.example.data.remote.ExtractionResult
+import com.example.ui.common.BerandaCategoryPicker
 import com.example.ui.common.CustomDatePickerDialog
 import com.example.ui.components.DashedDivider
 import com.example.ui.components.EditorialButton
-import com.example.ui.components.EditorialButtonStyle
 import com.example.ui.components.EditorialDialog
 import com.example.ui.components.EditorialNumberField
 import com.example.ui.components.EditorialPill
 import com.example.ui.components.EditorialTextField
-import com.example.ui.components.Eyebrow
 import com.example.ui.components.HairlineDivider
 import com.example.ui.components.LabeledField
+import com.example.ui.components.NanoTabHeader
 import com.example.ui.components.TapField
 import com.example.ui.components.editorialFieldColors
 
@@ -88,7 +98,7 @@ fun ChatScreen(
     viewModel: ChatViewModel,
     modifier: Modifier = Modifier
 ) {
-    MaterialTheme(typography = EditorialTypography) {
+    MaterialTheme(typography = NanoTabTypography) {
         ChatScreenContent(viewModel = viewModel, modifier = modifier)
     }
 }
@@ -271,192 +281,57 @@ private fun ChatScreenContent(
         }
     }
 
-    // Auto scroll to bottom when new messages arrive (with reverseLayout, bottom is index 0)
-    LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) {
-            listState.animateScrollToItem(0)
-        }
-    }
-
     if (showModelInfo) {
-        EditorialDialog(onDismissRequest = { showModelInfo = false }) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(CornerRadius.bezel))
-                    .background(CreamRaised)
-                    .border(1.dp, Hairline, RoundedCornerShape(CornerRadius.bezel))
-                    .padding(Spacing.xl)
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.md)
-                ) {
-                    Text(
-                        text = "Informasi AI",
-                        color = Ink,
-                        style = MaterialTheme.typography.headlineSmall
-                    )
-
-                    Text(
-                        text = "Nano AI punya dua pilihan otak:\n" +
-                            "• AI Cloud: butuh internet, bisa membaca foto struk. " +
-                            "Kalau model utama tidak tersedia, otomatis mencoba model cadangan.\n" +
-                            "• AI Lokal: jalan di HP tanpa internet dan tanpa mengirim data " +
-                            "ke mana pun. Model (±397 MB) diunduh sekali; " +
-                            "belum bisa membaca foto struk.",
-                        color = InkMuted,
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-
-                    Text(
-                        text = "Catatan: AI Lokal memakai model kecil yang berjalan di HP, " +
-                            "jadi akurasinya belum sebaik AI Cloud. Kategori buatanmu sendiri " +
-                            "belum dikenali dengan baik dan sering jatuh ke kategori bawaan " +
-                            "atau Lainnya. Untuk hasil paling tepat, pilih AI Cloud.",
-                        color = InkMuted,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
-                    ) {
-                        EditorialPill(
-                            text = "AI Cloud",
-                            selected = engineMode == com.example.ui.config.Qwen3Config.ENGINE_GEMINI,
-                            onClick = { viewModel.setEngine(com.example.ui.config.Qwen3Config.ENGINE_GEMINI) },
-                            modifier = Modifier.weight(1f),
-                            textStyle = MaterialTheme.typography.labelLarge,
-                            contentPadding = Spacing.sm
-                        )
-                        EditorialPill(
-                            text = "AI Lokal",
-                            selected = engineMode == com.example.ui.config.Qwen3Config.ENGINE_QWEN3,
-                            onClick = { viewModel.setEngine(com.example.ui.config.Qwen3Config.ENGINE_QWEN3) },
-                            modifier = Modifier.weight(1f),
-                            textStyle = MaterialTheme.typography.labelLarge,
-                            contentPadding = Spacing.sm
-                        )
-                    }
-
-                    when (val ms = modelState) {
-                        is com.example.data.local.ModelState.NotDownloaded -> EditorialButton(
-                            text = "Unduh model AI lokal (±397 MB)",
-                            onClick = { viewModel.downloadModel() }
-                        )
-                        is com.example.data.local.ModelState.Downloading -> Column(
-                            verticalArrangement = Arrangement.spacedBy(Spacing.xs)
-                        ) {
-                            androidx.compose.material3.LinearProgressIndicator(
-                                progress = ms.fraction,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Text(
-                                text = "Mengunduh ${(ms.fraction * 100).toInt()}%",
-                                color = InkMuted,
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            EditorialButton(text = "Batal unduh", onClick = { viewModel.cancelDownload() })
-                        }
-                        is com.example.data.local.ModelState.Verifying -> Text(
-                            text = "Memeriksa checksum model",
-                            color = InkMuted,
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        is com.example.data.local.ModelState.Ready -> Text(
-                            text = "Model lokal siap dipakai",
-                            color = ForestGreen,
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        is com.example.data.local.ModelState.Failed -> Column(
-                            verticalArrangement = Arrangement.spacedBy(Spacing.xs)
-                        ) {
-                            Text(text = ms.message, color = Ink, style = MaterialTheme.typography.bodySmall)
-                            EditorialButton(text = "Coba unduh lagi", onClick = { viewModel.downloadModel() })
-                        }
-                    }
-
-                    EditorialButton(
-                        text = "Mengerti",
-                        onClick = { showModelInfo = false },
-                        // Tombol penutup: selebar labelnya dan rata kanan, sama
-                        // seperti dialog penjelasan lain di aplikasi.
-                        modifier = Modifier.align(Alignment.End),
-                        testTag = "model_info_understand_button"
-                    )
-                }
-            }
-        }
+        NanoAiModeDialog(
+            engineMode = engineMode,
+            modelState = modelState,
+            onSelect = viewModel::setEngine,
+            onDownload = viewModel::downloadModel,
+            onCancelDownload = viewModel::cancelDownload,
+            onDismiss = { showModelInfo = false }
+        )
     }
 
     if (showSourceSelector) {
-        EditorialDialog(onDismissRequest = { showSourceSelector = false }) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(CornerRadius.bezel))
-                    .background(CreamRaised)
-                    .border(1.dp, Hairline, RoundedCornerShape(CornerRadius.bezel))
-                    .padding(Spacing.xl)
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.md)
-                ) {
-                    Text(
-                        text = "Ambil struk belanja",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = Ink
-                    )
+        ReceiptPhotoDialog(
+            onDismiss = { showSourceSelector = false },
+            onTakePhoto = {
+                showSourceSelector = false
+                cameraLauncher.launch(null)
+            },
+            onChoosePhoto = {
+                showSourceSelector = false
+                imagePickerLauncher.launch("image/*")
+            }
+        )
+    }
 
-                    Text(
-                        text = "Pilih sumber foto struk untuk dipindai AI.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = InkMuted
-                    )
-
-                    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                        EditorialButton(
-                            text = "Ambil foto langsung",
-                            onClick = {
-                                showSourceSelector = false
-                                cameraLauncher.launch(null)
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            expanded = true,
-                            testTag = "camera_button"
-                        )
-
-                        EditorialButton(
-                            text = "Pilih dari galeri",
-                            onClick = {
-                                showSourceSelector = false
-                                imagePickerLauncher.launch("image/*")
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            style = EditorialButtonStyle.Ghost,
-                            trailingArrow = false,
-                            testTag = "gallery_button"
-                        )
-                    }
-
-                    EditorialButton(
-                        text = "Batal",
-                        onClick = { showSourceSelector = false },
-                        style = EditorialButtonStyle.Ghost,
-                        trailingArrow = false,
-                        modifier = Modifier.align(Alignment.End),
-                        testTag = "cancel_source_selector_button"
-                    )
+    val pendingConfirmation by viewModel.pendingConfirmation.collectAsState()
+    var reviewGeneration by remember { mutableIntStateOf(0) }
+    pendingConfirmation?.let { pending ->
+        key(reviewGeneration) {
+            TransactionReviewBottomSheet(
+                onCancel = {
+                    reviewGeneration++
+                    showPendingDatePicker = false
+                    viewModel.cancelPendingTransaction()
+                },
+                onConfirm = {
+                    reviewGeneration++
+                    showPendingDatePicker = false
+                    viewModel.confirmPendingTransaction()
                 }
+            ) {
+                PendingTransactionFields(
+                    pending = pending,
+                    viewModel = viewModel,
+                    onPickDate = { showPendingDatePicker = true }
+                )
             }
         }
     }
-
-    val pendingConfirmationForDialog by viewModel.pendingConfirmation.collectAsState()
     if (showPendingDatePicker) {
-        pendingConfirmationForDialog?.let { pending ->
+        pendingConfirmation?.let { pending ->
             CustomDatePickerDialog(
                 initialTimeMs = pending.date ?: System.currentTimeMillis(),
                 onDateSelected = { timestamp ->
@@ -468,9 +343,9 @@ private fun ChatScreenContent(
         }
     }
 
-    val pendingReceiptConfirmationForDialog by viewModel.pendingReceiptConfirmation.collectAsState()
+    val pendingReceiptConfirmation by viewModel.pendingReceiptConfirmation.collectAsState()
     if (showReceiptDatePicker) {
-        pendingReceiptConfirmationForDialog?.let { r ->
+        pendingReceiptConfirmation?.let { r ->
             CustomDatePickerDialog(
                 initialTimeMs = r.dateMillis,
                 onDateSelected = { timestamp ->
@@ -482,9 +357,17 @@ private fun ChatScreenContent(
         }
     }
 
+    val hasPending = pendingConfirmation != null || pendingReceiptConfirmation != null
+    val reviewingReceipt = pendingConfirmation == null && pendingReceiptConfirmation != null
+    val composerEnabled = !hasPending && !isAiProcessing
+    val openPhotoDialog: () -> Unit = {
+        focusManager.clearFocus()
+        showSourceSelector = true
+    }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        containerColor = Color.Transparent
+        containerColor = Cream
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -492,249 +375,202 @@ private fun ChatScreenContent(
                 .padding(paddingValues)
                 .windowInsetsPadding(WindowInsets.ime)
         ) {
-            // Header
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(CreamRaised)
-                    .padding(horizontal = Spacing.lg, vertical = Spacing.md),
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.lg)
+                    .padding(top = Spacing.lg)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(Ink),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.SmartToy,
-                        contentDescription = "Bot AI",
-                        tint = Cream,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(Spacing.md))
-                Column {
-                    // Judul, tombol info, dan pemilih otak berbagi satu baris:
-                    // pil otak duduk tepat di kanan tombol (i), sejajar judul.
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
-                    ) {
-                        Text(
-                            text = "Nano AI",
-                            color = Ink,
-                            style = MaterialTheme.typography.titleMedium
-                        )
-
-                        Spacer(modifier = Modifier.weight(1f))
-
-                        // Pilihan model dihapus: chat memakai satu model dengan cadangan
-                        // otomatis (lihat AiModelConfig.modelsToTry). Tombol info tetap ada
-                        // supaya user tahu model apa yang sedang dipakai.
-                        //
-                        // Ukuran bawaan IconButton TIDAK diperkecil: dulu dipaksa 24.dp
-                        // sehingga area sentuh ikut mengecil di bawah standar 48dp.
-                        IconButton(onClick = { showModelInfo = true }) {
-                            Icon(
-                                imageVector = Icons.Default.Info,
-                                contentDescription = "Info model",
-                                tint = InkMuted,
-                                modifier = Modifier.size(20.dp)
-                            )
+                if (reviewingReceipt) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = viewModel::cancelPendingReceipt) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = Ink)
                         }
+                        Text(
+                            text = "Periksa struk",
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = Ink,
+                            modifier = Modifier.semantics { heading() }
+                        )
+                    }
+                    HairlineDivider()
+                } else {
+                    NanoTabHeader(title = "Chat")
+                    val status = when {
+                        engineMode != Qwen3Config.ENGINE_QWEN3 -> "Aktif dan siap membantu"
+                        modelState is ModelState.Ready -> "AI lokal siap"
+                        else -> "AI lokal: model belum siap"
+                    }
+                    val statusColor = if (engineMode == Qwen3Config.ENGINE_QWEN3 && modelState !is ModelState.Ready) {
+                        InkMuted
+                    } else {
+                        ForestGreen
                     }
                     Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.md),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
                     ) {
                         Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .background(ForestGreen, CircleShape)
-                        )
-                        val statusText = when {
-                            engineMode == com.example.ui.config.Qwen3Config.ENGINE_QWEN3 &&
-                                modelState is com.example.data.local.ModelState.Ready -> "AI lokal siap"
-                            engineMode == com.example.ui.config.Qwen3Config.ENGINE_QWEN3 -> "AI lokal: model belum diunduh"
-                            else -> "Aktif dan siap membantu"
+                            Modifier.size(36.dp).background(Ink, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.SmartToy, contentDescription = null, tint = Cream,
+                                modifier = Modifier.size(20.dp))
                         }
-                        Eyebrow(text = statusText, color = ForestGreen)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                            Text("Nano AI", style = MaterialTheme.typography.titleMedium, color = Ink)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
+                            ) {
+                                Box(Modifier.size(6.dp).background(statusColor, CircleShape))
+                                Text(status, style = MaterialTheme.typography.bodySmall, color = statusColor)
+                            }
+                        }
+                        IconButton(onClick = {
+                            focusManager.clearFocus()
+                            showModelInfo = true
+                        }, modifier = Modifier.testTag("nano_ai_info_button")) {
+                            Icon(Icons.Outlined.Info, contentDescription = "Info Nano AI", tint = InkMuted)
+                        }
                     }
+                    HairlineDivider()
                 }
             }
 
-            HairlineDivider()
-
-
-
-            val pendingConfirmation by viewModel.pendingConfirmation.collectAsState()
-            val pendingReceiptConfirmation by viewModel.pendingReceiptConfirmation.collectAsState()
-            val hasPending = pendingConfirmation != null || pendingReceiptConfirmation != null
-
-            // Saat ada transaksi yang menunggu diperiksa, daftar pesan diganti
-            // lembar konfirmasi. Cuma ada SATU area bergulir: dulu isi kartu
-            // digulir di dalam daftar pesan, jadi gulirnya bersarang dan sebagian
-            // isian tersembunyi.
-            if (hasPending) {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                ) {
+            val receipt = pendingReceiptConfirmation
+            if (reviewingReceipt && receipt != null) {
+                Column(Modifier.weight(1f).fillMaxWidth()) {
                     Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
+                        modifier = Modifier.weight(1f).fillMaxWidth()
                             .verticalScroll(rememberScrollState())
-                            .padding(horizontal = Spacing.lg, vertical = Spacing.md),
-                        verticalArrangement = Arrangement.spacedBy(Spacing.md)
+                            .padding(horizontal = Spacing.lg, vertical = Spacing.md)
                     ) {
-                        pendingConfirmation?.let { pending ->
-                            PendingTransactionSheet(
-                                pending = pending,
-                                viewModel = viewModel,
-                                onPickDate = { showPendingDatePicker = true }
-                            )
-                        }
-                        pendingReceiptConfirmation?.let { receipt ->
-                            PendingReceiptSheet(
-                                receipt = receipt,
-                                viewModel = viewModel,
-                                onPickDate = { showReceiptDatePicker = true }
-                            )
-                        }
-                    }
-
-                    // Tombol keputusan tidak ikut tergulir supaya selalu terlihat
-                    // dan tetap menempel di bawah lembarnya.
-                    if (pendingConfirmation != null) {
-                        ConfirmFooter(
-                            onCancel = { viewModel.cancelPendingTransaction() },
-                            onConfirm = { viewModel.confirmPendingTransaction() },
-                            confirmTag = "confirm_yes_button",
-                            cancelTag = "confirm_no_button"
-                        )
-                    } else if (pendingReceiptConfirmation != null) {
-                        ConfirmFooter(
-                            onCancel = { viewModel.cancelPendingReceipt() },
-                            onConfirm = { viewModel.confirmPendingReceipt() },
-                            confirmTag = "confirm_receipt_yes_button",
-                            cancelTag = "confirm_receipt_no_button"
+                        PendingReceiptSheet(
+                            receipt = receipt,
+                            viewModel = viewModel,
+                            onPickDate = { showReceiptDatePicker = true }
                         )
                     }
+                    HairlineDivider()
+                    val count = receipt.grouped.count { it.amount > 0 }
+                    ConfirmFooter(
+                        onCancel = viewModel::cancelPendingReceipt,
+                        onConfirm = viewModel::confirmPendingReceipt,
+                        confirmText = if (count <= 1) "Simpan transaksi" else "Simpan ${count} transaksi",
+                        confirmTag = "confirm_receipt_yes_button",
+                        cancelTag = "confirm_receipt_no_button"
+                    )
                 }
             } else {
                 ChatMessageList(
                     messages = messages,
                     isAiProcessing = isAiProcessing,
                     listState = listState,
-                    viewModel = viewModel,
+                    onCancelProcessing = viewModel::cancelAiProcessing,
+                    onRetryMessage = viewModel::retryMessage,
+                    onChooseReceiptPhoto = openPhotoDialog,
                     modifier = Modifier.weight(1f)
                 )
             }
 
-            HairlineDivider()
+            if (!reviewingReceipt) {
+                HairlineDivider()
 
-            // Input Bar
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(CreamRaised)
-                    .padding(horizontal = Spacing.md, vertical = Spacing.sm),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
-            ) {
-                val receiptDisabled = hasPending || isAiProcessing
-
-                IconButton(
-                    onClick = { showSourceSelector = true },
-                    enabled = !receiptDisabled,
+                // Input Bar
+                Row(
                     modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(Hairline)
-                        .testTag("chat_receipt_button")
+                        .fillMaxWidth()
+                        .background(CreamRaised)
+                        .padding(horizontal = Spacing.md, vertical = Spacing.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.AddAPhoto,
-                        contentDescription = "Pindai struk belanja",
-                        tint = if (receiptDisabled) InkMuted else Ink
-                    )
-                }
-
-                OutlinedTextField(
-                    value = inputText,
-                    onValueChange = { inputText = it },
-                    enabled = !hasPending && !isAiProcessing,
-                    placeholder = {
-                        val isScanning = messages.any { it is ChatMessage.ScanningReceiptIndicator }
-                        val placeholderText = when {
-                            isAiProcessing && isScanning -> "Menganalisis struk"
-                            isAiProcessing -> "AI sedang memproses"
-                            hasPending -> "Selesaikan konfirmasi transaksi"
-                            else -> "Ketik pesan transaksimu"
-                        }
-                        Text(
-                            placeholderText,
-                            color = InkMuted,
-                            style = MaterialTheme.typography.bodyMedium
+                    IconButton(
+                        onClick = openPhotoDialog,
+                        enabled = composerEnabled,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(CornerRadius.md))
+                            .background(Hairline)
+                            .testTag("chat_receipt_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PhotoCamera,
+                            contentDescription = "Tambahkan foto struk",
+                            tint = if (composerEnabled) Ink else InkMuted
                         )
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("chat_input_field"),
-                    // Gaya kolom isian editorial: latar krem, bingkai rambut yang
-                    // menyala jingga saat fokus, sama seperti kolom di dialog.
-                    colors = editorialFieldColors(),
-                    shape = RoundedCornerShape(CornerRadius.md),
-                    maxLines = 3,
-                    keyboardOptions = KeyboardOptions(
-                        imeAction = ImeAction.Send
-                    ),
-                    keyboardActions = KeyboardActions(
-                        onSend = {
-                            if (inputText.trim().isNotEmpty() && !hasPending && !isAiProcessing) {
+                    }
+
+                    OutlinedTextField(
+                        value = inputText,
+                        onValueChange = { inputText = it },
+                        enabled = composerEnabled,
+                        placeholder = {
+                            val isScanning = messages.any { it is ChatMessage.ScanningReceiptIndicator }
+                            val placeholderText = when {
+                                isAiProcessing && isScanning -> "Menganalisis struk"
+                                isAiProcessing -> "AI sedang memproses"
+                                else -> "Tulis transaksi…"
+                            }
+                            Text(
+                                placeholderText,
+                                color = InkMuted,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("chat_input_field"),
+                        // Gaya kolom isian editorial: latar krem, bingkai rambut yang
+                        // menyala jingga saat fokus, sama seperti kolom di dialog.
+                        colors = editorialFieldColors(),
+                        shape = RoundedCornerShape(CornerRadius.md),
+                        maxLines = 3,
+                        keyboardOptions = KeyboardOptions(
+                            imeAction = ImeAction.Send
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onSend = {
+                                if (inputText.trim().isNotEmpty() && composerEnabled) {
+                                    viewModel.sendMessage(inputText)
+                                    inputText = ""
+                                    focusManager.clearFocus()
+                                }
+                            }
+                        )
+                    )
+
+                    IconButton(
+                        onClick = {
+                            if (inputText.trim().isNotEmpty() && composerEnabled) {
                                 viewModel.sendMessage(inputText)
                                 inputText = ""
                                 focusManager.clearFocus()
                             }
-                        }
-                    )
-                )
-
-                IconButton(
-                    onClick = {
-                        if (inputText.trim().isNotEmpty() && !hasPending && !isAiProcessing) {
-                            viewModel.sendMessage(inputText)
-                            inputText = ""
-                            focusManager.clearFocus()
-                        }
-                    },
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (inputText.trim().isEmpty() || hasPending || isAiProcessing) {
-                                Hairline
+                        },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(CornerRadius.md))
+                            .background(
+                                if (inputText.trim().isEmpty() || !composerEnabled) {
+                                    Hairline
+                                } else {
+                                    Ink
+                                }
+                            )
+                            .testTag("chat_send_button"),
+                        enabled = composerEnabled && inputText.trim().isNotEmpty()
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Send,
+                            contentDescription = "Kirim",
+                            tint = if (inputText.trim().isEmpty() || !composerEnabled) {
+                                InkMuted
                             } else {
-                                Ink
+                                Cream
                             }
                         )
-                        .testTag("chat_send_button"),
-                    enabled = !hasPending && !isAiProcessing && inputText.trim().isNotEmpty()
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Send,
-                        contentDescription = "Kirim",
-                        tint = if (inputText.trim().isEmpty() || hasPending || isAiProcessing) {
-                            InkMuted
-                        } else {
-                            Cream
-                        }
-                    )
+                    }
                 }
             }
         }
@@ -743,16 +579,234 @@ private fun ChatScreenContent(
 
 
 
-/** Daftar pesan chat. Dipisah dari [ChatScreenContent] karena saat ada
- *  transaksi menunggu diperiksa, daftar ini diganti lembar konfirmasi. */
 @Composable
-private fun ChatMessageList(
+internal fun NanoAiModeDialog(
+    engineMode: String,
+    modelState: ModelState,
+    onSelect: (String) -> Unit,
+    onDownload: () -> Unit,
+    onCancelDownload: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val localSelected = engineMode == Qwen3Config.ENGINE_QWEN3
+    EditorialDialog(onDismissRequest = onDismiss) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(CornerRadius.lg),
+            colors = CardDefaults.cardColors(containerColor = CreamRaised),
+            border = BorderStroke(1.dp, Hairline)
+        ) {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()).padding(Spacing.card),
+                verticalArrangement = Arrangement.spacedBy(Spacing.md)
+            ) {
+                Text("Mode Nano AI", style = MaterialTheme.typography.headlineSmall, color = Ink,
+                    modifier = Modifier.semantics { heading() })
+                Text("Pilih cara Nano AI membaca transaksi.", style = MaterialTheme.typography.bodyMedium, color = InkMuted)
+                Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    NanoAiModeOption(
+                        "AI Cloud", "Butuh internet. Bisa membaca foto struk.",
+                        !localSelected
+                    ) { onSelect(Qwen3Config.ENGINE_GEMINI) }
+                    NanoAiModeOption(
+                        "AI Lokal", "Teks saja. Model diunduh sekali (sekitar 397 MB).",
+                        localSelected
+                    ) { onSelect(Qwen3Config.ENGINE_QWEN3) }
+                }
+                if (localSelected || modelState is ModelState.Downloading || modelState is ModelState.Verifying) {
+                    when (modelState) {
+                        ModelState.NotDownloaded -> TextButton(onClick = onDownload) {
+                            Text("Unduh model (sekitar 397 MB)", color = Ink)
+                        }
+                        is ModelState.Downloading -> {
+                            LinearProgressIndicator(
+                                progress = { modelState.fraction },
+                                modifier = Modifier.fillMaxWidth(),
+                                color = Ink,
+                                trackColor = Hairline
+                            )
+                            TextButton(onClick = onCancelDownload) {
+                                Text("Batal unduh (${(modelState.fraction * 100).toInt()}%)", color = Ink)
+                            }
+                        }
+                        ModelState.Verifying -> Text("Memeriksa model", color = InkMuted)
+                        ModelState.Ready -> Text("Model lokal siap dipakai", color = ForestGreen)
+                        is ModelState.Failed -> {
+                            Text(modelState.message, color = InkMuted)
+                            TextButton(onClick = onDownload) { Text("Coba unduh lagi", color = Ink) }
+                        }
+                    }
+                }
+                Button(
+                    onClick = onDismiss,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("model_info_understand_button"),
+                    shape = RoundedCornerShape(CornerRadius.sm),
+                    colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = Cream)
+                ) { Text("Tutup") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NanoAiModeOption(title: String, detail: String, selected: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(CornerRadius.md)
+    Row(
+        modifier = Modifier.fillMaxWidth()
+            .clip(shape)
+            .background(if (selected) CardCore else CreamRaised)
+            .border(1.dp, if (selected) HairlineStrong else Hairline, shape)
+            .selectable(selected, role = Role.RadioButton, onClick = onClick)
+            .padding(Spacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.md)
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = Ink)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = InkMuted)
+        }
+        RadioButton(
+            selected = selected,
+            onClick = null,
+            colors = RadioButtonDefaults.colors(selectedColor = Ink, unselectedColor = InkMuted)
+        )
+    }
+}
+
+@Composable
+internal fun ChatReviewCategoryField(
+    category: String,
+    categories: List<String>,
+    testTag: String,
+    onCategory: (String) -> Unit
+) {
+    var choosing by remember { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
+    LabeledField(label = "Kategori") {
+        TapField(
+            text = category.ifBlank { "Pilih kategori" },
+            onClick = {
+                focus.clearFocus()
+                choosing = true
+            },
+            testTag = testTag
+        )
+    }
+    if (choosing) {
+        val options = categories.map { it to CategoryIconMapper.extractEmojiAndLabel(it).second }
+        val current = CategoryIconMapper.extractEmojiAndLabel(category).second
+        val selected = options.firstOrNull { it.first == category }
+            ?: options.firstOrNull { it.second.equals(current, ignoreCase = true) }
+        EditorialDialog(onDismissRequest = { choosing = false }) {
+            BerandaCategoryPicker(
+                title = "Pilih kategori",
+                options = options,
+                selectedKeys = setOfNotNull(selected?.first),
+                multiple = false,
+                onSelect = { key, _ ->
+                    choosing = false
+                    onCategory(CategoryIconMapper.extractEmojiAndLabel(key).second)
+                },
+                actionLabel = "Batal",
+                onAction = { choosing = false }
+            )
+        }
+    }
+}
+
+@Composable
+internal fun ReceiptPhotoDialog(
+    onDismiss: () -> Unit,
+    onTakePhoto: () -> Unit,
+    onChoosePhoto: () -> Unit
+) {
+    EditorialDialog(onDismissRequest = onDismiss) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(CornerRadius.lg),
+            colors = CardDefaults.cardColors(containerColor = CreamRaised),
+            border = BorderStroke(1.dp, Hairline)
+        ) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()).padding(Spacing.card)
+            ) {
+                Text(
+                    "Tambahkan foto struk",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = Ink,
+                    modifier = Modifier.semantics { heading() }
+                )
+                Spacer(Modifier.height(Spacing.lg))
+                HairlineDivider()
+                ReceiptPhotoOption("Ambil foto", "Buka kamera", Icons.Default.PhotoCamera, "camera_button", onTakePhoto)
+                HairlineDivider()
+                ReceiptPhotoOption(
+                    "Pilih dari galeri", "Gunakan foto yang sudah ada",
+                    Icons.Default.Image, "gallery_button", onChoosePhoto
+                )
+                Spacer(Modifier.height(Spacing.sm))
+                OutlinedButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.align(Alignment.End)
+                        .heightIn(min = 48.dp)
+                        .testTag("cancel_source_selector_button"),
+                    shape = RoundedCornerShape(CornerRadius.sm),
+                    border = BorderStroke(1.dp, Hairline),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Ink)
+                ) {
+                    Text("Batal")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReceiptPhotoOption(
+    label: String,
+    description: String,
+    icon: ImageVector,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth()
+            .heightIn(min = 60.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(vertical = Spacing.sm)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.md)
+    ) {
+        Icon(icon, contentDescription = null, tint = Ink, modifier = Modifier.size(20.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            Text(label, style = MaterialTheme.typography.titleSmall, color = Ink)
+            Text(description, style = MaterialTheme.typography.bodySmall, color = InkMuted)
+        }
+        Icon(
+            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = InkMuted,
+            modifier = Modifier.size(18.dp)
+        )
+    }
+}
+
+@Composable
+internal fun ChatMessageList(
     messages: List<ChatMessage>,
     isAiProcessing: Boolean,
     listState: LazyListState,
-    viewModel: ChatViewModel,
+    onCancelProcessing: () -> Unit,
+    onRetryMessage: (ChatMessage.AiMessage) -> Unit,
+    onChooseReceiptPhoto: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    LaunchedEffect(messages.size, isAiProcessing) {
+        if (messages.isNotEmpty()) {
+            listState.animateScrollToItem(messages.size + if (isAiProcessing) 1 else 0)
+        }
+    }
     LazyColumn(
         state = listState,
         modifier = modifier
@@ -760,31 +814,15 @@ private fun ChatMessageList(
             .padding(horizontal = Spacing.md)
             .testTag("chat_messages_list"),
         verticalArrangement = Arrangement.spacedBy(Spacing.md),
-        contentPadding = PaddingValues(top = Spacing.lg, bottom = Spacing.lg),
-        reverseLayout = true
+        contentPadding = PaddingValues(top = Spacing.lg, bottom = Spacing.lg)
     ) {
-        // reverseLayout: item pertama tampil paling bawah. Tombol batal
-        // ditaruh paling bawah supaya selalu terlihat saat AI memproses.
-        if (isAiProcessing) {
-            item(key = "cancel_ai_request") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    TextButton(
-                        onClick = { viewModel.cancelAiProcessing() },
-                        modifier = Modifier.testTag("cancel_ai_request_button")
-                    ) {
-                        Text(
-                            "Batalkan permintaan AI",
-                            color = InkMuted,
-                            style = MaterialTheme.typography.labelMedium
-                        )
-                    }
-                }
-            }
+        item(key = "chat_greeting") {
+            AiMessageBubble(
+                text = "Halo! ceritakan transaksimu, contoh: 'beli es krim 5 ribu' atau kirim foto struk belanja:)",
+                record = null
+            )
         }
-        items(messages.asReversed()) { message ->
+        items(messages) { message ->
             when (message) {
                 is ChatMessage.UserMessage -> {
                     UserMessageBubble(text = message.text)
@@ -799,16 +837,93 @@ private fun ChatMessageList(
                         isError = message.isError,
                         // Tombol "Coba lagi" hanya untuk kegagalan yang
                         // teks aslinya masih tersimpan.
-                        onRetry = message.retryText?.let { { viewModel.retryMessage(message) } }
+                        onRetry = message.retryText?.let { { onRetryMessage(message) } }
                     )
                 }
                 is ChatMessage.TypingIndicator -> {
                     TypingIndicatorRow()
                 }
-                is ChatMessage.ScanningReceiptIndicator -> {
-                    ScanningReceiptIndicatorRow()
+                is ChatMessage.ScanningReceiptIndicator -> ScanningReceiptIndicatorRow()
+                is ChatMessage.ReceiptError -> ReceiptStatusCard(
+                    title = "Struk belum terbaca",
+                    detail = message.message,
+                    success = false,
+                    onChoosePhoto = onChooseReceiptPhoto.takeUnless { isAiProcessing }
+                )
+                is ChatMessage.ReceiptSaved -> ReceiptStatusCard(
+                    title = "Struk tersimpan",
+                    detail = "${message.count} transaksi",
+                    success = true,
+                    receiptTitle = message.title,
+                    receiptTotal = message.total
+                )
+            }
+        }
+        if (isAiProcessing) {
+            item(key = "cancel_ai_request") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    TextButton(
+                        onClick = onCancelProcessing,
+                        modifier = Modifier.testTag("cancel_ai_request_button")
+                    ) {
+                        Text(
+                            "Batalkan permintaan AI",
+                            color = InkMuted,
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
                 }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun TransactionReviewBottomSheet(
+    onCancel: () -> Unit,
+    onConfirm: () -> Unit,
+    fields: @Composable () -> Unit
+) {
+    ModalBottomSheet(
+        onDismissRequest = onCancel,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = CreamRaised,
+        contentColor = Ink
+    ) {
+        Column(Modifier.fillMaxWidth().testTag("transaction_review_sheet")) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.card),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "Periksa transaksi",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = Ink,
+                    modifier = Modifier.weight(1f).semantics { heading() }
+                )
+                IconButton(onClick = onCancel) {
+                    Icon(Icons.Default.Close, contentDescription = "Tutup periksa transaksi", tint = InkMuted)
+                }
+            }
+            Column(
+                Modifier.weight(1f, fill = false).fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = Spacing.card, vertical = Spacing.md)
+            ) {
+                fields()
+            }
+            HairlineDivider()
+            ConfirmFooter(
+                onCancel = onCancel,
+                onConfirm = onConfirm,
+                confirmText = "Simpan transaksi",
+                confirmTag = "confirm_yes_button",
+                cancelTag = "confirm_no_button"
+            )
         }
     }
 }
@@ -823,7 +938,7 @@ private fun ChatMessageList(
  * atas tiap isian, nominal paling menonjol, pemilih jenis dua pil terbagi rata.
  */
 @Composable
-private fun PendingTransactionSheet(
+private fun PendingTransactionFields(
     pending: ExtractionResult,
     viewModel: ChatViewModel,
     onPickDate: () -> Unit
@@ -832,151 +947,120 @@ private fun PendingTransactionSheet(
     val incomeCategories by viewModel.incomeCategories.collectAsState()
     val expenseCategories by viewModel.expenseCategories.collectAsState()
     val cats = if (isIncome) incomeCategories else expenseCategories
-    var categoryDropdownExpanded by remember { mutableStateOf(false) }
 
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("inline_edit_transaction_card"),
-        shape = RoundedCornerShape(CornerRadius.bezelCore),
-        colors = CardDefaults.cardColors(containerColor = CardCore),
-        border = BorderStroke(1.dp, Hairline)
+    Column(
+        modifier = Modifier.fillMaxWidth().testTag("inline_edit_transaction_card"),
+        verticalArrangement = Arrangement.spacedBy(Spacing.md)
     ) {
-        Column(
-            modifier = Modifier.padding(Spacing.lg),
-            verticalArrangement = Arrangement.spacedBy(Spacing.md)
+        // Jenis: dua pilihan terbagi rata, yang aktif terlihat jelas.
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
         ) {
-            Eyebrow(text = "Periksa transaksi")
+            EditorialPill(
+                text = "Pengeluaran",
+                selected = !isIncome,
+                onClick = { viewModel.updatePendingTransaction(pending.copy(type = "expense")) },
+                modifier = Modifier.weight(1f),
+                textStyle = MaterialTheme.typography.labelLarge,
+                contentPadding = Spacing.sm
+            )
+            EditorialPill(
+                text = "Pemasukan",
+                selected = isIncome,
+                onClick = { viewModel.updatePendingTransaction(pending.copy(type = "income")) },
+                modifier = Modifier.weight(1f),
+                textStyle = MaterialTheme.typography.labelLarge,
+                contentPadding = Spacing.sm
+            )
+        }
 
-            // Jenis: dua pilihan terbagi rata, yang aktif terlihat jelas.
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
-            ) {
-                EditorialPill(
-                    text = "Pengeluaran",
-                    selected = !isIncome,
-                    onClick = { viewModel.updatePendingTransaction(pending.copy(type = "expense")) },
-                    modifier = Modifier.weight(1f),
-                    textStyle = MaterialTheme.typography.labelLarge,
-                    contentPadding = Spacing.sm
-                )
-                EditorialPill(
-                    text = "Pemasukan",
-                    selected = isIncome,
-                    onClick = { viewModel.updatePendingTransaction(pending.copy(type = "income")) },
-                    modifier = Modifier.weight(1f),
-                    textStyle = MaterialTheme.typography.labelLarge,
-                    contentPadding = Spacing.sm
-                )
+        // Nominal jadi isian paling menonjol: angka serif besar di tengah.
+        LabeledField(label = "Jumlah (Rp)") {
+            val amtStr = if (pending.amount == null || pending.amount == 0L) "" else pending.amount.toString()
+            var amtFieldValue by remember {
+                val initial = FormatUtils.formatInputNumber(amtStr)
+                mutableStateOf(TextFieldValue(initial, TextRange(initial.length)))
             }
-
-            // Nominal jadi isian paling menonjol: angka serif besar di tengah.
-            LabeledField(label = "Jumlah (Rp)") {
-                val amtStr = if (pending.amount == null || pending.amount == 0L) "" else pending.amount.toString()
-                var amtFieldValue by remember {
-                    val initial = FormatUtils.formatInputNumber(amtStr)
-                    mutableStateOf(TextFieldValue(initial, TextRange(initial.length)))
+            LaunchedEffect(amtStr) {
+                val expected = FormatUtils.formatInputNumber(amtStr)
+                if (amtFieldValue.text != expected) {
+                    amtFieldValue = TextFieldValue(expected, TextRange(expected.length))
                 }
-                LaunchedEffect(amtStr) {
-                    val expected = FormatUtils.formatInputNumber(amtStr)
-                    if (amtFieldValue.text != expected) {
-                        amtFieldValue = TextFieldValue(expected, TextRange(expected.length))
-                    }
-                }
-                BasicTextField(
-                    value = amtFieldValue,
-                    onValueChange = { field ->
-                        FormatUtils.formatAmountInput(field)?.let { next ->
-                            amtFieldValue = next
-                            viewModel.updatePendingTransaction(
-                                pending.copy(
-                                    amount = FormatUtils.amountDigits(next.text).toLongOrNull() ?: 0L
-                                )
+            }
+            BasicTextField(
+                value = amtFieldValue,
+                onValueChange = { field ->
+                    FormatUtils.formatAmountInput(field)?.let { next ->
+                        amtFieldValue = next
+                        viewModel.updatePendingTransaction(
+                            pending.copy(
+                                amount = FormatUtils.amountDigits(next.text).toLongOrNull() ?: 0L
                             )
-                        }
-                    },
-                    textStyle = MaterialTheme.typography.displaySmall.copy(color = Ink, textAlign = TextAlign.Center),
-                    cursorBrush = SolidColor(BurntOrange),
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    // Nomor kosong tetap butuh penanda, kalau tidak isiannya
-                    // kelihatan seperti garis kosong tanpa arti.
-                    decorationBox = { isian ->
-                        Box(
-                            modifier = Modifier.fillMaxWidth(),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (amtFieldValue.text.isEmpty()) {
-                                Text(
-                                    text = "0",
-                                    style = MaterialTheme.typography.displaySmall.copy(color = InkMuted)
-                                )
-                            }
-                            isian()
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = Spacing.xs)
-                        .testTag("pending_transaction_amount_input")
-                )
-            }
-
-            DashedDivider()
-
-            // Urutan isian detail: deskripsi - kategori - tanggal - catatan.
-            LabeledField(label = "Deskripsi") {
-                EditorialTextField(
-                    value = pending.description ?: "",
-                    onValueChange = { if (it.length <= 20) viewModel.updatePendingTransaction(pending.copy(description = it)) },
-                    placeholder = "cth: Beli eskrim",
-                    testTag = "pending_transaction_description_input"
-                )
-            }
-
-            LabeledField(label = "Kategori") {
-                Box {
-                    TapField(
-                        text = pending.category ?: "Pilih kategori",
-                        onClick = { categoryDropdownExpanded = true },
-                        testTag = "pending_transaction_category_field"
-                    )
-                    DropdownMenu(
-                        expanded = categoryDropdownExpanded,
-                        onDismissRequest = { categoryDropdownExpanded = false },
-                        modifier = Modifier.background(CreamRaised).border(1.dp, Hairline)
+                        )
+                    }
+                },
+                textStyle = MaterialTheme.typography.displaySmall.copy(color = Ink, textAlign = TextAlign.Center),
+                cursorBrush = SolidColor(BurntOrange),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                // Nomor kosong tetap butuh penanda, kalau tidak isiannya
+                // kelihatan seperti garis kosong tanpa arti.
+                decorationBox = { isian ->
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center
                     ) {
-                        cats.forEach { categoryLabel ->
-                            val (_, label) = CategoryIconMapper.extractEmojiAndLabel(categoryLabel)
-                            DropdownMenuItem(
-                                text = { Text(categoryLabel, color = Ink) },
-                                onClick = {
-                                    viewModel.updatePendingTransaction(pending.copy(category = label))
-                                    categoryDropdownExpanded = false
-                                }
+                        if (amtFieldValue.text.isEmpty()) {
+                            Text(
+                                text = "0",
+                                style = MaterialTheme.typography.displaySmall.copy(color = InkMuted)
                             )
                         }
+                        isian()
                     }
-                }
-            }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = Spacing.xs)
+                    .testTag("pending_transaction_amount_input")
+            )
+        }
 
-            LabeledField(label = "Tanggal") {
-                TapField(
-                    text = FormatUtils.formatDate(pending.date ?: System.currentTimeMillis()),
-                    onClick = onPickDate,
-                    testTag = "pending_transaction_date_field"
-                )
-            }
+        DashedDivider()
 
-            LabeledField(label = "Catatan (opsional)") {
-                EditorialTextField(
-                    value = pending.notes ?: "",
-                    onValueChange = { if (it.length <= 100) viewModel.updatePendingTransaction(pending.copy(notes = it)) },
-                    placeholder = "Ketik catatan",
-                    testTag = "pending_transaction_notes_input"
-                )
-            }
+        // Urutan isian detail: deskripsi - kategori - tanggal - catatan.
+        LabeledField(label = "Deskripsi") {
+            EditorialTextField(
+                value = pending.description ?: "",
+                onValueChange = { if (it.length <= 20) viewModel.updatePendingTransaction(pending.copy(description = it)) },
+                placeholder = "cth: Beli eskrim",
+                testTag = "pending_transaction_description_input"
+            )
+        }
+
+        ChatReviewCategoryField(
+            category = pending.category.orEmpty(),
+            categories = cats,
+            testTag = "pending_transaction_category_field",
+            onCategory = { viewModel.updatePendingTransaction(pending.copy(category = it)) }
+        )
+
+        LabeledField(label = "Tanggal") {
+            TapField(
+                text = FormatUtils.formatDate(pending.date ?: System.currentTimeMillis()),
+                onClick = onPickDate,
+                testTag = "pending_transaction_date_field"
+            )
+        }
+
+        LabeledField(label = "Catatan (opsional)") {
+            EditorialTextField(
+                value = pending.notes ?: "",
+                onValueChange = { if (it.length <= 100) viewModel.updatePendingTransaction(pending.copy(notes = it)) },
+                placeholder = "Ketik catatan",
+                testTag = "pending_transaction_notes_input"
+            )
         }
     }
 }
@@ -999,25 +1083,31 @@ private fun PendingReceiptSheet(
     val incomeCategories by viewModel.incomeCategories.collectAsState()
     var expandedGroups by remember { mutableStateOf(setOf<Int>()) }
 
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("receipt_edit_card"),
-        shape = RoundedCornerShape(CornerRadius.bezelCore),
-        colors = CardDefaults.cardColors(containerColor = CardCore),
-        border = BorderStroke(1.dp, Hairline)
+    Column(
+        modifier = Modifier.fillMaxWidth().testTag("receipt_edit_card"),
+        verticalArrangement = Arrangement.spacedBy(Spacing.md)
     ) {
-        Column(
-            modifier = Modifier.padding(Spacing.lg),
-            verticalArrangement = Arrangement.spacedBy(Spacing.md)
+        Text("Total yang akan dicatat", style = MaterialTheme.typography.bodySmall, color = InkMuted)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
         ) {
-            Eyebrow(text = "Periksa struk belanja")
             Text(
-                text = "${receipt.grouped.size} kelompok transaksi · Total ${FormatUtils.formatRupiah(receipt.total)}",
-                style = MaterialTheme.typography.bodyMedium,
+                FormatUtils.formatRupiah(receipt.total),
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.headlineLarge,
+                color = Ink
+            )
+            Text(
+                "${receipt.grouped.size} kelompok",
+                style = MaterialTheme.typography.bodySmall,
                 color = InkMuted
             )
+        }
+        HairlineDivider()
 
+        val titleField: @Composable () -> Unit = {
             LabeledField(label = "Nama struk") {
                 EditorialTextField(
                     value = receipt.title,
@@ -1026,7 +1116,8 @@ private fun PendingReceiptSheet(
                     testTag = "receipt_title_input"
                 )
             }
-
+        }
+        val dateField: @Composable () -> Unit = {
             LabeledField(label = "Tanggal") {
                 TapField(
                     text = FormatUtils.formatDate(receipt.dateMillis),
@@ -1034,24 +1125,38 @@ private fun PendingReceiptSheet(
                     testTag = "receipt_date_field"
                 )
             }
+        }
+        val fontScale = LocalDensity.current.fontScale
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            if (maxWidth >= 310.dp && fontScale <= 1.3f) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    Box(Modifier.weight(1f)) { titleField() }
+                    Box(Modifier.weight(1f)) { dateField() }
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    titleField()
+                    dateField()
+                }
+            }
+        }
 
-            DashedDivider()
-
-            Eyebrow(text = "Rincian transaksi")
-
+        Text(
+            "Rincian transaksi",
+            style = MaterialTheme.typography.titleMedium,
+            color = Ink,
+            modifier = Modifier.semantics { heading() }
+        )
+        Column {
+            HairlineDivider()
             receipt.grouped.forEachIndexed { index, grp ->
                 val isExpanded = expandedGroups.contains(index)
                 val isItemIncome = grp.type.lowercase() == "income" || grp.type.lowercase() == "pemasukan"
                 val itemCats = if (isItemIncome) incomeCategories else expenseCategories
-                var itemCategoryDropdownExpanded by remember { mutableStateOf(false) }
 
                 Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(CornerRadius.md))
-                        .background(CreamRaised)
-                        .border(1.dp, Hairline, RoundedCornerShape(CornerRadius.md))
-                        .padding(Spacing.md),
+                        .fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(Spacing.sm)
                 ) {
                     // Kepala kelompok: kategori + nominal, sekaligus tombol
@@ -1059,28 +1164,30 @@ private fun PendingReceiptSheet(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 56.dp)
                             .clickable(
+                                role = Role.Button,
                                 onClickLabel = if (isExpanded) "Tutup rincian" else "Ubah rincian"
                             ) {
                                 expandedGroups = if (isExpanded) expandedGroups - index else expandedGroups + index
                             }
-                            .padding(vertical = Spacing.xs),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                            .padding(horizontal = Spacing.sm, vertical = Spacing.sm),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = grp.category.ifBlank { "Tanpa kategori" },
                                 style = MaterialTheme.typography.titleSmall,
-                                color = Ink,
-                                maxLines = 1
+                                color = Ink
                             )
                             if (grp.description.isNotBlank()) {
                                 Text(
                                     text = grp.description,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = InkMuted,
-                                    maxLines = 1
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -1091,8 +1198,9 @@ private fun PendingReceiptSheet(
                             color = Ink
                         )
                         Icon(
-                            imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                            contentDescription = if (isExpanded) "Sembunyikan rincian" else "Tampilkan rincian",
+                            imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp
+                                else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
                             tint = InkMuted,
                             modifier = Modifier.size(18.dp)
                         )
@@ -1129,33 +1237,16 @@ private fun PendingReceiptSheet(
                             )
                         }
 
-                        LabeledField(label = "Kategori") {
-                            Box {
-                                TapField(
-                                    text = grp.category.ifBlank { "Pilih kategori" },
-                                    onClick = { itemCategoryDropdownExpanded = true },
-                                    testTag = "receipt_item_category_field_$index"
-                                )
-                                DropdownMenu(
-                                    expanded = itemCategoryDropdownExpanded,
-                                    onDismissRequest = { itemCategoryDropdownExpanded = false },
-                                    modifier = Modifier.background(CreamRaised).border(1.dp, Hairline)
-                                ) {
-                                    itemCats.forEach { categoryLabel ->
-                                        val (_, label) = CategoryIconMapper.extractEmojiAndLabel(categoryLabel)
-                                        DropdownMenuItem(
-                                            text = { Text(categoryLabel, color = Ink) },
-                                            onClick = {
-                                                val updated = receipt.grouped.toMutableList()
-                                                updated[index] = grp.copy(category = label)
-                                                viewModel.updatePendingReceipt(receipt.copy(grouped = updated))
-                                                itemCategoryDropdownExpanded = false
-                                            }
-                                        )
-                                    }
-                                }
+                        ChatReviewCategoryField(
+                            category = grp.category,
+                            categories = itemCats,
+                            testTag = "receipt_item_category_field_${index}",
+                            onCategory = { category ->
+                                val updated = receipt.grouped.toMutableList()
+                                updated[index] = grp.copy(category = category)
+                                viewModel.updatePendingReceipt(receipt.copy(grouped = updated))
                             }
-                        }
+                        )
 
                         LabeledField(label = "Jumlah (Rp)") {
                             EditorialNumberField(
@@ -1188,6 +1279,7 @@ private fun PendingReceiptSheet(
                         }
                     }
                 }
+                HairlineDivider()
             }
         }
     }
@@ -1198,36 +1290,32 @@ private fun PendingReceiptSheet(
 private fun ConfirmFooter(
     onCancel: () -> Unit,
     onConfirm: () -> Unit,
+    confirmText: String,
     confirmTag: String,
     cancelTag: String
 ) {
+    val shape = RoundedCornerShape(CornerRadius.md)
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
+        modifier = Modifier.fillMaxWidth()
             .background(CreamRaised)
-            .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+            .padding(horizontal = Spacing.card, vertical = Spacing.sm),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.md)
     ) {
-        EditorialButton(
-            text = "Ya, simpan",
-            onClick = onConfirm,
-            modifier = Modifier.weight(1f),
-            // Separuh lebar: panah dimatikan supaya label tetap satu baris.
-            trailingArrow = false,
-            testTag = confirmTag
-        )
-        EditorialButton(
-            text = "Batal",
+        FilledTonalButton(
             onClick = onCancel,
-            modifier = Modifier.weight(1f),
-            style = EditorialButtonStyle.Ghost,
-            trailingArrow = false,
-            testTag = cancelTag
-        )
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag(cancelTag),
+            shape = shape,
+            colors = ButtonDefaults.filledTonalButtonColors(containerColor = CardCore, contentColor = Ink)
+        ) {
+            Text("Batal", textAlign = TextAlign.Center)
+        }
+        Button(
+            onClick = onConfirm,
+            modifier = Modifier.weight(2f).heightIn(min = 48.dp).testTag(confirmTag),
+            shape = shape,
+            colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = Cream)
+        ) {
+            Text(confirmText, textAlign = TextAlign.Center)
+        }
     }
 }
-
-/** Isian berlabel, isian teks, dan isian ketuk dipakai bersama dengan dialog
- * editorial; definisinya pindah ke `ui/components/Editorial.kt` supaya tab Chat
- * dan dialog tidak pernah punya dua bentuk isian yang berbeda. */
-

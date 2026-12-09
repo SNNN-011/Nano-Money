@@ -384,6 +384,62 @@ fun TypingIndicatorBubble() {
 }
 
 @Composable
+internal fun ReceiptStatusCard(
+    title: String,
+    detail: String,
+    success: Boolean,
+    receiptTitle: String? = null,
+    receiptTotal: Long? = null,
+    onChoosePhoto: (() -> Unit)? = null
+) {
+    val accent = if (success) ForestGreen else BurntOrange
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(CornerRadius.md),
+        colors = CardDefaults.cardColors(containerColor = CreamRaised),
+        border = BorderStroke(1.dp, Hairline)
+    ) {
+        Column(
+            Modifier.padding(Spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+            ) {
+                Icon(
+                    if (success) Icons.Default.Check else Icons.Default.ErrorOutline,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(title, style = MaterialTheme.typography.titleMedium, color = Ink)
+            }
+            if (receiptTitle != null) Text(receiptTitle, style = MaterialTheme.typography.bodyMedium, color = Ink)
+            if (receiptTotal != null) {
+                Text(
+                    FormatUtils.formatRupiah(receiptTotal),
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = Ink
+                )
+            }
+            Text(detail, style = MaterialTheme.typography.bodyMedium, color = InkMuted)
+            if (onChoosePhoto != null) {
+                OutlinedButton(
+                    onClick = onChoosePhoto,
+                    modifier = Modifier.heightIn(min = 48.dp).align(Alignment.End),
+                    shape = RoundedCornerShape(CornerRadius.sm),
+                    border = BorderStroke(1.dp, Hairline),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Ink)
+                ) {
+                    Text("Ganti foto")
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun ScanningReceiptIndicatorRow() {
     Box(
         modifier = Modifier
@@ -431,7 +487,7 @@ fun ScanningReceiptIndicatorRow() {
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(
-                        text = "Memproses struk belanja",
+                        text = "Membaca struk",
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.Bold,
                             color = Ink
@@ -441,7 +497,7 @@ fun ScanningReceiptIndicatorRow() {
                     Spacer(modifier = Modifier.height(4.dp))
 
                     Text(
-                        text = "Nominal, tanggal, dan rincian transaksi dibaca AI. Jangan tutup layar ini.",
+                        text = "AI sedang membaca nominal, tanggal, dan rincian transaksi.",
                         style = MaterialTheme.typography.bodySmall.copy(
                             color = InkMuted
                         )
