@@ -9,4 +9,8 @@
     <color name="white">#FFFFFFFF</color>
     <!-- Latar halaman (Cream), dipakai jendela aplikasi dan ikon peluncur. -->
     <color name="cream">#FFF3EEE4</color>
+    <!-- Latar ikon peluncur sengaja TETAP krem di kedua mode: tanda pada
+         foreground hampir hitam, jadi kalau latarnya ikut mode gelap logonya
+         hilang. Warna jendela tetap memakai cream yang mengikuti tema. -->
+    <color name="ic_launcher_background">#FFF3EEE4</color>
 </resources>
