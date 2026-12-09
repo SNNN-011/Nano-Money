@@ -6,10 +6,15 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.data.FinancialRecord
 import com.example.data.RecurringTransaction
@@ -17,7 +22,10 @@ import com.example.ui.common.RecurringTransactionManagementDialog
 import com.example.ui.components.BezelCard
 import com.example.ui.components.Eyebrow
 import com.example.ui.components.HairlineDivider
-import com.example.ui.theme.EditorialTypography
+import com.example.ui.config.FormatUtils
+import com.example.ui.theme.NanoTabTypography
+import com.example.ui.theme.Ink
+import com.example.ui.theme.BurntOrange
 import com.example.ui.theme.InkMuted
 import com.example.ui.theme.Spacing
 import com.example.ui.onboarding.OnboardingAnchor
@@ -26,11 +34,7 @@ import kotlinx.coroutines.flow.first
 /**
  * Tab Dashboard.
  *
- * Susunannya mengikuti referensi portfolio: blok hero (label mono + angka
- * serif besar + daftar fakta bergaris rambut), kartu anggaran double-bezel,
- * lalu daftar riwayat yang dipisah garis rambut alih-alih kartu per baris.
- * Latar halaman krem dipasang di FinancialTrackerScreen (lapisan ambient per
- * tab), jadi di sini tidak ada latar lagi.
+ * Kartu ringkasan diikuti riwayat transaksi dan filter.
  */
 @Composable
 internal fun BerandaTabContent(
@@ -88,7 +92,7 @@ internal fun BerandaTabContent(
     // Skala tipe editorial hanya dipasang untuk tab ini sampai tab lain ikut
     // di-redesign. Setelah seluruh aplikasi memakai palet editorial, pindahkan
     // EditorialTypography ke MyApplicationTheme lalu hapus pembungkus ini.
-    MaterialTheme(typography = EditorialTypography) {
+    MaterialTheme(typography = NanoTabTypography) {
 
         val budgetTourModifier = remember(monthlyTourAnchor) { monthlyTourAnchor?.modifier() ?: Modifier }
         val recurringTourModifier = remember(recurringTourAnchor) { recurringTourAnchor?.modifier() ?: Modifier }
@@ -199,6 +203,8 @@ internal fun BerandaTabContent(
                 }
             }
         } else {
+            var showSearch by rememberSaveable { mutableStateOf(false) }
+            var showHistoryOptions by remember { mutableStateOf(false) }
             // MOBILE COMFORT LAYOUT
             // Satu permukaan scroll untuk seluruh halaman. Sebelumnya header memakai banyak
             // ruang dan daftar transaksi memakai weight(1f), jadi sisa ruang untuk daftar
@@ -271,21 +277,61 @@ internal fun BerandaTabContent(
                 }
 
                 item(key = "filter_sort", contentType = "header") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Riwayat transaksi", color = Ink, style = MaterialTheme.typography.titleLarge,
+                            modifier = Modifier.weight(1f))
+                        val searchOpen = showSearch || searchQuery.isNotEmpty()
+                        IconButton(onClick = {
+                            if (searchOpen) onSearchQueryChange("")
+                            showSearch = !searchOpen
+                        }) {
+                            Icon(Icons.Default.Search, if (searchOpen) "Tutup pencarian" else "Cari transaksi", tint = InkMuted)
+                        }
+                        Box {
+                            IconButton(onClick = { showHistoryOptions = true },
+                                modifier = Modifier.testTag("history_sort_button")) {
+                                Icon(Icons.AutoMirrored.Filled.Sort, "Urutkan dan kelola riwayat", tint = InkMuted)
+                            }
+                            DropdownMenu(expanded = showHistoryOptions, onDismissRequest = { showHistoryOptions = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("Terbaru") },
+                                    onClick = { showHistoryOptions = false; if (!sortByNewest) onSortToggled() }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Terlama") },
+                                    onClick = { showHistoryOptions = false; if (sortByNewest) onSortToggled() }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Hapus semua transaksi", color = BurntOrange) },
+                                    onClick = {
+                                        showHistoryOptions = false
+                                        onDeleteAllClick()
+                                    },
+                                    modifier = Modifier.testTag("delete_all_button")
+                                )
+                            }
+                        }
+                    }
                     DashboardHistoryFilter(
                         currentFilter = filterType,
                         onFilterSelected = onFilterSelected,
-                        modifier = Modifier.padding(bottom = Spacing.md)
+                        modifier = Modifier.padding(bottom = Spacing.md),
+                        showHeading = false
                     )
                 }
 
-                item(key = "search_actions", contentType = "header") {
+                if (showSearch || searchQuery.isNotEmpty()) item(key = "search_actions", contentType = "header") {
                     DashboardSearchActions(
                         searchQuery = searchQuery,
                         onSearchQueryChange = onSearchQueryChange,
                         sortByNewest = sortByNewest,
                         onSortToggled = onSortToggled,
                         onDeleteAllClick = onDeleteAllClick,
-                        modifier = Modifier.padding(bottom = Spacing.sm)
+                        modifier = Modifier.padding(bottom = Spacing.sm),
+                        showActions = false
                     )
                 }
 
@@ -308,11 +354,17 @@ internal fun BerandaTabContent(
                         key = { _, record -> record.id },
                         contentType = { _, _ -> "transaction" }
                     ) { index, record ->
+                        val date = FormatUtils.formatDate(record.date)
+                        if (index == 0 || date != FormatUtils.formatDate(filteredRecords[index - 1].date)) {
+                            Text(date, color = InkMuted, style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
+                        }
                         DashboardTransactionRow(
                             record = record,
                             categoryNameById = categoryNameById,
                             onEdit = { onEditRecord(record) },
-                            onDelete = { onDeleteRecord(record) }
+                            onDelete = { onDeleteRecord(record) },
+                            showDate = false
                         )
                         if (index < filteredRecords.lastIndex) HairlineDivider()
                     }
@@ -328,7 +380,8 @@ internal fun BerandaTabContent(
                 onAddRecurring = onAddRecurring,
                 onDeleteRecurring = onDeleteRecurring,
                 onToggleRecurringActive = onToggleRecurringActive,
-                onDismissRequest = { showRecurringDialog = false }
+                onDismissRequest = { showRecurringDialog = false },
+                onInfoClick = { recurringInfoDialogOpen.value = true }
             )
         }
     }

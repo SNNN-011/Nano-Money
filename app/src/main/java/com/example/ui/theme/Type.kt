@@ -290,3 +290,16 @@ val EditorialTypography = Typography(
         letterSpacing = 0.3.sp,
     ),
 )
+
+/** Skala tipografi yang dipakai bersama Beranda dan Simpan. */
+internal val NanoTabTypography = EditorialTypography.copy(
+    titleLarge = Typography.titleLarge,
+    titleMedium = Typography.titleMedium,
+    titleSmall = Typography.titleSmall,
+    bodyLarge = Typography.bodyLarge,
+    bodyMedium = Typography.bodyMedium,
+    bodySmall = Typography.bodySmall,
+    labelLarge = Typography.labelLarge,
+    labelMedium = Typography.labelMedium,
+    labelSmall = Typography.labelSmall
+)

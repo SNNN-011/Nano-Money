@@ -100,7 +100,7 @@ class FinancialTrackerViewModel(
     // membuat cabang kondisi baru di banyak tempat.
     // ---------------------------------------------------------------
     data class FilterState(
-        val type: String = "Semua",           // "Semua", "Pendapatan", "Pengeluaran"
+        val type: String = "Semua",           // "Semua", "Pemasukan", "Pengeluaran"
         val searchQuery: String = "",
         val sortByNewest: Boolean = true
     ) {
@@ -162,7 +162,7 @@ class FinancialTrackerViewModel(
             it.notes.lowercase().contains(queryLower)
         }
         val byType = when (f.type) {
-            "Pendapatan" -> searched.filter { it.type == "income" }
+            "Pemasukan" -> searched.filter { it.type == "income" }
             "Pengeluaran" -> searched.filter { it.type == "expense" }
             else -> searched
         }

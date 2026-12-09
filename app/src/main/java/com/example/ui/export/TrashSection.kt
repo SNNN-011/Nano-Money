@@ -4,8 +4,8 @@ import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.*
@@ -23,11 +23,9 @@ import com.example.ui.components.EditorialButtonStyle
 import com.example.ui.components.EditorialDialog
 import com.example.ui.components.EditorialDialogCard
 import com.example.ui.components.EditorialTextField
-import com.example.ui.components.Eyebrow
-import com.example.ui.components.HairlineDivider
-import com.example.ui.components.Tag
 import com.example.ui.config.FormatUtils
 import com.example.ui.theme.*
+import com.example.ui.theme.Typography
 import java.util.Locale
 
 /**
@@ -181,113 +179,70 @@ fun TrashSection(
     var showEmptyConfirm by remember { mutableStateOf(false) }
     var showRestoreAllConfirm by remember { mutableStateOf(false) }
     var showTrashInfo by remember { mutableStateOf(false) }
-    
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("trash_card"),
-        verticalArrangement = Arrangement.spacedBy(Spacing.md)
+    LazyColumn(
+        modifier = modifier.fillMaxWidth().testTag("trash_card"),
+        contentPadding = PaddingValues(bottom = 16.dp)
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(Spacing.xs)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Eyebrow(text = "Pemulihan")
-                if (deletedRecords.isNotEmpty()) {
-                    Spacer(modifier = Modifier.width(Spacing.sm))
-                    Tag(text = "${deletedRecords.size}", color = BurntOrange, borderColor = BurntOrange.copy(alpha = 0.4f))
-                }
-                Spacer(modifier = Modifier.weight(1f))
-                IconButton(
-                    onClick = { showTrashInfo = true },
-                    modifier = Modifier.size(28.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Info,
-                        contentDescription = "Info sampah",
-                        tint = InkMuted,
-                        modifier = Modifier.size(18.dp)
-                    )
+        if (deletedRecords.isEmpty()) {
+            item {
+                SimpanPanel(tinted = true) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        SimpanIcon(Icons.Outlined.DeleteOutline)
+                        Text("Sampah kosong", style = Typography.bodyMedium, color = Ink)
+                    }
                 }
             }
-            Text(
-                text = "Sampah",
-                style = MaterialTheme.typography.titleLarge,
-                fontFamily = SerifFamily,
-                color = Ink
-            )
+        } else {
+            item {
+                Text(
+                    "${deletedRecords.size} transaksi dapat dipulihkan",
+                    style = Typography.bodyMedium,
+                    color = InkMuted,
+                    modifier = Modifier.padding(bottom = 12.dp)
+                )
+            }
+            itemsIndexed(deletedRecords, key = { _, record -> record.id }) { index, record ->
+                val top = if (index == 0) 16.dp else 0.dp
+                val bottom = if (index == deletedRecords.lastIndex) 16.dp else 0.dp
+                Surface(
+                    color = CreamRaised,
+                    shape = RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
+                ) {
+                    Column {
+                        if (index > 0) HorizontalDivider(color = Hairline, modifier = Modifier.padding(start = 56.dp, end = 12.dp))
+                        TrashItem(record = record, onRestore = { onRestore(record) })
+                    }
+                }
+            }
+            item {
+                Spacer(Modifier.height(16.dp))
+                SimpanAction(
+                    text = "Pulihkan semua",
+                    icon = Icons.Default.Restore,
+                    onClick = { showRestoreAllConfirm = true },
+                    primary = false,
+                    modifier = Modifier.testTag("restore_all_button")
+                )
+            }
+            item {
+                TextButton(
+                    onClick = { showEmptyConfirm = true },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("empty_trash_button")
+                ) {
+                    Text("Kosongkan sampah", style = Typography.titleMedium, color = BurntOrange)
+                }
+            }
         }
-
-            if (deletedRecords.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = Spacing.lg),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(
-                            imageVector = Icons.Outlined.DeleteOutline,
-                            contentDescription = null,
-                            tint = HairlineStrong,
-                            modifier = Modifier.size(32.dp)
-                        )
-                        Spacer(modifier = Modifier.height(Spacing.sm))
-                        Text(
-                            text = "Sampah kosong",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = InkMuted
-                        )
-                    }
-                }
-            } else {
-                // Dua tombol ini selalu bertumpuk selebar baris, sama seperti
-                // aksi lain di tab Simpan.
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    EditorialButton(
-                        text = "Pulihkan semua",
-                        onClick = { showRestoreAllConfirm = true },
-                        modifier = Modifier.weight(1f),
-                        style = EditorialButtonStyle.Ghost,
-                        trailingArrow = false
-                    )
-                    EditorialButton(
-                        text = "Kosongkan",
-                        onClick = { showEmptyConfirm = true },
-                        modifier = Modifier.weight(1f),
-                        style = EditorialButtonStyle.Ghost,
-                        accent = BurntOrange,
-                        trailingArrow = false
-                    )
-                }
-
-                HairlineDivider()
-
-                // Batasi tinggi supaya tidak memakan seluruh tab; daftar tetap bisa di-scroll.
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 320.dp)
-                ) {
-                    itemsIndexed(deletedRecords, key = { _, record -> record.id }) { index, record ->
-                        TrashItem(
-                            record = record,
-                            onRestore = { onRestore(record) }
-                        )
-                        // Daftar cadangan Drive memakai garis rambut antar baris;
-                        // daftar sampah harus sama supaya dua daftar ini konsisten.
-                        if (index < deletedRecords.lastIndex) HairlineDivider()
-                    }
-                }
+        item {
+            TextButton(onClick = { showTrashInfo = true }) {
+                Text("Tentang Sampah", color = InkMuted)
             }
+        }
     }
 
     if (showTrashInfo) {
@@ -362,20 +317,22 @@ private fun TrashItem(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = Spacing.sm),
-        verticalAlignment = Alignment.CenterVertically
+            .heightIn(min = 60.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        SimpanIcon(Icons.Outlined.DeleteOutline)
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = formatted,
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = Ink,
-                maxLines = 1
+                style = Typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = Ink
             )
             Spacer(modifier = Modifier.height(Spacing.xs))
             Text(
                 text = (if (isIncome) "+" else "-") + FormatUtils.formatRupiah(record.amount),
-                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                style = Typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                 color = if (isIncome) ForestGreen else BurntOrange
             )
         }
@@ -388,17 +345,14 @@ private fun TrashItem(
             Icon(
                 imageVector = Icons.Default.Restore,
                 contentDescription = null,
-                tint = InkMuted,
+                tint = BurntOrange,
                 modifier = Modifier.size(15.dp)
             )
             Spacer(modifier = Modifier.width(Spacing.xs))
             Text(
                 text = "Pulihkan",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.SemiBold
-                ),
-                color = Ink,
-                maxLines = 1
+                style = Typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = BurntOrange
             )
         }
     }

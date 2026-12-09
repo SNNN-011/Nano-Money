@@ -18,15 +18,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.data.FinancialRecord
 import com.example.ui.theme.*
-import com.example.ui.components.BezelCard
 import com.example.ui.components.EditorialButton
-import com.example.ui.components.Eyebrow
 import com.example.ui.components.HairlineDivider
+import com.example.ui.components.NanoTabHeader
+import com.example.ui.common.PilihBulanDialog
 import com.example.ui.common.FinancialTrackerViewModel
 import com.example.ui.analysis.AnalysisViewModel
 import com.example.ui.analysis.AnalysisTabContent
@@ -50,18 +51,14 @@ fun CalendarTabContent(
     val transactionsByDate by calendarViewModel.transactionsByDate.collectAsState()
     val selectedDateTransactions by calendarViewModel.selectedDateTransactions.collectAsState()
 
-    // Chart latar mengikuti bulan yang sedang dibuka di kalender. Sebelumnya
-    // AnalysisViewModel punya bulan sendiri yang tidak pernah disinkronkan, jadi
-    // chart bisa menampilkan bulan yang berbeda dari kalender.
-    val backgroundExpenseTrends by analysisViewModel.dailyTrends.collectAsState()
-    val backgroundIncomeTrends by analysisViewModel.incomeTrends.collectAsState()
-    val chartPeriod by analysisViewModel.selectedPeriod.collectAsState()
+    val analysis by analysisViewModel.calendarAnalysis.collectAsState()
 
     LaunchedEffect(currentYm) {
         analysisViewModel.setCalendarMonth(currentYm)
     }
 
     var showBottomSheet by remember { mutableStateOf(false) }
+    var showMonthPicker by remember { mutableStateOf(false) }
 
     // Prepare calendar grid
     val firstOfMonth = currentYm.atDay(1)
@@ -85,193 +82,187 @@ fun CalendarTabContent(
         list
     }
 
-    MaterialTheme(typography = EditorialTypography) {
+    MaterialTheme(typography = NanoTabTypography) {
         Box(
-            modifier = modifier.fillMaxSize()
+            modifier = modifier.fillMaxSize().background(Cream)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = Spacing.lg),
-                verticalArrangement = Arrangement.spacedBy(Spacing.md)
+                    .padding(horizontal = Spacing.lg)
+                    .padding(top = Spacing.lg),
+                verticalArrangement = Arrangement.spacedBy(Spacing.sm)
             ) {
-                Spacer(modifier = Modifier.height(Spacing.lg))
+                NanoTabHeader("Kalender")
 
-                Eyebrow(text = "Kalender")
-
-                // Navigasi bulan: panah redup di ujung, nama bulan serif di tengah.
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Panah 36 dp dengan ikon 18 dp, sama seperti navigasi
-                    // bulan pada kartu anggaran di Beranda.
                     IconButton(
-                        onClick = {
-                            calendarViewModel.setCurrentMonthYear(currentYm.minusMonths(1))
-                        },
-                        modifier = Modifier
-                            .size(36.dp)
-                            .testTag("prev_month_btn")
+                        onClick = { calendarViewModel.setCurrentMonthYear(currentYm.minusMonths(1)) },
+                        modifier = Modifier.size(48.dp).testTag("prev_month_btn")
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                            contentDescription = "Bulan sebelumnya",
-                            tint = InkMuted,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Bulan sebelumnya", tint = Ink)
                     }
 
-                    Text(
-                        text = "${getIndonesianMonthName(currentYm.monthValue)} ${currentYm.year}",
-                        style = MaterialTheme.typography.displaySmall,
-                        color = Ink,
-                        modifier = Modifier.testTag("current_month_title")
-                    )
+                    Row(
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                            .testTag("current_month_title")
+                            .clickable(role = Role.Button, onClickLabel = "Pilih bulan") { showMonthPicker = true }
+                            .padding(vertical = Spacing.xs),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm, Alignment.CenterHorizontally)
+                    ) {
+                        Text(
+                            "${getIndonesianMonthName(currentYm.monthValue)} ${currentYm.year}",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center,
+                            color = Ink,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, tint = InkMuted,
+                            modifier = Modifier.size(16.dp))
+                    }
 
                     IconButton(
-                        onClick = {
-                            calendarViewModel.setCurrentMonthYear(currentYm.plusMonths(1))
-                        },
-                        modifier = Modifier
-                            .size(36.dp)
-                            .testTag("next_month_btn")
+                        onClick = { calendarViewModel.setCurrentMonthYear(currentYm.plusMonths(1)) },
+                        modifier = Modifier.size(48.dp).testTag("next_month_btn")
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = "Bulan berikutnya",
-                            tint = InkMuted,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Bulan berikutnya", tint = Ink)
                     }
                 }
 
-                // Satu permukaan, sama seperti kartu saldo di Dashboard. Grafik
-                // tren digambar lebih dulu di dalam Box ini supaya berada di
-                // belakang sel tanggal, bukan menutupinya.
-                BezelCard(contentPadding = Spacing.md) {
-                    Box(modifier = Modifier.fillMaxWidth()) {
-                        CalendarTrendBackdrop(
-                            expenseTrends = backgroundExpenseTrends,
-                            incomeTrends = backgroundIncomeTrends,
-                            modifier = Modifier.matchParentSize()
-                        )
+                if (showMonthPicker) {
+                    PilihBulanDialog(
+                        initial = currentYm,
+                        onSelected = { chosen ->
+                            calendarViewModel.setCurrentMonthYear(chosen)
+                            showMonthPicker = false
+                        },
+                        onDismissRequest = { showMonthPicker = false }
+                    )
+                }
 
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            // Kepala kolom hari: mono kecil, bukan tebal.
-                            val daysOfWeek = listOf("Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min")
-                            Row(modifier = Modifier.fillMaxWidth()) {
-                                daysOfWeek.forEach { dayName ->
-                                    Text(
-                                        text = dayName,
-                                        modifier = Modifier.weight(1f),
-                                        textAlign = TextAlign.Center,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = InkMuted
-                                    )
-                                }
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    CalendarTrendBackdrop(
+                        trends = analysis.trends,
+                        modifier = Modifier.matchParentSize().padding(top = 26.dp, bottom = Spacing.sm)
+                    )
+
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        val daysOfWeek = listOf("Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min")
+                        Row(modifier = Modifier.fillMaxWidth()) {
+                            daysOfWeek.forEach { dayName ->
+                                Text(
+                                    text = dayName,
+                                    modifier = Modifier.weight(1f),
+                                    textAlign = TextAlign.Center,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = InkMuted
+                                )
                             }
+                        }
 
-                            Spacer(modifier = Modifier.height(Spacing.sm))
+                        HairlineDivider(Modifier.padding(top = Spacing.sm))
 
-                            val rowsCount = daysInGrid.size / 7
-                            for (r in 0 until rowsCount) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 2.dp)
-                                ) {
-                                    for (c in 0..6) {
-                                        val dayDate = daysInGrid[r * 7 + c]
-                                        Box(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .aspectRatio(1f)
-                                                .padding(2.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            if (dayDate != null) {
-                                                val isToday = dayDate == LocalDate.now()
-                                                val isSelected = dayDate == selectedDate
-                                                val dateRecords = transactionsByDate[dayDate] ?: emptyList()
-                                                val hasIncome = dateRecords.any { it.type == "income" }
-                                                val hasExpense = dateRecords.any { it.type == "expense" }
+                        val rowsCount = daysInGrid.size / 7
+                        for (r in 0 until rowsCount) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 2.dp)
+                            ) {
+                                for (c in 0..6) {
+                                    val dayDate = daysInGrid[r * 7 + c]
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .aspectRatio(1f)
+                                            .padding(2.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (dayDate != null) {
+                                            val isToday = dayDate == LocalDate.now()
+                                            val isSelected = dayDate == selectedDate
+                                            val dateRecords = transactionsByDate[dayDate] ?: emptyList()
+                                            val hasIncome = dateRecords.any { it.type == "income" }
+                                            val hasExpense = dateRecords.any { it.type == "expense" }
 
-                                                Box(
-                                                    modifier = Modifier
-                                                        .fillMaxSize()
-                                                        .clip(CircleShape)
-                                                        .then(
-                                                            if (isSelected) Modifier.background(Ink)
-                                                            else Modifier
-                                                        )
-                                                        .clickable {
-                                                            calendarViewModel.setSelectedDate(dayDate)
-                                                            showBottomSheet = true
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .clip(CircleShape)
+                                                    .then(
+                                                        if (isSelected) Modifier.background(Ink)
+                                                        else Modifier
+                                                    )
+                                                    .clickable {
+                                                        calendarViewModel.setSelectedDate(dayDate)
+                                                        showBottomSheet = true
+                                                    }
+                                                    .then(
+                                                        if (isToday && !isSelected) {
+                                                            Modifier.border(1.dp, Ink, CircleShape)
+                                                        } else {
+                                                            Modifier
                                                         }
-                                                        .then(
-                                                            if (isToday && !isSelected) {
-                                                                Modifier.border(1.dp, Ink, CircleShape)
-                                                            } else {
-                                                                Modifier
-                                                            }
-                                                        )
-                                                        .testTag("calendar_day_${dayDate.dayOfMonth}"),
-                                                    contentAlignment = Alignment.Center
+                                                    )
+                                                    .testTag("calendar_day_${dayDate.dayOfMonth}"),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Column(
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    verticalArrangement = Arrangement.Center
                                                 ) {
-                                                    Column(
-                                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                                        verticalArrangement = Arrangement.Center
-                                                    ) {
-                                                        Text(
-                                                            text = dayDate.dayOfMonth.toString(),
-                                                            style = MaterialTheme.typography.bodyMedium,
-                                                            fontWeight = if (isSelected || isToday) {
-                                                                FontWeight.SemiBold
-                                                            } else {
-                                                                FontWeight.Normal
-                                                            },
-                                                            color = if (isSelected) Cream else Ink
-                                                        )
+                                                    Text(
+                                                        text = dayDate.dayOfMonth.toString(),
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        fontWeight = if (isSelected || isToday) {
+                                                            FontWeight.SemiBold
+                                                        } else {
+                                                            FontWeight.Normal
+                                                        },
+                                                        color = if (isSelected) Cream else Ink
+                                                    )
 
-                                                        // Titik penanda: hijau pemasukan, jingga
-                                                        // pengeluaran. Hanya penanda, angkanya ada
-                                                        // di lembar bawah.
-                                                        if (dateRecords.isNotEmpty()) {
-                                                            Row(
-                                                                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                                                verticalAlignment = Alignment.CenterVertically,
-                                                                modifier = Modifier.padding(top = 2.dp)
-                                                            ) {
-                                                                if (hasIncome) {
-                                                                    Box(
-                                                                        modifier = Modifier
-                                                                            .size(4.dp)
-                                                                            .background(
-                                                                                if (isSelected) Cream else ForestGreen,
-                                                                                CircleShape
-                                                                            )
-                                                                    )
-                                                                }
-                                                                if (hasExpense) {
-                                                                    Box(
-                                                                        modifier = Modifier
-                                                                            .size(4.dp)
-                                                                            .background(
-                                                                                if (isSelected) Cream else BurntOrange,
-                                                                                CircleShape
-                                                                            )
-                                                                    )
-                                                                }
+                                                    // Titik penanda: hijau pemasukan, jingga
+                                                    // pengeluaran. Hanya penanda, angkanya ada
+                                                    // di lembar bawah.
+                                                    if (dateRecords.isNotEmpty()) {
+                                                        Row(
+                                                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            modifier = Modifier.padding(top = 2.dp)
+                                                        ) {
+                                                            if (hasIncome) {
+                                                                Box(
+                                                                    modifier = Modifier
+                                                                        .size(4.dp)
+                                                                        .background(
+                                                                            if (isSelected) Cream else ForestGreen,
+                                                                            CircleShape
+                                                                        )
+                                                                )
+                                                            }
+                                                            if (hasExpense) {
+                                                                Box(
+                                                                    modifier = Modifier
+                                                                        .size(4.dp)
+                                                                        .background(
+                                                                            if (isSelected) Cream else BurntOrange,
+                                                                            CircleShape
+                                                                        )
+                                                                )
                                                             }
                                                         }
                                                     }
                                                 }
-                                            } else {
-                                                Spacer(modifier = Modifier.fillMaxSize())
                                             }
+                                        } else {
+                                            Spacer(modifier = Modifier.fillMaxSize())
                                         }
                                     }
                                 }
@@ -280,16 +271,18 @@ fun CalendarTabContent(
                     }
                 }
 
-                // Pemilih periode memakai pil yang sama dengan filter riwayat di
-                // Dashboard, supaya dua kontrol sejenis tidak tampil beda.
-                PeriodFilterRow(
-                    selectedPeriod = chartPeriod,
-                    onPeriodSelect = { analysisViewModel.setPeriod(it) }
+                CalendarTrendLegend(
+                    periodLabel = analysis.month?.let {
+                        getIndonesianMonthName(it.monthValue).take(3) + " " + it.year
+                    } ?: analysis.period.displayName
                 )
 
-                // Ringkasan angka dan rincian kategori. Grafiknya sudah pindah ke
-                // belakang kalender, jadi tidak perlu diulang di sini.
-                AnalysisTabContent(viewModel = analysisViewModel)
+                PeriodFilterRow(
+                    selectedPeriod = analysis.period,
+                    onPeriodSelect = analysisViewModel::setPeriod
+                )
+
+                AnalysisTabContent(analysis)
 
                 Spacer(modifier = Modifier.height(Spacing.xxl))
             }
@@ -351,14 +344,17 @@ fun CalendarTabContent(
 
                         Spacer(modifier = Modifier.height(Spacing.md))
 
-                        Eyebrow(text = "Transaksi di tanggal ini")
-                        Text(
-                            text = getFormattedIndonesianHeaderDate(selectedDate),
-                            style = MaterialTheme.typography.titleLarge,
-                            fontFamily = SerifFamily,
-                            color = Ink,
-                            modifier = Modifier.padding(top = Spacing.xs, bottom = Spacing.md)
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = getFormattedIndonesianHeaderDate(selectedDate),
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = Ink,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(onClick = { showBottomSheet = false }) {
+                                Icon(Icons.Default.Close, contentDescription = "Tutup rincian tanggal", tint = InkMuted)
+                            }
+                        }
 
                         if (selectedDateTransactions.isEmpty()) {
                             // Bentuk keadaan kosong mengikuti tab Beranda: ikon
@@ -450,6 +446,33 @@ fun CalendarTabContent(
 }
 
 // Helpers
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CalendarTrendLegend(periodLabel: String) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+    ) {
+        for ((label, isIncome) in listOf("Pemasukan" to true, "Pengeluaran" to false)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
+            ) {
+                CalendarLegendStroke(isIncome, Modifier.size(width = 22.dp, height = 12.dp))
+                Text(label, color = InkMuted, style = MaterialTheme.typography.labelSmall)
+            }
+        }
+        Text(
+            periodLabel,
+            modifier = Modifier.weight(1f, fill = true),
+            textAlign = TextAlign.End,
+            color = InkMuted,
+            style = MaterialTheme.typography.labelSmall
+        )
+    }
+}
+
 fun getIndonesianMonthName(month: Int): String {
     val months = listOf("", "Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember")
     return if (month in 1..12) months[month] else ""
