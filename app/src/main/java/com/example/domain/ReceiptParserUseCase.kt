@@ -111,7 +111,7 @@ class ReceiptParserUseCase {
             var rawResponseText: String? = null
             var lastException: Throwable? = null
 
-            for (model in com.example.ui.config.AiModelConfig.modelsToTry()) {
+            for (model in com.example.ui.config.AiModelConfig.receiptModelsToTry()) {
                 try {
                     val url = GeminiClient.getFullUrl("v1beta/models/$model:generateContent")
                     val response = kotlinx.coroutines.withTimeout(

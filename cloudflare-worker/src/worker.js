@@ -1,11 +1,10 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { checkAndIncrement, isAllowedToken, validateRequest } from './ratelimit.js';
+import { callProvider, getProviderRoutes } from './providers.js';
 
 // Endpoint resmi JWKS dari Google untuk memverifikasi token Firebase Auth
 const FIREBASE_JWKS_URI = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
 const JWKS = createRemoteJWKSet(new URL(FIREBASE_JWKS_URI));
-
-const GEMINI_BASE = 'https://generativelanguage.googleapis.com';
 
 // Liveness. 503 "high demand" bersifat sementara, jadi masih layak dicoba ulang.
 // 429 juga. 500 tidak: dari pengukuran, 500 pada model gemma muncul konsisten dan
@@ -44,25 +43,10 @@ const DEFAULT_RATE_LIMIT_PER_DAY = 100;
 let kvMissingWarned = false;
 
 /**
- * Model yang dipakai aplikasi, dipetakan ke urutan percobaan.
- *
- * Nama di kiri harus persis sama dengan yang dikirim `AiModelConfig` di sisi Android.
- * Nama di kanan adalah id yang benar-benar ada di Gemini API; diverifikasi dengan
- * memanggil daftar model, bukan ditebak dari nama.
- *
- * Catatan penting: `gemma-4-26b-it` TIDAK ada di Gemini API (selalu 404). Yang ada
- * `gemma-4-26b-a4b-it`. Salah tulis di sini membuat seluruh request gagal, karena
- * fallback Worker memakai nama itu.
+ * Routing model ada di `providers.js`: aplikasi mengirim alias logis
+ * (`nano-chat`/`nano-receipt`), Worker memetakannya ke provider+model.
+ * Id model Gemini lama tetap dipetakan di sana untuk APK lama.
  */
-const MODEL_CHAINS = {
-  // Chat: model utama, lalu dua cadangan.
-  'gemma-4-31b-it': ['gemma-4-31b-it', 'gemini-3.1-flash-lite', 'gemini-3.5-flash-lite'],
-  'gemini-3.1-flash-lite': ['gemini-3.1-flash-lite', 'gemma-4-31b-it', 'gemini-3.5-flash-lite'],
-  'gemini-3.5-flash-lite': ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemma-4-31b-it'],
-};
-
-/** Rantai default untuk nama yang tidak dikenal: pakai dua model paling andal. */
-const DEFAULT_CHAIN = ['gemini-3.1-flash-lite', 'gemma-4-31b-it'];
 
 /**
  * Memverifikasi token Firebase Auth.
@@ -206,27 +190,17 @@ export default {
       console.warn('RATE_LIMIT (KV) belum di-bind; rate limit dilewati. Lihat instruksi di wrangler.toml.');
     }
 
-    const chain = MODEL_CHAINS[requestedModel] || DEFAULT_CHAIN;
-
-    const requestBlob = await request.blob();
+    const routes = getProviderRoutes(env, requestedModel);
     const contentType = request.headers.get('Content-Type');
 
-    const callGemini = async (modelName, timeoutMs) => {
-      const targetUrl = new URL(`${GEMINI_BASE}/v1beta/models/${modelName}:${action}`);
-      targetUrl.searchParams.set('key', env.GEMINI_API_KEY);
-
-      const headers = new Headers();
-      if (contentType) headers.set('Content-Type', contentType);
-
-      return fetch(
-        new Request(targetUrl.toString(), {
-          method: request.method,
-          headers,
-          body: requestBlob,
-        }),
-        { signal: AbortSignal.timeout(timeoutMs) }
-      );
-    };
+    // Body aplikasi selalu JSON ala Gemini. Diparsing sekali di sini;
+    // adapter provider yang menerjemahkannya bila providernya berbeda.
+    let geminiBody;
+    try {
+      geminiBody = await request.json();
+    } catch {
+      return jsonResponse({ error: 'Bad Request: body harus JSON valid' }, 400);
+    }
 
     // Rantai dicoba berurutan; satu model boleh dicoba ulang kalau statusnya
     // sementara. Kalau sebuah model gagal dan berikutnya juga gagal, status yang
@@ -237,22 +211,30 @@ export default {
     let lastResponse = null;
     const startMs = Date.now();
 
-    modelLoop:
-    for (const modelName of chain) {
+    routeLoop:
+    for (const entry of routes) {
+      const routeName = `${entry.provider}/${entry.model}`;
       for (let attempt = 1; attempt <= MAX_ATTEMPTS_PER_MODEL; attempt++) {
         // Sisa anggaran waktu; kalau habis, berhenti daripada menahan request
         // sampai app menyerah duluan.
         const remaining = TOTAL_BUDGET_MS - (Date.now() - startMs);
-        if (remaining <= 0) break modelLoop;
+        if (remaining <= 0) break routeLoop;
 
-        const isLastModel = modelName === chain[chain.length - 1];
+        const isLastRoute = entry === routes[routes.length - 1];
 
         let response;
         try {
-          response = await callGemini(modelName, attemptBudgetMs(remaining, isLastModel));
+          response = await callProvider(
+            entry,
+            geminiBody,
+            contentType,
+            env,
+            action,
+            attemptBudgetMs(remaining, isLastRoute),
+          );
         } catch (err) {
-          console.error(`[uid:${uid}] ${modelName} gagal terhubung: ${err.message}`);
-          attempts.push(`${modelName}: network error`);
+          console.error(`[uid:${uid}] ${routeName} gagal terhubung: ${err.message}`);
+          attempts.push(`${routeName}: network error`);
           lastResponse = null;
           break;
         }
@@ -261,7 +243,7 @@ export default {
 
         const status = response.status;
 
-        // Bawa pesan asli dari Gemini ke log. Tanpa ini kegagalan hanya terlihat
+        // Bawa pesan asli dari provider ke log. Tanpa ini kegagalan hanya terlihat
         // sebagai "HTTP 400" tanpa penyebab (kunci tidak valid, payload ditolak,
         // skema tidak didukung model, dsb.) sehingga diagnosa jadi menebak.
         let reason = '';
@@ -271,7 +253,7 @@ export default {
           // Body tidak terbaca; status saja sudah cukup.
         }
 
-        attempts.push(`${modelName}: HTTP ${status}${reason ? ` (${reason})` : ''}`);
+        attempts.push(`${routeName}: HTTP ${status}${reason ? ` (${reason})` : ''}`);
         lastResponse = response;
 
         if (!RETRYABLE_STATUS.has(status)) break;
