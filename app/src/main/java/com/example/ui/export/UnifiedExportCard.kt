@@ -62,26 +62,33 @@ internal fun UnifiedExportCard(
                     enabled = selectedMonths.isNotEmpty(),
                     modifier = Modifier.testTag("export_pdf_button")
                 )
-                TextButton(
-                    onClick = { onExportCsvFile(selectedMonths.sorted()) },
-                    enabled = selectedMonths.isNotEmpty(),
-                    modifier = Modifier.align(Alignment.CenterHorizontally)
-                        .heightIn(min = 48.dp)
-                        .testTag("export_csv_button"),
-                    colors = ButtonDefaults.textButtonColors(contentColor = Ink, disabledContentColor = InkMuted)
-                ) {
-                    Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Ekspor Excel", style = Typography.titleMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(
+                        onClick = { onExportCsvFile(selectedMonths.sorted()) },
+                        enabled = selectedMonths.isNotEmpty(),
+                        modifier = Modifier.weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("export_csv_button"),
+                        colors = ButtonDefaults.textButtonColors(contentColor = Ink, disabledContentColor = InkMuted)
+                    ) {
+                        Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Ekspor Excel", style = Typography.titleMedium)
+                    }
+                    TextButton(
+                        onClick = onImportCsvFile,
+                        modifier = Modifier.weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("import_csv_button"),
+                        colors = ButtonDefaults.textButtonColors(contentColor = Ink, disabledContentColor = InkMuted)
+                    ) {
+                        Icon(Icons.Default.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Impor Excel", style = Typography.titleMedium)
+                    }
                 }
             }
         }
-        SimpanRow(
-            title = "Impor Excel",
-            icon = Icons.Default.FileUpload,
-            onClick = onImportCsvFile,
-            modifier = Modifier.testTag("import_csv_button")
-        )
     }
 }
 
