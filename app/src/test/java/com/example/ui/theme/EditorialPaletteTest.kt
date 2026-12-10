@@ -36,6 +36,20 @@ class EditorialPaletteTest {
   fun darkPaletteReadable() = assertReadable(DarkEditorialPalette, "Gelap")
 
   @Test
+  fun darkControlsAndSecondaryTextStandOutOnEverySurface() {
+    val palette = DarkEditorialPalette
+    for (surface in listOf(palette.bg, palette.bgRaised, palette.cardVeil, palette.cardCore)) {
+      assertTrue("teks sekunder", contrast(palette.fgMuted, surface) >= 7f)
+      assertTrue("bingkai kontrol", contrast(palette.lineStrong, surface) >= 3f)
+      for (accent in listOf(palette.accent, palette.accent2, palette.accent3)) {
+        assertTrue("teks aksen", contrast(accent, surface) >= 4.5f)
+      }
+    }
+    assertTrue("label tombol utama", contrast(DarkColorScheme.onPrimary, DarkColorScheme.primary) >= 4.5f)
+    assertTrue("label tombol hapus", contrast(DarkColorScheme.onError, DarkColorScheme.error) >= 4.5f)
+  }
+
+  @Test
   fun bothModesAreDifferent() {
     assertTrue("mode gelap harus ditandai", DarkEditorialPalette.isDark)
     assertTrue("mode terang harus ditandai", !LightEditorialPalette.isDark)
