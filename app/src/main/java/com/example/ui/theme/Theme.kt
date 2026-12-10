@@ -14,20 +14,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 
-private val DarkColorScheme = darkColorScheme(
-    primary = NeonViolet,
-    secondary = Comet,
-    tertiary = CelestialLight,
+internal val DarkColorScheme = darkColorScheme(
+    primary = DarkEditorialPalette.accent,
+    secondary = DarkEditorialPalette.fgMuted,
+    tertiary = DarkEditorialPalette.accent2,
     background = DarkEditorialPalette.bg,
     surface = DarkEditorialPalette.bgRaised,
-    onPrimary = GhostWhite,
+    onPrimary = DarkEditorialPalette.onAccent,
+    onSecondary = DarkEditorialPalette.bg,
+    onTertiary = DarkEditorialPalette.bg,
     onBackground = DarkEditorialPalette.fg,
     onSurface = DarkEditorialPalette.fg,
     surfaceVariant = DarkEditorialPalette.bgRaised,
     onSurfaceVariant = DarkEditorialPalette.fgMuted,
     outline = DarkEditorialPalette.lineStrong,
-    error = Color(0xFFFF6B6B),
-    onError = GhostWhite
+    error = DarkEditorialPalette.accent,
+    onError = DarkEditorialPalette.onAccent
 )
 
 private val LightColorScheme = lightColorScheme(

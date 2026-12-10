@@ -64,19 +64,19 @@ val LightEditorialPalette = EditorialPalette(
 )
 
 val DarkEditorialPalette = EditorialPalette(
-    bg = Color(0xFF0D0C15),
-    bgRaised = Color(0xFF17161F),
-    fg = Color(0xFFF3EEE4),
-    fgMuted = Color(0xFFA9A3B8),
-    line = Color(0xFFF3EEE4).copy(alpha = 0.14f),
-    lineStrong = Color(0xFFF3EEE4).copy(alpha = 0.26f),
-    cardVeil = Color(0xFFFFFFFF).copy(alpha = 0.06f),
-    cardCore = Color(0xFF1B1A24),
-    bezelHighlight = Color(0xFFFFFFFF).copy(alpha = 0.10f),
-    accent = Color(0xFFFF7A4D),
-    accent2 = Color(0xFF8FBF9F),
-    accent3 = Color(0xFFE0B84A),
-    onAccent = Color(0xFF0D0C15),
+    bg = Color(0xFF101114),
+    bgRaised = Color(0xFF1C1E23),
+    fg = Color(0xFFFAF8F4),
+    fgMuted = Color(0xFFD0D2DB),
+    line = Color(0xFF454953),
+    lineStrong = Color(0xFF777D8B),
+    cardVeil = Color(0xFF202228),
+    cardCore = Color(0xFF282B32),
+    bezelHighlight = Color(0xFF535966),
+    accent = Color(0xFFFF967C),
+    accent2 = Color(0xFFA6DCBA),
+    accent3 = Color(0xFFF5D178),
+    onAccent = Color(0xFF101114),
     scrim = Color(0xFF000000),
     isDark = true
 )
