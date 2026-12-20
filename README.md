@@ -197,6 +197,14 @@ Reproduksi di Kaggle:
 
 ---
 
+## Lisensi
+
+Nano Money dilisensikan dengan [PolyForm Noncommercial License 1.0.0](LICENSE). Lisensi ini mengizinkan penggunaan, modifikasi, dan distribusi untuk tujuan nonkomersial sesuai ketentuan lisensi.
+
+Penggunaan komersial, seperti menjual Nano Money atau menawarkan layanan berbayar berbasis Nano Money, memerlukan izin terpisah dari pemegang hak cipta.
+
+---
+
 ## 🤝 Kontribusi & Dukungan
 
 Laporan permasalahan (*bug reports*) dan saran perbaikan fitur dipersilakan melingkupi:
