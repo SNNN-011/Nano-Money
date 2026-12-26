@@ -15,7 +15,7 @@ class ReleaseFlavorTest {
     @Test fun releaseIncludesNoticesAndProtectsDeviceData() {
         val context = RuntimeEnvironment.getApplication()
         val asset = context.assets.open("third-party-notices.txt").bufferedReader().use { it.readText() }
-        assertTrue(listOf("SQLCipher", "Fraunces", "LLVM", "Apache License", "llama.cpp").all { it in asset })
+        assertTrue(listOf("SQLCipher", "Fraunces", "LLVM", "Apache License", "ONNX Runtime").all { it in asset })
         val flags = context.applicationInfo.flags
         assertEquals(0, flags and android.content.pm.ApplicationInfo.FLAG_ALLOW_BACKUP)
     }
@@ -37,7 +37,7 @@ class ReleaseFlavorTest {
                 assertTrue(ReleasePrivacy.hasAccountDeletionPage)
                 assertNotEquals(BuildConfig.PRIVACY_POLICY_URL, BuildConfig.ACCOUNT_DELETION_URL)
                 assertEquals("prod-v3", BuildConfig.AI_POLICY)
-                assertEquals(5, BuildConfig.VERSION_CODE)
+                assertEquals(6, BuildConfig.VERSION_CODE)
                 assertEquals("https://catbit.yasin-anr.my.id/privasi/", BuildConfig.PRIVACY_POLICY_URL)
                 assertEquals("https://nano-money.yasinhacker135.workers.dev/", BuildConfig.GEMINI_BASE_URL)
             }

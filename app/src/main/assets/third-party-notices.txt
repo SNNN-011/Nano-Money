@@ -452,11 +452,10 @@ PARTICULAR PURPOSE.
 
 
 ────────────────
-llama.cpp / ggml • v1.0.0
-
+ONNX Runtime Android 1.22.0
 MIT License
 
-Copyright (c) 2023-2026 The ggml authors
+Copyright (c) Microsoft Corporation
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -477,7 +476,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-────────────────
 nlohmann/json
 
 MIT License
@@ -813,25 +811,10 @@ Apache License
 
 
 ────────────────
-Model opsional • Qwen3 v6
+IndoBERT Lite Base P2 • IndoBenchmark
+https://huggingface.co/indobenchmark/indobert-lite-base-p2
+Fine-tuning klasifikasi dan ekstraksi transaksi Indonesia, ekspor ONNX untuk Catbit.
 
-Catbit • Model pengurai transaksi lokal v6
-Pengelola modifikasi: M. Yasin Aldinar
-Model dasar: Qwen3-0.6B oleh Qwen Team
-https://huggingface.co/Qwen/Qwen3-0.6B/tree/c1899de289a04d12100db370d81485cdf75e47ca
-Lisensi model dasar: Apache License, Version 2.0 (lihat LICENSE-Qwen3-0.6B.txt).
-
-Berkas Qwen3-0.6B.Q4_K_M.gguf telah dimodifikasi. Model dilatih lanjut
-untuk mengekstrak informasi transaksi berbahasa Indonesia bagi Nano Money,
-dikonversi ke format GGUF, dan dikuantisasi menjadi Q4_K_M.
-Berkas ini bukan rilis asli atau dukungan resmi dari Qwen Team.
-Atribusi ini berlaku untuk bobot model. Tidak ada kode aplikasi, arsip pengguna,
-atau dataset pelatihan yang disertakan sebagai aset rilis ini.
-Hasil inferensi dapat salah. Periksa setiap hasil sebelum menyimpan catatan.
-Waktu pemrosesan dan penggunaan memori bergantung pada perangkat.
-
-
-────────────────
 Apache-2.0 · Conscrypt · Dagger · Error Prone · Firebase · FlatBuffers · Google Auto · Gson · Guava JDK5 · Guava JDK7 · HighwayHash · J2ObjC · JSR 250 · JSpecify · Jakarta Inject · Kotlin coroutines · SafeParcelable library · Tink · android_build · gsfclient · kotlinx_atomicfu · mobiledatadownload
 
 Apache License

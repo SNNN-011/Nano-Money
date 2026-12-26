@@ -1,181 +1,155 @@
 package com.example.data.local
 
 import android.content.Context
-import com.example.util.SecureLog
-import com.example.ui.config.Qwen3Config
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
 
 sealed class ModelState {
-    object NotDownloaded : ModelState()
-    data class Downloading(val fraction: Float, val doneBytes: Long) : ModelState()
+    data class Ready(val version: Int, val message: String = "") : ModelState()
+    data class Available(val update: ModelUpdate) : ModelState()
+    data class Downloading(val fraction: Float) : ModelState()
     object Verifying : ModelState()
-    object Ready : ModelState()
-    data class Failed(val message: String) : ModelState()
 }
 
-/**
- * Unduhan model GGUF on-demand: streaming ke file .part, resume lewat HTTP
- * Range, verifikasi SHA-256 sebelum di-rename ke nama final. File final hanya
- * ada bila checksum pernah cocok, jadi inisialisasi cukup cek ukuran.
- *
- * Sengaja tanpa WorkManager: unduhan hidup selama layar chat terbuka dan
- * bisa dilanjutkan manual (file .part dipertahankan saat gagal/batal).
- */
-class ModelDownloadManager(context: Context) {
-
-    private companion object {
-        const val TAG = "ModelDownload"
-    }
-
-    val modelFile: File = File(context.filesDir, "models/${Qwen3Config.MODEL_FILENAME}")
-    private val partFile: File = File(modelFile.parentFile, "${Qwen3Config.MODEL_FILENAME}.part")
-
-    private val _state = MutableStateFlow<ModelState>(initialState())
-    val state: StateFlow<ModelState> = _state.asStateFlow()
-
-    private val client = OkHttpClient.Builder()
-        .followSslRedirects(false)
-        .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .build()
-
-    private fun initialState(): ModelState =
-        if (modelFile.isFile && modelFile.length() == Qwen3Config.MODEL_SIZE_BYTES) ModelState.Ready else ModelState.NotDownloaded
-
-    suspend fun download() = withContext(Dispatchers.IO) {
-        if (_state.value is ModelState.Ready) return@withContext
-        if (Qwen3Config.MODEL_SHA256 == "PENDING_RELEASE" || Qwen3Config.MODEL_SIZE_BYTES <= 0L) {
-            _state.value = ModelState.Failed("Konfigurasi model belum lengkap (checksum/ukuran).")
-            return@withContext
-        }
-        modelFile.parentFile?.mkdirs()
-        val existing = partFile.length().takeIf { it in 1 until Qwen3Config.MODEL_SIZE_BYTES } ?: 0L
-        _state.value = ModelState.Downloading(0f, existing)
-
-        try {
-            if (partFile.length() != Qwen3Config.MODEL_SIZE_BYTES) {
-                val builder = Request.Builder().url(Qwen3Config.MODEL_URL)
-                if (existing > 0L) builder.header("Range", "bytes=$existing-")
-                val call = client.newCall(builder.build())
-                val cancelCall = launch(start = CoroutineStart.UNDISPATCHED) {
-                    try {
-                        awaitCancellation()
-                    } finally {
-                        call.cancel()
-                    }
-                }
-                try {
-                    call.execute().use { resp ->
-                        if (!resp.isSuccessful && resp.code != 206) {
-                            _state.value = ModelState.Failed("Server menolak unduhan (HTTP ${resp.code}).")
-                            return@withContext
-                        }
-                        val body = resp.body ?: run {
-                            _state.value = ModelState.Failed("Respons server kosong.")
-                            return@withContext
-                        }
-                        if (resp.code == 206 && !resp.header("Content-Range").orEmpty().startsWith("bytes $existing-")) {
-                            throw IOException("Posisi unduhan tidak sesuai.")
-                        }
-                        val append = resp.code == 206 && existing > 0L
-                        val start = if (append) existing else 0L
-                        val total = Qwen3Config.MODEL_SIZE_BYTES
-                        var done = start
-                        var lastReport = start
-                        body.byteStream().use { input ->
-                            FileOutputStream(partFile, append).use { out ->
-                                val buf = ByteArray(64 * 1024)
-                                while (true) {
-                                    ensureActive()
-                                    val n = input.read(buf)
-                                    if (n == -1) break
-                                    if (done + n > total) throw IOException("Ukuran model melebihi batas.")
-                                    out.write(buf, 0, n)
-                                    done += n
-                                    // Update flow tiap 256 KB supaya tidak membanjiri recomposition.
-                                    if (done - lastReport >= 256 * 1024) {
-                                        lastReport = done
-                                        _state.value = ModelState.Downloading(
-                                            (done.toFloat() / total).coerceIn(0f, 1f), done
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                } finally {
-                    cancelCall.cancel()
-                }
-            }
-
-            ensureActive()
-            if (partFile.length() != Qwen3Config.MODEL_SIZE_BYTES) {
-                throw IOException("Unduhan model belum lengkap.")
-            }
-            _state.value = ModelState.Verifying
-            val sha = sha256(partFile)
-            if (!sha.equals(Qwen3Config.MODEL_SHA256, ignoreCase = true)) {
-                partFile.delete()
-                _state.value = ModelState.Failed("Checksum tidak cocok — unduhan rusak. Silakan unduh ulang.")
-                return@withContext
-            }
-            ensureActive()
-            if (modelFile.exists()) modelFile.delete()
-            if (!partFile.renameTo(modelFile)) {
-                _state.value = ModelState.Failed("Gagal memindahkan file model.")
-                return@withContext
-            }
-            _state.value = ModelState.Ready
-        } catch (e: CancellationException) {
-            // Batal dari user: .part dipertahankan supaya bisa resume.
-            _state.value = ModelState.NotDownloaded
-            throw e
-        } catch (e: IOException) {
-            if (!coroutineContext.isActive) {
-                _state.value = ModelState.NotDownloaded
-                throw CancellationException("Unduhan dibatalkan.")
-            }
-            SecureLog.w(TAG, "Unduhan terputus.")
-            _state.value = ModelState.Failed("Koneksi terputus. Coba lagi — unduhan dilanjutkan dari bagian terakhir.")
-        } catch (e: Exception) {
-            SecureLog.e(TAG, "Unduhan model gagal.")
-            _state.value = ModelState.Failed("Unduhan model gagal. Periksa jaringan dan penyimpanan.")
+data class ModelUpdate(val version: Int, val bytes: Long, val sha256: String) {
+    companion object {
+        fun parse(json: JSONObject): ModelUpdate {
+            require(json.getString("format") == "catbit-indobert-lite-v1")
+            val update = ModelUpdate(json.getInt("version"), json.getLong("bytes"), json.getString("sha256"))
+            require(update.version > 0 && update.bytes in 1..80_000_000 &&
+                update.sha256.matches(Regex("[0-9a-f]{64}")))
+            return update
         }
     }
+}
 
-    fun deleteModel() {
-        modelFile.delete()
-        partFile.delete()
-        _state.value = ModelState.NotDownloaded
+/** Only a user action checks for updates. v1 fixes tokenizer, labels and tensor schema. */
+class ModelDownloadManager(context: Context, private val http: okhttp3.Call.Factory? = null) {
+    private val dir = File(context.noBackupFilesDir, "indobert")
+    private val client by lazy {
+        OkHttpClient.Builder().followSslRedirects(false).retryOnConnectionFailure(false)
+            .callTimeout(3,TimeUnit.MINUTES).build()
+    }
+    private val base = "https://github.com/SNNN-011/nano-money-site/releases/download/"
+    private val manifest = base + "indobert-channel-v1/manifest.json"
+    private val pattern = Regex("""v([1-9]\d*)-([a-f0-9]{64})\.onnx""")
+    private fun version(file: File?) = file?.name?.let { pattern.matchEntire(it)?.groupValues?.get(1)?.toIntOrNull() } ?: 1
+    @Volatile private var installed = dir.listFiles()?.filter { version(it) > 1 }?.maxByOrNull(::version)
+    private var verified = false
+    private val mutable = MutableStateFlow<ModelState>(ModelState.Ready(version(installed)))
+    val state = mutable.asStateFlow()
+
+    @Synchronized
+    fun current(): File? {
+        val file = installed ?: return null
+        if (!verified) {
+            val expected = pattern.matchEntire(file.name)!!.groupValues[2]
+            if (runCatching { file.inputStream().use { hash(it) } }.getOrNull() != expected) {
+                reject(file)
+                return null
+            }
+            verified = true
+        }
+        return file
     }
 
-    private fun sha256(file: File): String {
+    @Synchronized
+    fun reject(file: File) {
+        if (file != installed) return
+        file.delete()
+        installed = null
+        verified = false
+        mutable.value = ModelState.Ready(1, "Pembaruan rusak. Menggunakan model bawaan.")
+    }
+
+    private fun hash(input: java.io.InputStream): String {
         val digest = MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buf = ByteArray(128 * 1024)
-            while (true) {
-                val n = input.read(buf)
-                if (n == -1) break
-                digest.update(buf, 0, n)
-            }
+        val buffer = ByteArray(65536)
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            digest.update(buffer, 0, count)
         }
         return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private suspend fun fetch(url: String, consume: suspend (okhttp3.Response) -> Unit) = coroutineScope {
+        val call = (http ?: client).newCall(Request.Builder().url(url).build())
+        val cancel = launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) {
+            try { awaitCancellation() } finally { call.cancel() }
+        }
+        try {
+            call.execute().use { response ->
+                ensureActive()
+                if (!response.isSuccessful) throw IOException()
+                consume(response)
+            }
+        } finally { cancel.cancel() }
+    }
+
+    suspend fun download(validate: (File) -> Unit) = withContext(Dispatchers.IO) {
+        val update = (state.value as? ModelState.Available)?.update
+        mutable.value = ModelState.Verifying
+        var temporary: File? = null
+        try {
+            if (update == null) {
+                fetch(manifest) { response ->
+                    val source = requireNotNull(response.body).source()
+                    require(!source.request(8193))
+                    val next = ModelUpdate.parse(JSONObject(source.readUtf8()))
+                    mutable.value = if (next.version > version(installed)) ModelState.Available(next)
+                        else ModelState.Ready(version(installed), "Model sudah terbaru.")
+                }
+            } else {
+                dir.mkdirs()
+                val tmp = File.createTempFile("model-", ".part", dir)
+                temporary = tmp
+                fetch(base + "indobert-v" + update.version + "/nanomoney.onnx") { response ->
+                    val input = requireNotNull(response.body).byteStream()
+                    tmp.outputStream().use { output ->
+                        val buffer = ByteArray(65536)
+                        var written = 0L
+                        while (true) {
+                            ensureActive()
+                            val n = input.read(buffer)
+                            if (n < 0) break
+                            written += n
+                            require(written <= update.bytes)
+                            output.write(buffer, 0, n)
+                            mutable.value = ModelState.Downloading(written.toFloat()/update.bytes)
+                        }
+                        require(written == update.bytes)
+                        output.fd.sync()
+                    }
+                }
+                mutable.value = ModelState.Verifying
+                require(tmp.inputStream().use { hash(it) } == update.sha256)
+                validate(tmp)
+                ensureActive()
+                synchronized(this@ModelDownloadManager) {
+                    val target = File(dir, "v" + update.version + "-" + update.sha256 + ".onnx")
+                    check(tmp.renameTo(target))
+                    val previous = installed
+                    installed = target
+                    verified = true
+                    mutable.value = ModelState.Ready(update.version, "Pembaruan berhasil.")
+                    previous?.delete()
+                }
+            }
+        } catch (e: Exception) {
+            val message = if (isActive) "Pembaruan belum tersedia atau gagal. Model saat ini tetap bisa dipakai." else "Unduhan dibatalkan."
+            mutable.value = ModelState.Ready(version(installed), message)
+            ensureActive()
+        } finally {
+            temporary?.delete()
+        }
     }
 }

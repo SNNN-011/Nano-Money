@@ -31,14 +31,9 @@ Catbit kini memakai tema visual **Editorial Cream** yang terang, hangat, dan ter
 * **Kemampuan Multimodal OCR**: Unggah atau potret struk fisik Anda. AI melakukan pemindaian semantik (*Optical Character Recognition*) untuk mendeteksi item belanja dan nominal akhir secara instan.
 * **Keamanan URL Endpoint & Multi-Model**: Mendukung peralihan model AI secara aman (seperti `gemma-4-31b-it` dan `gemini-3.5-flash-lite`) tanpa membocorkan infrastruktur serverless utama Anda.
 
-### 🤖 1b. AI Lokal — Qwen3-0.6B On-Device
-* **Nama model tidak tampil di UI**: aplikasi hanya menyebut **AI Cloud** dan **AI Lokal**; nama model, ukuran file, dan detail teknis lain hanya ada di kode serta dokumentasi ini.
-* **Model khusus transaksi**: Fine-tune Qwen3-0.6B (GGUF Q4_K_M, 396,7 MB) yang dilatih hanya untuk empat field: `a` (nominal), `t` (`i`/`e`), `c` (kategori), dan `d` (deskripsi). Tanggal memakai hari saat input dan catatan memakai teks asli pesan kamu — keduanya diisi aplikasi, bukan model.
-* **Nominal lebih akurat**: Angka diambil dari teks oleh `AmountReader` (regex) bila jumlah nominal cocok dengan jumlah transaksi; model dipakai sebagai cadangan. Jadi "2 juta" terbaca `2000000`, bukan `2000`.
-* **Warm-up saat aplikasi dibuka**: Model dimuat dan prompt sistem di-prefill lebih awal (1,5 dtk setelah layar utama siap), sehingga pesan pertama hanya membayar sisa pesan user. Tanpa warm-up, pesan pertama menanggung load model ±7 dtk + prefill ±5 dtk.
-* **Privat & cepat**: Berjalan lewat binding JNI ke `llama.cpp` dengan 2 thread pada core besar. Terukur: Redmi Note 10 Pro pesan pertama **±3,9 dtk** (dari ±8,9 dtk), Redmi Note 8 Pro **±3,1 dtk**.
-* **Batas akurasi yang jujur**: Model kecil di perangkat belum seakurat AI Cloud. Model dilatih dengan kategori bawaan, jadi kategori buatan user belum dikenali dengan baik dan hasilnya sering jatuh ke kategori bawaan atau "Lainnya". Keterbatasan ini juga dinyatakan ke user di dialog info tab Chat.
-* **Model tidak dibundel**: APK tetap ringan. Model diunduh on-demand dari GitHub Releases dan diverifikasi SHA-256 sebelum dipakai. Ganti mode kapan saja lewat preferensi `ai_engine` (`gemini` / `qwen3`).
+### AI Lokal · IndoBERT Lite
+
+Catbit menyertakan model ONNX (~44,75 MB), tokenizer WordPiece, dan label kategori di APK. Pesan diproses di perangkat. Contoh: **beli bakso 15k**. Tinjau nama, nominal, tanggal dan kategori sebelum menyimpan. Model membaca satu transaksi per prediksi. Untuk beberapa transaksi, pisahkan dengan titik koma atau kirim satu per pesan.
 
 ### 📈 2. Real-Time Dashboard & Batas Anggaran (Budgets)
 * **Glow Metric Cards**: Panel informasi dinamis yang memetakan akumulasi saldo, total pendapatan, dan total pengeluaran secara akurat dalam rupiah.
@@ -87,7 +82,7 @@ Catbit diimplementasikan menggunakan arsitektur modular yang direkomendasikan Go
 | **Data Engine** | Room + SQLCipher | Room untuk storage modular dengan validasi query waktu compile, SQLCipher untuk enkripsi database. |
 | **API Client** | Retrofit 2 & OkHttp3 | Pengiriman data terstruktur dengan interceptor header dinamis. |
 | **AI Cloud** | Cloudflare Worker | Pengaturan provider, kuota, dan persetujuan pengguna. |
-| **AI Lokal** | llama.cpp via JNI (C++) + Qwen3-0.6B GGUF | Engine on-device; model diunduh on-demand dan diverifikasi SHA-256. |
+| **AI Lokal** | ONNX Runtime Android | IndoBERT Lite, ekstraksi nominal dan klasifikasi transaksi. |
 | **Cloud Sync** | Firebase Auth + Firestore | Sinkronisasi antar perangkat dan proteksi biometrik. |
 | **Asynchronous** | StateFlow & SharedFlow | Mekanisme transmisi status reaktif antara UI dan ViewModel. |
 | **Background Work** | WorkManager | Menjadwalkan sinkronisasi dan pencadangan terjadwal. |
@@ -95,12 +90,11 @@ Catbit diimplementasikan menggunakan arsitektur modular yang direkomendasikan Go
 ```
 📁 app/src/
 ├── main/
-│   ├── cpp/                  # nanomoney_llm.cpp — binding JNI ke llama.cpp
 │   └── java/com/example/
 │       ├── data/             # Room Entity/DAO/Database, Repositori, model AI
-│       │   └── local/        # Qwen3Engine.kt, ModelDownloadManager.kt (unduh + verifikasi SHA)
-│       ├── domain/           # Qwen3Prompt.kt, Qwen3TransactionParser.kt, AmountReader.kt
-│       ├── ui/               # Compose per-tab + config/Qwen3Config.kt (URL/SHA model)
+│       │   └── local/        # IndoBertEngine.kt, ModelDownloadManager.kt (unduh + verifikasi SHA)
+│       ├── domain/           # AmountReader.kt
+│       ├── ui/               # Compose per-tab + config/LocalAiConfig.kt
 │       ├── util/             # BackupHelper, FirebaseSyncHelper, security check
 │       └── worker/           # SyncWorker sinkronisasi terjadwal
 └── test/java/com/example/    # tes parser, prompt, AmountReader, sanitizer
@@ -136,34 +130,24 @@ Simpan kunci provider di Worker. Android mengambil alamat Worker dari properti p
 3. **Konfigurasi AI Cloud**:
    Gunakan `.env.example` sebagai referensi pengaturan publik di `local.properties`. Simpan kunci provider di Cloudflare Worker. Untuk staging privat, salin `cloudflare-worker/wrangler.deepseek-staging.example.toml` ke `cloudflare-worker/wrangler.deepseek-staging.toml` dan isi `TESTER_SHA256` secara lokal.
 4. **Firebase**. Simpan konfigurasi asli aplikasi produksi di `app/google-services.json` dan staging di `app/src/staging/google-services.json`. Keduanya diabaikan Git. Jangan memakai file contoh atau mencampur project ID.
-5. **Model lokal opsional**. Pengguna memilih unduh di Chat (sekitar 397 MB). Ukuran dan SHA-256 diperiksa sebelum dipakai. Untuk produksi, siapkan aset yang diizinkan di repo situs publik sesuai panduan. Tautan repo privat tidak dapat digunakan pengguna umum.
+5. **AI Lokal**. Aset bawaan ada di `app/src/main/assets/indobert/`. Pembaruan bersifat opsional.
 6. **Build & Run**. Pilih `stagingDebug` untuk uji berdampingan. Varian `productionRelease` tidak ditandatangani secara default.
    Hubungkan ponsel Android Anda atau aktifkan Emulator bawaan Studio, tekan **Run (Shift + F10)** untuk mendeploy aplikasi.
 
 ---
 
-## 📊 Benchmark & Evaluasi AI Lokal
+## Pembaruan IndoBERT Lite
 
-Angka dari `logcat` pada APK debug, model v6. Warm-up berjalan otomatis 1,5 dtk setelah aplikasi dibuka; kolom "pesan pertama" adalah sisa kerja model setelah warm-up.
+Di Chat, buka pemilih AI, pilih AI Lokal dan tekan **Cek pembaruan model**. GitHub menerima permintaan pemeriksaan versi. Unduhan bobot memerlukan ketukan kedua setelah ukuran tampil. Versi bawaan tetap tersedia jika unduhan gagal. Tidak ada pemeriksaan otomatis saat aplikasi dibuka.
 
-| Skenario | Token | Redmi Note 10 Pro (732G) | Redmi Note 8 Pro (G90T) |
-| :--- | :--- | :--- | :--- |
-| Warm-up (load model + prefill sistem) | 354–376 | 14,3 s | 8,6–10,1 s |
-| Cache prefix saat pesan asli | — | 347/360 | 369/382 |
-| Pesan pertama sesudah warm-up | 29–33 | 0,83 s + 3,09 s ≈ **3,9 s** | 0,57 s + 2,52 s ≈ **3,1 s** |
-| Warm transaksi tunggal | 29–30 | 3,6–4,0 s | — |
-| Warm multi-transaksi | 35 | 4,1 s | — |
+Untuk pengelola repo situs `SNNN-011/nano-money-site`:
 
-Kecepatan decode berbeda antar perangkat (10 Pro ~8–9 tok/dtk, 8 Pro ~13 tok/dtk), jadi setelah warm-up pun waktu jawaban tetap ditentukan panjang keluaran model. Warm-up juga hanya mempercepat pesan pertama.
+1. Pertahankan tokenizer, label, batas 32 token, input int64 `input_ids` dan `attention_mask`, keluaran float `classes` [1,22] dan `spans` [1,N,2]. Uji akurasi model baru sebelum menerbitkan. Perubahan kontrak memerlukan APK baru.
+2. Taruh `nanomoney.onnx`, `tokenizer.json`, dan `labels.json` dalam satu folder. Jalankan `python tools/indobert_manifest.py FOLDER 2`. Gunakan nomor versi yang terus naik mulai dari 2.
+3. Unggah hanya bobot `nanomoney.onnx` sebagai aset GitHub Release bertag `indobert-v2` (sesuaikan angka). Setelah tersedia, perbarui aset `manifest.json` pada tag tetap `indobert-channel-v1`. Kedua rilis harus dapat dibaca pengguna aplikasi. Lindungi akses tulis repo karena manifest dan bobot berasal dari sumber yang sama.
+4. Aplikasi memeriksa panjang, SHA-256 dan hasil uji transaksi sebelum memasang berkas. Untuk menarik versi bermasalah, terbitkan bobot yang telah diuji dengan nomor lebih tinggi.
 
-Evaluasi holdout 400 sample: JSON valid **100%**, nominal **98,66%**, arah uang **98,21%**, kategori **94,87%**, deskripsi **87,28%**, exact match **77,75%**. Rata-rata generasi 32 token (v5: ~58 token).
-
-Reproduksi di Kaggle:
-* [Kernel training v6](https://www.kaggle.com/code/yasin154645/nanomoney-sft-v6-train)
-* [Kernel evaluasi v6](https://www.kaggle.com/code/yasin154645/nanomoney-v6-eval) — berisi `eval_report_v6.json` dan prediksi per sample
-* [Dataset v6](https://www.kaggle.com/datasets/yasin154645/nanomoney-sft-v6)
-
----
+Model berasal dari [IndoBERT Lite Base P2](https://huggingface.co/indobenchmark/indobert-lite-base-p2/tree/e65a8f16078d5e4622e1df53204c2acd12e3074f) yang dilatih lanjut untuk ekstraksi transaksi dan diekspor ke ONNX.
 
 ## Lisensi
 
