@@ -87,7 +87,7 @@ fun PinScreen(
         step == 1 && mode == PinMode.SETUP -> "Konfirmasi PIN"
         else -> "Masukkan PIN"
     }
-    val resolvedSubtitle = if (isVerifying) "Memeriksa PIN" else (subtitle ?: when {
+    val resolvedSubtitle = if (isVerifying && mode == PinMode.SETUP && step == 1) "Menyimpan PIN" else if (isVerifying) "Memeriksa PIN" else (subtitle ?: when {
         isUnlock -> "Masukkan PIN untuk membuka aplikasi"
         isChange -> "Verifikasi PIN lama sebelum mengganti"
         step == 0 -> "PIN 4-6 digit"
@@ -118,7 +118,7 @@ fun PinScreen(
                 .offset(x = shakeOffset.value.dp)
                 .padding(horizontal = if (embedded) 0.dp else Spacing.xxl)
         ) {
-            Eyebrow(text = "Nano Money")
+            Eyebrow(text = "Catbit")
 
             Text(
                 text = resolvedTitle,
@@ -233,6 +233,7 @@ fun PinScreen(
                         }
                         step == 1 && mode == PinMode.SETUP -> {
                             if (currentInput == firstPin) {
+                                isVerifying = true
                                 onSuccess(firstPin)
                             } else {
                                 error = "PIN tidak cocok. Ulangi dari awal."
@@ -406,6 +407,7 @@ fun PinSetupDialog(
     onPinSet: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     // Kalau PIN sudah ada, verifikasi PIN lama dulu.
     var oldPinVerified by remember { mutableStateOf(!PinUtils.hasPin(context)) }
 
@@ -421,8 +423,14 @@ fun PinSetupDialog(
             PinScreen(
                 mode = PinMode.SETUP,
                 onSuccess = { newPin ->
-                    PinUtils.savePin(context, newPin)
-                    onPinSet()
+                    // Hash PBKDF2 berjalan detik-an di HP kelas menengah; di main
+                    // thread ini yang memicu dialog ANR "isn't responding".
+                    scope.launch {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            PinUtils.savePin(context, newPin)
+                        }
+                        onPinSet()
+                    }
                 },
                 onBack = onDismiss,
                 embedded = true
@@ -444,11 +452,16 @@ fun PinUnlockScreen(
     onUnlocked: () -> Unit,
     onExit: () -> Unit
 ) {
-    PinScreen(
-        mode = PinMode.UNLOCK,
-        onSuccess = { onUnlocked() },
-        onBack = onExit
-    )
+    // Samakan dengan dialog PIN di tab Simpan: bingkai kartu yang sama,
+    // isi embedded. Dismiss dialog (back/tap luar) = keluar, seperti Batal.
+    PinDialogFrame(onDismiss = onExit) {
+        PinScreen(
+            mode = PinMode.UNLOCK,
+            onSuccess = { onUnlocked() },
+            onBack = onExit,
+            embedded = true
+        )
+    }
 }
 
 /** H3: format sisa lockout jadi mm:ss (pembulatan ke atas). */
@@ -472,14 +485,15 @@ fun PinDisableDialog(
         PinScreen(
             mode = PinMode.CHANGE_OLD,
             subtitle = "Verifikasi PIN lama untuk menonaktifkan PIN",
-            onSuccess = { pin ->
-                // PinScreen sudah memverifikasi; disablePinIfVerified adalah pagar kedua
-                // di PinUtils. Dijalankan di IO agar hash PBKDF2 tidak nge-jank main thread.
+            onSuccess = {
+                // PinScreen mode CHANGE_OLD sudah memverifikasi PIN ini — jangan
+                // hash ulang hanya untuk mematikan (dulu disablePinIfVerified
+                // memverifikasi sekali lagi sehingga terasa dua kali lebih lama).
                 scope.launch {
-                    val disabled = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        PinUtils.disablePinIfVerified(context, pin)
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        PinUtils.disablePin(context)
                     }
-                    if (disabled) onPinDisabled() else onDismiss()
+                    onPinDisabled()
                 }
             },
             onBack = onDismiss,

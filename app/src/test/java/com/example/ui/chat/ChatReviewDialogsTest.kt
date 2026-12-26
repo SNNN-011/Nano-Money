@@ -97,6 +97,27 @@ class ChatReviewDialogsTest {
     }
 
     @Test
+    fun tanpa_cloud_hanya_mode_lokal_yang_ditawarkan_dan_model_tidak_diunduh_otomatis() {
+        val actions = mutableListOf<String>()
+        compose.setContent {
+            MyApplicationTheme(darkTheme = false) {
+                NanoAiModeDialog(
+                    engineMode = Qwen3Config.ENGINE_QWEN3,
+                    modelState = ModelState.NotDownloaded,
+                    cloudAvailable = false,
+                    onSelect = { actions.add(it) },
+                    onDownload = { actions.add("unduh") },
+                    onCancelDownload = {},
+                    onDismiss = {}
+                )
+            }
+        }
+        compose.onNodeWithText("AI Cloud").assertDoesNotExist()
+        compose.onNodeWithText("AI Lokal").assertIsSelected()
+        compose.runOnIdle { assertEquals(emptyList<String>(), actions) }
+    }
+
+    @Test
     fun tombol_info_memisahkan_pemilihan_mode_dari_unduhan() {
         val actions = mutableListOf<String>()
         compose.setContent {

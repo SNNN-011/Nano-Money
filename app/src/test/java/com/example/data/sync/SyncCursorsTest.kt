@@ -35,6 +35,16 @@ class SyncCursorsTest {
     }
 
     @Test
+    fun buku_lokal_hanya_diizinkan_untuk_uid_yang_terikat() {
+        assertTrue(SyncCursors.isAccountAllowed(context, "uid-a"))
+        SyncCursors.setLastUid(context, "uid-a")
+
+        assertTrue(SyncCursors.isAccountAllowed(context, "uid-a"))
+        assertFalse(SyncCursors.isAccountAllowed(context, "uid-b"))
+        assertEquals("uid-a", SyncCursors.getLastUid(context))
+    }
+
+    @Test
     fun reset_ganti_akun_menghapus_kursor_flag_dan_tombstone() {
         SyncCursors.set(context, "financial_records", 123L)
         SyncCursors.markAdopted(context, "financial_records")

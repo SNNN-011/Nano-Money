@@ -13,7 +13,13 @@ object PinUtils {
     private const val KEY_ENABLED = "pin_enabled"
     private const val KEY_FAILED_COUNT = "pin_failed_count" // H3: gagal berurutan
     private const val KEY_LOCK_UNTIL = "pin_lock_until"     // H3: epoch ms
-    private const val PBKDF2_ITERATIONS = 310_000 // OWASP 2023 recommendation for PBKDF2WithHmacSHA256
+    // 310k terukur 3,5-7 detik per hash di Helio G95 (build debug) — terlalu
+    // lama untuk unlock HP. 100k menargetkan ~1-2 detik di perangkat yang sama;
+    // jumlah iterasi disimpan per hash agar bisa diturunkan lagi nanti tanpa
+    // menginvalidasi PIN lama (hash lama tanpa pref ini memakai legacy 310k).
+    private const val PBKDF2_ITERATIONS = 100_000
+    private const val LEGACY_PBKDF2_ITERATIONS = 310_000
+    private const val KEY_ITERATIONS = "pin_iterations"
     private const val PBKDF2_KEY_LENGTH = 256
 
     // Plain SharedPreferences — PIN sudah one-way hash (PBKDF2 + salt),
@@ -27,9 +33,9 @@ object PinUtils {
         return Base64.getEncoder().encodeToString(salt)
     }
 
-    fun hashPin(pin: String, salt: String): String {
+    fun hashPin(pin: String, salt: String, iterations: Int = PBKDF2_ITERATIONS): String {
         val saltBytes = Base64.getDecoder().decode(salt)
-        val spec = PBEKeySpec(pin.toCharArray(), saltBytes, PBKDF2_ITERATIONS, PBKDF2_KEY_LENGTH)
+        val spec = PBEKeySpec(pin.toCharArray(), saltBytes, iterations, PBKDF2_KEY_LENGTH)
         val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
         val hash = factory.generateSecret(spec).encoded
         spec.clearPassword()
@@ -42,6 +48,7 @@ object PinUtils {
         prefs(context).edit().apply {
             putString(KEY_HASH, hash)
             putString(KEY_SALT, salt)
+            putInt(KEY_ITERATIONS, PBKDF2_ITERATIONS)
             putBoolean(KEY_ENABLED, true)
             remove(KEY_FAILED_COUNT) // H3: PIN baru = hitungan gagal direset
             remove(KEY_LOCK_UNTIL)
@@ -74,7 +81,8 @@ object PinUtils {
         val salt = p.getString(KEY_SALT, null)
         SecureLog.d("PinUtils", "verifyPin: hasHash=${storedHash != null}, hasSalt=${salt != null}")
         if (storedHash == null || salt == null) return false
-        val computed = hashPin(pin, salt)
+        val storedIterations = p.getInt(KEY_ITERATIONS, LEGACY_PBKDF2_ITERATIONS)
+        val computed = hashPin(pin, salt, storedIterations)
         val match = java.security.MessageDigest.isEqual(
             storedHash.toByteArray(Charsets.UTF_8),
             computed.toByteArray(Charsets.UTF_8)
@@ -107,6 +115,7 @@ object PinUtils {
         prefs(context).edit().apply {
             remove(KEY_HASH)
             remove(KEY_SALT)
+            remove(KEY_ITERATIONS)
             putBoolean(KEY_ENABLED, false)
             remove(KEY_FAILED_COUNT) // H3: bersihkan status lockout
             remove(KEY_LOCK_UNTIL)

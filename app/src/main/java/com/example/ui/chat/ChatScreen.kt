@@ -1,4 +1,4 @@
-﻿package com.example.ui.chat
+package com.example.ui.chat
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
@@ -69,7 +69,10 @@ import com.example.ui.util.CategoryIconMapper
 import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.common.api.ApiException
 import android.widget.Toast
+import com.example.data.remote.CloudRoutes
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.example.util.FirebaseSyncHelper
 import com.example.data.remote.ExtractionResult
 import com.example.ui.common.BerandaCategoryPicker
@@ -114,11 +117,11 @@ private fun ChatScreenContent(
     // daftar pesan (dulu keduanya bisa berbeda).
     val isAiProcessing by viewModel.isAiProcessing.collectAsState()
     val focusManager = LocalFocusManager.current
-    var inputText by rememberSaveable { mutableStateOf("") }
+    val signedInUid by viewModel.signedInUid.collectAsState()
+    var inputText by rememberSaveable(signedInUid) { mutableStateOf("") }
     val listState = rememberLazyListState()
 
     val context = LocalContext.current
-    var isLoggedIn by rememberSaveable { mutableStateOf(FirebaseSyncHelper.isUserSignedIn()) }
     val coroutineScope = rememberCoroutineScope()
     
     val googleSignInLauncher = rememberLauncherForActivityResult(
@@ -131,7 +134,6 @@ private fun ChatScreenContent(
                 coroutineScope.launch {
                     val firebaseResult = FirebaseSyncHelper.signInWithGoogleInFirebase(context, account)
                     if (firebaseResult.isSuccess) {
-                        isLoggedIn = true
                         Toast.makeText(context, "Berhasil masuk untuk fitur AI!", Toast.LENGTH_SHORT).show()
                         FirebaseSyncHelper.syncFinancialRecordsWithFirestore(context)
                     } else {
@@ -151,7 +153,7 @@ private fun ChatScreenContent(
         }
     }
 
-    if (!isLoggedIn) {
+    if (signedInUid == null) {
         Column(
             modifier = modifier
                 .fillMaxSize()
@@ -188,17 +190,59 @@ private fun ChatScreenContent(
                 modifier = Modifier.fillMaxWidth(),
                 expanded = true
             )
+            if (com.example.util.ReleasePrivacy.hasPrivacyPolicy) {
+                TextButton(onClick = { com.example.util.ReleasePrivacy.openPrivacyPolicy(context) }) {
+                    Text("Kebijakan Privasi", color = InkMuted)
+                }
+            }
         }
         return
     }
 
-    var showSourceSelector by rememberSaveable { mutableStateOf(false) }
+    var showSourceSelector by rememberSaveable(signedInUid) { mutableStateOf(false) }
     var showPendingDatePicker by rememberSaveable { mutableStateOf(false) }
     var showReceiptDatePicker by rememberSaveable { mutableStateOf(false) }
     var showModelInfo by rememberSaveable { mutableStateOf(false) }
+    var showAiCloudConsent by remember(signedInUid) { mutableStateOf(false) }
+    var pendingCloudAction by remember(signedInUid) { mutableStateOf<(() -> Unit)?>(null) }
+    var consentRefresh by remember { mutableIntStateOf(0) }
 
     val engineMode by viewModel.engineMode.collectAsState()
     val modelState by viewModel.modelState.collectAsState()
+    val hasCloudConsent = remember(consentRefresh, signedInUid) { viewModel.hasAiCloudConsent() }
+    val cloudProviders = viewModel.aiCloudProviderNames()
+    var checking by remember(signedInUid) { mutableStateOf(false) }
+    // Restore the visible route after a cold start. Consent is rechecked at each cloud action.
+    LaunchedEffect(signedInUid) {
+        checking = true
+        try {
+            viewModel.refreshConsent(requireNotNull(signedInUid))
+            consentRefresh++
+        } finally { checking = false }
+    }
+    var shownPolicy by remember(signedInUid) { mutableStateOf("") }
+    val uid = requireNotNull(signedInUid)
+    val runWithCloudConsent: (() -> Unit) -> Unit = { action ->
+        if (!checking && !showAiCloudConsent) {
+            checking = true
+            coroutineScope.launch {
+                try {
+                    val available = viewModel.refreshConsent(uid)
+                    if (viewModel.signedInUid.value != uid) return@launch
+                    consentRefresh++
+                    when {
+                        !available -> Toast.makeText(context, "AI Cloud belum tersedia. Periksa koneksi dan coba lagi nanti.", Toast.LENGTH_LONG).show()
+                        viewModel.hasAiCloudConsent() -> action()
+                        else -> {
+                            shownPolicy = CloudRoutes.identity(uid)
+                            pendingCloudAction = action
+                            showAiCloudConsent = true
+                        }
+                    }
+                } finally { checking = false }
+            }
+        }
+    }
 
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicturePreview()
@@ -224,59 +268,61 @@ private fun ChatScreenContent(
         }
     }
 
+    var decodingReceipt by remember(signedInUid) { mutableStateOf(false) }
     val imagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
-        uri?.let {
-            try {
-                val bitmap = if (Build.VERSION.SDK_INT < 28) {
-                    val maxDimension = 2048
-                    val boundsOptions = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    context.contentResolver.openInputStream(it)?.use { stream ->
-                        android.graphics.BitmapFactory.decodeStream(stream, null, boundsOptions)
-                    }
-                    var sampleSize = 1
-                    val w = boundsOptions.outWidth
-                    val h = boundsOptions.outHeight
-                    if (w > 0 && h > 0) {
-                        while (w / sampleSize > maxDimension || h / sampleSize > maxDimension) {
-                            sampleSize *= 2
+        uri?.let { selected ->
+            decodingReceipt = true
+            coroutineScope.launch {
+                try {
+                    val bitmap = withContext(Dispatchers.IO) {
+                        if (Build.VERSION.SDK_INT < 28) {
+                            val maxDimension = 2048
+                            val boundsOptions = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                            context.contentResolver.openInputStream(selected)?.use { stream ->
+                                android.graphics.BitmapFactory.decodeStream(stream, null, boundsOptions)
+                            }
+                            var sampleSize = 1
+                            val w = boundsOptions.outWidth
+                            val h = boundsOptions.outHeight
+                            if (w > 0 && h > 0) {
+                                while (w / sampleSize > maxDimension || h / sampleSize > maxDimension) {
+                                    sampleSize *= 2
+                                }
+                            }
+                            val decodeOptions = android.graphics.BitmapFactory.Options().apply {
+                                inSampleSize = sampleSize
+                                inPreferredConfig = Bitmap.Config.ARGB_8888
+                            }
+                            context.contentResolver.openInputStream(selected)?.use { stream ->
+                                android.graphics.BitmapFactory.decodeStream(stream, null, decodeOptions)
+                            } ?: throw IllegalStateException("Gagal memuat gambar.")
+                        } else {
+                            val source = ImageDecoder.createSource(context.contentResolver, selected)
+                            ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                                val maxDimension = 2048
+                                val scale = minOf(
+                                    maxDimension / info.size.width.toFloat(),
+                                    maxDimension / info.size.height.toFloat(),
+                                    1f
+                                )
+                                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                                decoder.setTargetSize(
+                                    (info.size.width * scale).toInt().coerceAtLeast(1),
+                                    (info.size.height * scale).toInt().coerceAtLeast(1)
+                                )
+                            }
                         }
                     }
-                    val decodeOptions = android.graphics.BitmapFactory.Options().apply { inSampleSize = sampleSize }
-                    context.contentResolver.openInputStream(it)?.use { stream ->
-                        android.graphics.BitmapFactory.decodeStream(stream, null, decodeOptions)
-                    } ?: throw IllegalStateException("Gagal memuat gambar.")
-                } else {
-                    val source = ImageDecoder.createSource(context.contentResolver, it)
-                    ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-                        val maxDimension = 2048
-                        val scale = minOf(
-                            maxDimension / info.size.width.toFloat(),
-                            maxDimension / info.size.height.toFloat(),
-                            1f
-                        )
-                        decoder.setTargetSize(
-                            (info.size.width * scale).toInt(),
-                            (info.size.height * scale).toInt()
-                        )
-                    }
+                    viewModel.scanReceipt(bitmap)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    com.example.util.SecureLog.e("ChatScreen", "Gagal membuka foto struk", e)
+                } finally {
+                    decodingReceipt = false
                 }
-                val maxDimension = 2048
-                val scale = minOf(
-                    maxDimension / bitmap.width.toFloat(),
-                    maxDimension / bitmap.height.toFloat(),
-                    1f
-                )
-                val scaledBitmap = if (scale < 1f) {
-                    Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).toInt(), (bitmap.height * scale).toInt(), true)
-                } else {
-                    bitmap
-                }
-                val softwareBitmap = scaledBitmap.copy(Bitmap.Config.ARGB_8888, false)
-                viewModel.scanReceipt(softwareBitmap)
-            } catch (e: Exception) {
-                e.printStackTrace()
             }
         }
     }
@@ -284,11 +330,44 @@ private fun ChatScreenContent(
     if (showModelInfo) {
         NanoAiModeDialog(
             engineMode = engineMode,
+            cloudAvailable = viewModel.isAiCloudAvailable(),
             modelState = modelState,
             onSelect = viewModel::setEngine,
             onDownload = viewModel::downloadModel,
             onCancelDownload = viewModel::cancelDownload,
             onDismiss = { showModelInfo = false }
+        )
+    }
+
+    if (showAiCloudConsent) {
+        AiCloudConsentDialog(
+            providerNames = cloudProviders,
+            notice = CloudRoutes.current(uid)?.notice.orEmpty(),
+            onAllow = {
+                if (!checking) {
+                    val action = pendingCloudAction
+                    val expectedPolicy = shownPolicy
+                    pendingCloudAction = null
+                    showAiCloudConsent = false
+                    checking = true
+                    coroutineScope.launch {
+                        try {
+                            val saved = viewModel.grantCloud(uid, expectedPolicy)
+                            consentRefresh++
+                            if (saved && expectedPolicy == CloudRoutes.identity(uid) &&
+                                viewModel.signedInUid.value == uid && viewModel.hasAiCloudConsent()) {
+                                action?.invoke()
+                            } else {
+                                Toast.makeText(context, "Izin belum dikonfirmasi server. Transaksi tidak dikirim.", Toast.LENGTH_LONG).show()
+                            }
+                        } finally { checking = false }
+                    }
+                }
+            },
+            onCancel = {
+                showAiCloudConsent = false
+                pendingCloudAction = null
+            }
         )
     }
 
@@ -359,10 +438,22 @@ private fun ChatScreenContent(
 
     val hasPending = pendingConfirmation != null || pendingReceiptConfirmation != null
     val reviewingReceipt = pendingConfirmation == null && pendingReceiptConfirmation != null
-    val composerEnabled = !hasPending && !isAiProcessing
+    val composerEnabled = !hasPending && !isAiProcessing && !checking && !decodingReceipt
     val openPhotoDialog: () -> Unit = {
         focusManager.clearFocus()
-        showSourceSelector = true
+        runWithCloudConsent { showSourceSelector = true }
+    }
+
+    val submitText: () -> Unit = {
+        if (inputText.trim().isNotEmpty() && composerEnabled) {
+            val text = inputText
+            val send = {
+                viewModel.sendMessage(text)
+                inputText = ""
+                focusManager.clearFocus()
+            }
+            if (engineMode == Qwen3Config.ENGINE_QWEN3) send() else runWithCloudConsent(send)
+        }
     }
 
     Scaffold(
@@ -394,16 +485,18 @@ private fun ChatScreenContent(
                     HairlineDivider()
                 } else {
                     NanoTabHeader(title = "Chat")
+                    val usingLocalAi = engineMode == Qwen3Config.ENGINE_QWEN3
+                    val cloudAvailable = viewModel.isAiCloudAvailable()
+                    val ready = if (usingLocalAi) modelState is ModelState.Ready else cloudAvailable && hasCloudConsent
                     val status = when {
-                        engineMode != Qwen3Config.ENGINE_QWEN3 -> "Aktif dan siap membantu"
-                        modelState is ModelState.Ready -> "AI lokal siap"
-                        else -> "AI lokal: model belum siap"
+                        usingLocalAi && ready -> "AI lokal siap"
+                        usingLocalAi -> "AI lokal belum siap"
+                        checking -> "Memeriksa penyedia…"
+                        !cloudAvailable -> "AI Cloud belum tersedia"
+                        !hasCloudConsent -> "AI Cloud menunggu izin"
+                        else -> cloudProviders.firstOrNull() ?: "AI Cloud siap"
                     }
-                    val statusColor = if (engineMode == Qwen3Config.ENGINE_QWEN3 && modelState !is ModelState.Ready) {
-                        InkMuted
-                    } else {
-                        ForestGreen
-                    }
+                    val statusColor = if (ready) ForestGreen else InkMuted
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.md),
                         verticalAlignment = Alignment.CenterVertically,
@@ -417,7 +510,7 @@ private fun ChatScreenContent(
                                 modifier = Modifier.size(20.dp))
                         }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                            Text("Nano AI", style = MaterialTheme.typography.titleMedium, color = Ink)
+                            Text("Catbit AI", style = MaterialTheme.typography.titleMedium, color = Ink)
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
@@ -430,7 +523,40 @@ private fun ChatScreenContent(
                             focusManager.clearFocus()
                             showModelInfo = true
                         }, modifier = Modifier.testTag("nano_ai_info_button")) {
-                            Icon(Icons.Outlined.Info, contentDescription = "Info Nano AI", tint = InkMuted)
+                            Icon(Icons.Outlined.Info, contentDescription = "Info Catbit AI", tint = InkMuted)
+                        }
+                    }
+                    val pendingRevoke = viewModel.withdrawalPending(uid)
+                    val canWithdraw = viewModel.canWithdraw(uid)
+                    if (cloudAvailable || canWithdraw) {
+                        TextButton(
+                            onClick = {
+                                if (canWithdraw) {
+                                    pendingCloudAction = null
+                                    val blocked = viewModel.blockCloud(uid)
+                                    consentRefresh++
+                                    checking = true
+                                    coroutineScope.launch {
+                                        try {
+                                            val synced = blocked && viewModel.syncWithdrawal(uid)
+                                            consentRefresh++
+                                            val message = if (synced) "Izin AI Cloud dicabut."
+                                                else "AI diblokir di HP ini. Buka Chat saat online untuk menyelesaikan pencabutan."
+                                            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                                        } finally { checking = false }
+                                    }
+                                } else {
+                                    runWithCloudConsent {}
+                                }
+                            },
+                            enabled = !checking && !isAiProcessing,
+                            modifier = Modifier.align(Alignment.End).testTag("ai_cloud_consent_button")
+                        ) {
+                            Text(when {
+                                pendingRevoke -> "Sinkronkan pencabutan izin"
+                                canWithdraw -> "Cabut izin AI Cloud"
+                                else -> "Izin AI Cloud"
+                            }, color = InkMuted)
                         }
                     }
                     HairlineDivider()
@@ -452,6 +578,15 @@ private fun ChatScreenContent(
                         )
                     }
                     HairlineDivider()
+                    val saveError by viewModel.receiptSaveError.collectAsState()
+                    saveError?.let {
+                        Text(
+                            text = it,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm)
+                        )
+                    }
                     val count = receipt.grouped.count { it.amount > 0 }
                     ConfirmFooter(
                         onCancel = viewModel::cancelPendingReceipt,
@@ -467,8 +602,12 @@ private fun ChatScreenContent(
                     isAiProcessing = isAiProcessing,
                     listState = listState,
                     onCancelProcessing = viewModel::cancelAiProcessing,
-                    onRetryMessage = viewModel::retryMessage,
+                    onRetryMessage = { failed ->
+                        val retry = { viewModel.retryMessage(failed) }
+                        if (engineMode == Qwen3Config.ENGINE_QWEN3) retry() else runWithCloudConsent(retry)
+                    },
                     onChooseReceiptPhoto = openPhotoDialog,
+                    cloudAvailable = viewModel.isAiCloudAvailable(),
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -485,7 +624,7 @@ private fun ChatScreenContent(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
                 ) {
-                    IconButton(
+                    if (viewModel.isAiCloudAvailable()) IconButton(
                         onClick = openPhotoDialog,
                         enabled = composerEnabled,
                         modifier = Modifier
@@ -506,7 +645,7 @@ private fun ChatScreenContent(
                         onValueChange = { inputText = it },
                         enabled = composerEnabled,
                         placeholder = {
-                            val isScanning = messages.any { it is ChatMessage.ScanningReceiptIndicator }
+                            val isScanning = decodingReceipt || messages.any { it is ChatMessage.ScanningReceiptIndicator }
                             val placeholderText = when {
                                 isAiProcessing && isScanning -> "Menganalisis struk"
                                 isAiProcessing -> "AI sedang memproses"
@@ -530,24 +669,12 @@ private fun ChatScreenContent(
                             imeAction = ImeAction.Send
                         ),
                         keyboardActions = KeyboardActions(
-                            onSend = {
-                                if (inputText.trim().isNotEmpty() && composerEnabled) {
-                                    viewModel.sendMessage(inputText)
-                                    inputText = ""
-                                    focusManager.clearFocus()
-                                }
-                            }
+                            onSend = { submitText() }
                         )
                     )
 
                     IconButton(
-                        onClick = {
-                            if (inputText.trim().isNotEmpty() && composerEnabled) {
-                                viewModel.sendMessage(inputText)
-                                inputText = ""
-                                focusManager.clearFocus()
-                            }
-                        },
+                        onClick = { submitText() },
                         modifier = Modifier
                             .size(48.dp)
                             .clip(RoundedCornerShape(CornerRadius.md))
@@ -580,9 +707,89 @@ private fun ChatScreenContent(
 
 
 @Composable
+private fun AiCloudConsentDialog(
+    providerNames: List<String>,
+    notice: List<String>,
+    onAllow: () -> Unit,
+    onCancel: () -> Unit
+) {
+    val context = LocalContext.current
+    EditorialDialog(onDismissRequest = onCancel) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(CornerRadius.lg),
+            colors = CardDefaults.cardColors(containerColor = CreamRaised),
+            border = BorderStroke(1.dp, Hairline)
+        ) {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()).padding(Spacing.card),
+                verticalArrangement = Arrangement.spacedBy(Spacing.md)
+            ) {
+                Text(
+                    "Izinkan AI Cloud?",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = Ink,
+                    modifier = Modifier.semantics { heading() }
+                )
+                Text(
+                    "Catbit akan mengirim teks transaksi, konteks klarifikasi, dan kategori yang relevan. " +
+                        "Foto struk diproses di cloud meski mode teks lokal dipilih. Tutupi data pribadi dan nomor rekening sebelum mengirim.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Ink
+                )
+                Text(
+                    "Cloudflare Worker meneruskan data ke penyedia AI berikut.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = InkMuted
+                )
+                Text(
+                    providerNames.joinToString(", "),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = Ink
+                )
+                Text(
+                    "Data dapat diproses di luar Indonesia. Hasil AI dapat salah dan bukan nasihat keuangan. " +
+                        "Periksa sebelum menyimpan. Izin berlaku untuk akun, penyedia, model, dan kebijakan ini. Cabut kapan saja dari Chat.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = InkMuted
+                )
+                if (com.example.BuildConfig.FLAVOR == "staging") {
+                    Text("Staging 18+ · Gunakan contoh buatan saja. Permintaan memakai saldo pengelola. Jangan kirim struk asli atau kategori pribadi.", color = Ink)
+                }
+                if (com.example.BuildConfig.FLAVOR == "production") {
+                    Text("Persetujuan bersifat sukarela dan berlaku maksimal 12 bulan. Server menyimpan bukti per akun berupa versi kebijakan, waktu izin, serta waktu dan alasan berakhirnya izin. Riwayat dihapus setelah 90 hari. Bukti tidak memuat isi chat, foto atau transaksi. Cabut izin dari Chat. Jika offline, buka kembali Chat saat terhubung untuk menyinkronkan pencabutan.", color = InkMuted)
+                }
+                notice.forEach { paragraph ->
+                    Text(paragraph, style = MaterialTheme.typography.bodySmall, color = InkMuted)
+                }
+                if (com.example.util.ReleasePrivacy.hasPrivacyPolicy) {
+                    TextButton(onClick = { com.example.util.ReleasePrivacy.openPrivacyPolicy(context) }) {
+                        Text("Baca Kebijakan Privasi", color = Ink)
+                    }
+                }
+                OutlinedButton(
+                    onClick = onCancel,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    shape = RoundedCornerShape(CornerRadius.sm),
+                    border = BorderStroke(1.dp, Hairline),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Ink)
+                ) { Text("Batal") }
+                Button(
+                    onClick = onAllow,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("ai_cloud_consent_allow"),
+                    shape = RoundedCornerShape(CornerRadius.sm),
+                    colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = Cream)
+                ) { Text("Izinkan dan lanjutkan") }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun NanoAiModeDialog(
     engineMode: String,
     modelState: ModelState,
+    cloudAvailable: Boolean = true,
     onSelect: (String) -> Unit,
     onDownload: () -> Unit,
     onCancelDownload: () -> Unit,
@@ -600,11 +807,11 @@ internal fun NanoAiModeDialog(
                 Modifier.verticalScroll(rememberScrollState()).padding(Spacing.card),
                 verticalArrangement = Arrangement.spacedBy(Spacing.md)
             ) {
-                Text("Mode Nano AI", style = MaterialTheme.typography.headlineSmall, color = Ink,
+                Text("Mode Catbit AI", style = MaterialTheme.typography.headlineSmall, color = Ink,
                     modifier = Modifier.semantics { heading() })
-                Text("Pilih cara Nano AI membaca transaksi.", style = MaterialTheme.typography.bodyMedium, color = InkMuted)
+                Text(if (cloudAvailable) "Pilih cara Catbit AI membaca transaksi." else "AI Cloud dan foto struk belum tersedia. Teks diproses di perangkat.", style = MaterialTheme.typography.bodyMedium, color = InkMuted)
                 Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                    NanoAiModeOption(
+                    if (cloudAvailable) NanoAiModeOption(
                         "AI Cloud", "Butuh internet. Bisa membaca foto struk.",
                         !localSelected
                     ) { onSelect(Qwen3Config.ENGINE_GEMINI) }
@@ -800,6 +1007,7 @@ internal fun ChatMessageList(
     onCancelProcessing: () -> Unit,
     onRetryMessage: (ChatMessage.AiMessage) -> Unit,
     onChooseReceiptPhoto: () -> Unit,
+    cloudAvailable: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     LaunchedEffect(messages.size, isAiProcessing) {
@@ -818,7 +1026,9 @@ internal fun ChatMessageList(
     ) {
         item(key = "chat_greeting") {
             AiMessageBubble(
-                text = "Halo! ceritakan transaksimu, contoh: 'beli es krim 5 ribu' atau kirim foto struk belanja:)",
+                text = "Halo! Coba tulis ‘beli es krim 5 ribu’." +
+                    (if (cloudAvailable) " Kamu juga bisa memindai struk lewat AI Cloud." else "") +
+                    " Hasil AI bisa salah. Periksa sebelum menyimpan.",
                 record = null
             )
         }
@@ -848,7 +1058,7 @@ internal fun ChatMessageList(
                     title = "Struk belum terbaca",
                     detail = message.message,
                     success = false,
-                    onChoosePhoto = onChooseReceiptPhoto.takeUnless { isAiProcessing }
+                    onChoosePhoto = onChooseReceiptPhoto.takeUnless { isAiProcessing || !cloudAvailable }
                 )
                 is ChatMessage.ReceiptSaved -> ReceiptStatusCard(
                     title = "Struk tersimpan",
@@ -1105,6 +1315,13 @@ private fun PendingReceiptSheet(
                 color = InkMuted
             )
         }
+        if (receipt.requiresTotalReview) {
+            Text(
+                "Nominal pada struk berbeda dari jumlah rincian atau pembayaran tunai. Periksa sebelum menyimpan.",
+                style = MaterialTheme.typography.bodySmall,
+                color = InkMuted
+            )
+        }
         HairlineDivider()
 
         val titleField: @Composable () -> Unit = {
@@ -1255,7 +1472,7 @@ private fun PendingReceiptSheet(
                                     val updated = receipt.grouped.toMutableList()
                                     updated[index] = grp.copy(amount = digits.toLongOrNull() ?: 0L)
                                     viewModel.updatePendingReceipt(
-                                        receipt.copy(grouped = updated, total = updated.sumOf { it.amount })
+                                        receipt.copy(grouped = updated)
                                     )
                                 },
                                 placeholder = "0",

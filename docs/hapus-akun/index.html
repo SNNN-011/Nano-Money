@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Ajukan penghapusan akun Catbit dan data sinkronisasi terkait dari web atau aplikasi.">
+  <meta name="referrer" content="no-referrer">
+  <link rel="canonical" href="https://catbit.yasin-anr.my.id/hapus-akun/">
+  <title>Permintaan Hapus Akun | Catbit</title>
+  <link rel="stylesheet" href="../site.css">
+  <script src="../site-config.js" defer></script>
+  <link rel="icon" type="image/svg+xml" href="../catbit.svg">
+</head>
+<body>
+  <a class="skip-link" href="#isi">Lewati ke isi</a>
+  <header class="site-header">
+    <div class="frame masthead">
+      <a class="wordmark" href="../index.html"><img src="../catbit.svg" width="32" height="32" alt="">Catbit</a>
+      <nav aria-label="Navigasi utama">
+        <a href="../privasi/index.html">Kebijakan Privasi</a>
+        <a href="../hapus-akun/index.html" aria-current="page">Hapus akun</a>
+        <a href="../syarat/index.html">Syarat</a>
+      </nav>
+    </div>
+  </header>
+  <main id="isi">
+    <section class="hero hero-delete">
+      <div class="frame hero-grid">
+        <div class="hero-note">Dikelola oleh M. Yasin Aldinar</div>
+        <div class="hero-copy">
+          <h1>Hapus akun Catbit</h1>
+          <p class="lead">Kirim permintaan untuk menghapus akun Catbit dan data sinkronisasi yang terkait. Kamu bisa mengajukan tanpa memasang ulang aplikasi.</p>
+          <a class="button" href="#ajukan">Ajukan lewat email</a>
+        </div>
+      </div>
+    </section>
+
+    <div class="frame article-grid">
+      <aside class="contents">
+        <nav aria-label="Pilihan penghapusan">
+          <strong>Pilihan penghapusan</strong>
+          <a href="#ajukan">Ajukan lewat email</a>
+          <a href="#dari-aplikasi">Hapus dari aplikasi</a>
+          <a href="#cakupan">Cakupan penghapusan</a>
+        </nav>
+      </aside>
+
+      <div class="article">
+        <section class="request-panel" id="ajukan">
+          <h2>Ajukan lewat email</h2>
+          <ol class="steps">
+            <li>Kirim email dari alamat Google yang dipakai untuk masuk ke Catbit.</li>
+            <li>Gunakan subjek <strong>Permintaan hapus akun Catbit</strong>. Tulis bahwa kamu ingin menghapus akun beserta data sinkronisasinya.</li>
+            <li>Kami akan mencocokkan akun, meminta konfirmasi tambahan bila perlu, lalu memberi kabar saat permintaan diproses atau selesai.</li>
+          </ol>
+          <a class="button" data-email-subject="Permintaan hapus akun Catbit" hidden>Buka email permintaan</a>
+          <p class="contact-address" data-detail="privacyEmail">admin@yasin-anr.my.id</p>
+          <p class="notice" data-missing-email hidden>Alamat penerima belum dikonfigurasi. Permintaan melalui halaman ini tersedia setelah email pengelola diisi.</p>
+          <p class="fine-print">Cukup gunakan alamat email akun. Jangan sertakan PIN, frasa pemulihan, kata sandi, token, foto struk, atau laporan keuangan. Jika aplikasi email tidak terbuka, salin alamat dan subjek di atas.</p>
+        </section>
+
+        <section id="dari-aplikasi">
+          <h2>Hapus dari aplikasi</h2>
+          <p>Jika masih memakai Catbit, buka <strong>Simpan → Pengaturan → Hapus akun Catbit</strong>. Ikuti verifikasi akun Google hingga muncul konfirmasi penghapusan.</p>
+          <p>Untuk menghapus salinan Firestore sambil tetap memakai akun yang sama, pilih <strong>Simpan → Sinkronisasi cloud → Hapus data cloud</strong>.</p>
+        </section>
+
+        <section id="cakupan">
+          <h2>Cakupan penghapusan</h2>
+          <p>Di build 5, setelah verifikasi ulang akun, aplikasi meminta server menghapus bukti persetujuan AI sebelum melanjutkan penghapusan akun. Bila langkah ini gagal, gunakan kontak di atas. Mencabut izin saja menghentikan pengiriman berikutnya saat pencabutan diterima server. Lihat <a href="../privasi/#retensi">masa simpan bukti</a>.</p>
+          <dl class="ledger">
+            <div>
+              <dt>Dihapus</dt>
+              <dd>Akun Catbit di Firebase Authentication dan data sinkronisasi Firestore yang terkait, termasuk transaksi, transaksi berulang, kategori, anggaran per kategori, batas anggaran bulanan, dan penanda penghapusan. Jika koneksi putus sebelum konfirmasi selesai, periksa status akun dan hubungi kami.</dd>
+            </div>
+            <div>
+              <dt>Kamu kelola</dt>
+              <dd>Akun Google, catatan lokal, ekspor CSV/PDF, dan file cadangan di Drive pribadi tetap berada di bawah kendalimu. Sebelum menghapus salinan cloud saja, matikan sinkronisasi di semua perangkat agar data lama tidak dikirim kembali. Kamu bisa menghapus cadangan dari menu <strong>Cadangan Google Drive</strong> sebelum menghapus akun atau menghapusnya langsung di Google Drive.</dd>
+            </div>
+            <div>
+              <dt>Retensi layanan</dt>
+              <dd>Penghapusan akun tidak sekaligus menghapus pengenal instalasi. Firebase dapat memerlukan hingga 180 hari untuk membersihkan data autentikasi dari sistem aktif dan cadangannya setelah penghapusan dimulai. Email permintaan disimpan selama <span data-detail="supportRetention">90 hari setelah selesai, kecuali ada sengketa atau kewajiban hukum</span>. Lihat juga <a href="../privasi/index.html#retensi">retensi di Kebijakan Privasi</a>.</dd>
+            </div>
+          </dl>
+        </section>
+      </div>
+    </div>
+  </main>
+  <footer class="site-footer">
+    <div class="frame footer-inner">
+      <p>Catbit · M. Yasin Aldinar</p>
+      <a href="../index.html">Beranda</a>
+      <a href="../privasi/index.html#kontak">Kontak privasi</a>
+    </div>
+  </footer>
+</body>
+</html>

@@ -4,8 +4,8 @@ package com.example.ui.config
  * Alias tugas AI yang dikirim aplikasi ke Cloudflare Worker.
  *
  * Nilai di sini BUKAN id model provider tertentu. Worker memetakannya ke
- * provider+model tujuan di `cloudflare-worker/src/providers.js`, jadi ganti
- * provider/model cukup mengubah Worker, bukan aplikasi. Nama alias harus
+ * provider+model tujuan di `cloudflare-worker/src/providers.js`, perubahan
+ * penyedia memerlukan persetujuan baru lewat kebijakan aktif. Nama alias harus
  * tetap sinkron dengan kunci routing di `getProviderRoutes` file tersebut.
  */
 object AiModelConfig {

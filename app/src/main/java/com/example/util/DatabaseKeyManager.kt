@@ -28,6 +28,9 @@ object DatabaseKeyManager {
         val encryptedBase64 = prefs.getString(KEY_ENCRYPTED_PASSPHRASE, null)
         val ivBase64 = prefs.getString(KEY_IV, null)
 
+        check((encryptedBase64 == null) == (ivBase64 == null)) {
+            "Metadata kunci tidak lengkap. Database tidak diubah."
+        }
         if (encryptedBase64 != null && ivBase64 != null) {
             try {
                 val encryptedBytes = Base64.decode(encryptedBase64, Base64.DEFAULT)
@@ -44,80 +47,41 @@ object DatabaseKeyManager {
             }
         }
 
-        // Kunci hasil impor pemulihan saat Keystore gagal (lihat importPassphrase).
-        // ponytail: jalur ini polos demi data tetap terbuka setelah restore;
-        // cabut bila keputusan M18 (fallback passphrase) berubah jadi fail-closed.
-        prefs.getString(KEY_FALLBACK_PASSPHRASE, null)?.let { plainBase64 ->
-            try {
-                return Base64.decode(plainBase64, Base64.DEFAULT)
-            } catch (e: Exception) {
-                SecureLog.e(TAG, "Fallback passphrase polos rusak; kunci baru akan dibuat.", e)
+        // Compatibility read only. Never overwrite an old key or create a new
+        // unprotected one if Keystore or storage is unavailable.
+        prefs.getString(KEY_FALLBACK_PASSPHRASE, null)?.let { legacy ->
+            return Base64.decode(legacy, Base64.DEFAULT).also {
+                check(it.size == 32) { "Kunci lama rusak. Database tidak diubah." }
             }
         }
+
+        val existing = context.getDatabasePath("financial_tracker_database")
+        if (needsLegacyKey(existing)) return getFallbackPassphrase(context)
 
         val secureRandom = SecureRandom()
         val passphraseBytes = ByteArray(32)
         secureRandom.nextBytes(passphraseBytes)
 
         try {
-            val secretKey = getOrCreateKeystoreKey()
             val cipher = Cipher.getInstance(AES_GCM_NOPADDING)
-            cipher.init(Cipher.ENCRYPT_MODE, secretKey)
-            
-            val iv = cipher.iv
-            val encryptedBytes = cipher.doFinal(passphraseBytes)
-
-            val newEncryptedBase64 = Base64.encodeToString(encryptedBytes, Base64.DEFAULT)
-            val newIvBase64 = Base64.encodeToString(iv, Base64.DEFAULT)
-
+            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKeystoreKey())
+            val encrypted = cipher.doFinal(passphraseBytes)
             val committed = prefs.edit()
-                .putString(KEY_ENCRYPTED_PASSPHRASE, newEncryptedBase64)
-                .putString(KEY_IV, newIvBase64)
+                .putString(KEY_ENCRYPTED_PASSPHRASE, Base64.encodeToString(encrypted, Base64.NO_WRAP))
+                .putString(KEY_IV, Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
                 .commit()
-
-            if (!committed) {
-                SecureLog.e(TAG, "Gagal menyimpan passphrase terenkripsi ke SharedPreferences (commit returned false).")
-            }
-        } catch (e: Exception) {
-            SecureLog.e(TAG, "Gagal membuat/menyimpan key di KeyStore, menggunakan fallback passphrase.", e)
-            return getFallbackPassphrase(context)
+            check(committed) { "Kunci database belum tersimpan." }
+            return passphraseBytes
+        } catch (error: Exception) {
+            passphraseBytes.fill(0)
+            throw IllegalStateException("Penyimpanan kunci aman tidak tersedia. Database tidak diubah.", error)
         }
-
-        return passphraseBytes
     }
 
-    /**
-     * Menyimpan kunci DB hasil pemulihan cadangan ke perangkat ini.
-     *
-     * Jalur normal sama dengan pembuatan kunci: dienkripsi Keystore. Kalau
-     * Keystore sedang bermasalah, kunci disimpan polos (base64) supaya
-     * database hasil pemulihan tetap bisa dibuka — data terbaca lebih penting
-     * daripada menyembunyikan kunci di perangkat yang keystore-nya rusak.
-     */
-    @Synchronized
-    fun importPassphrase(context: Context, passphrase: ByteArray) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        try {
-            val secretKey = getOrCreateKeystoreKey()
-            val cipher = Cipher.getInstance(AES_GCM_NOPADDING)
-            cipher.init(Cipher.ENCRYPT_MODE, secretKey)
-            val iv = cipher.iv
-            val encryptedBytes = cipher.doFinal(passphrase)
-            val committed = prefs.edit()
-                .putString(KEY_ENCRYPTED_PASSPHRASE, Base64.encodeToString(encryptedBytes, Base64.DEFAULT))
-                .putString(KEY_IV, Base64.encodeToString(iv, Base64.DEFAULT))
-                .remove(KEY_FALLBACK_PASSPHRASE)
-                .commit()
-            if (committed) return
-            SecureLog.e(TAG, "commit prefs gagal saat impor kunci; memakai fallback polos.")
-        } catch (e: Exception) {
-            SecureLog.e(TAG, "Keystore gagal saat impor kunci; memakai fallback polos.", e)
-        }
-        prefs.edit()
-            .remove(KEY_ENCRYPTED_PASSPHRASE)
-            .remove(KEY_IV)
-            .putString(KEY_FALLBACK_PASSPHRASE, Base64.encodeToString(passphrase, Base64.DEFAULT))
-            .commit()
+    internal fun needsLegacyKey(database: java.io.File): Boolean {
+        if (!database.exists() || database.length() == 0L) return false
+        check(database.isFile && database.length() >= 100L) { "Database lama tidak lengkap." }
+        return !BackupCompatibility.isLegacyDatabase(database)
     }
 
     private fun getKeystoreKey(): SecretKey? {
@@ -142,6 +106,8 @@ object DatabaseKeyManager {
         return keyGenerator.generateKey()
     }
 
+    // Existing encrypted books created before secure key storage may depend on
+    // this device-bound derivation. No new book uses it. Never sent off-device.
     private fun getFallbackPassphrase(context: Context): ByteArray {
         val androidId = android.provider.Settings.Secure.getString(
             context.contentResolver,

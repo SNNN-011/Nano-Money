@@ -29,9 +29,12 @@ class BackupWorker(
     override suspend fun doWork(): Result {
         SecureLog.d("BackupWorker", "Memulai pencadangan otomatis via WorkManager... Attempt: $runAttemptCount")
         val context = applicationContext
-        val securityPrefs = com.example.util.SecurePrefsHelper.getEncryptedPrefs(context, "security_prefs")
+        val securityPrefs = com.example.util.SecurePrefsHelper.getEncryptedPrefs(context, "app_security_prefs")
+        // Check the same opt-in as the UI, including jobs already queued at opt-out.
+        if (!securityPrefs.getBoolean("auto_backup_enabled", false)) return Result.success()
         val now = System.currentTimeMillis()
         var shouldRetry = false
+        var failed = false
         try {
             when (val result = BackupHelper.performBackup(context)) {
                 is BackupHelper.BackupResult.Success -> {
@@ -43,9 +46,9 @@ class BackupWorker(
                             .putLong("last_auto_backup_local_time", now)
                             .apply()
 
-                        val isDriveBackupEnabled = securityPrefs.getBoolean("drive_backup_enabled", true)
+                        val isDriveBackupEnabled = securityPrefs.getBoolean("auto_backup_enabled", false)
                         var driveStatus: String
-                        if (isDriveBackupEnabled && GoogleDriveHelper.getSignedInAccount(context) != null) {
+                        if (isDriveBackupEnabled && GoogleDriveHelper.getConnectedDriveAccount(context) != null) {
                             try {
                                 when (val uploadRes = GoogleDriveHelper.uploadBackupToDrive(context, backupFile)) {
                                     is GoogleDriveHelper.DriveResult.Success -> {
@@ -68,6 +71,8 @@ class BackupWorker(
                                         }
                                     }
                                 }
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                throw cancelled
                             } catch (uploadException: Exception) {
                                 SecureLog.e("BackupWorker", "Terganggu saat mencoba mengunggah otomatis ke Google Drive", uploadException)
                                 securityPrefs.edit()
@@ -94,13 +99,19 @@ class BackupWorker(
                                 driveStatus = "Tidak Aktif (Belum Terhubung)"
                             }
                         }
-                        showSuccessNotification(context, backupFile.name, driveStatus)
+                        if (driveStatus == "Berhasil") {
+                            showSuccessNotification(context, backupFile.name, driveStatus)
+                        } else if (driveStatus == "Gagal") {
+                            failed = true
+                            showFailureNotification(context)
+                        }
                     } finally {
                         // Cadangan lokal sudah tidak dipakai; jangan tumpuk di perangkat.
                         if (backupFile.exists()) backupFile.delete()
                     }
                 }
                 is BackupHelper.BackupResult.Error -> {
+                    failed = true
                     SecureLog.e("BackupWorker", "Pencadangan otomatis gagal: ${result.message}")
                     securityPrefs.edit()
                         .putString("last_auto_backup_local_status", "Gagal")
@@ -112,7 +123,10 @@ class BackupWorker(
                     }
                 }
             }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
+            failed = true
             SecureLog.e("BackupWorker", "Gagal melakukan pencadangan otomatis", e)
             securityPrefs.edit()
                 .putString("last_auto_backup_local_status", "Gagal")
@@ -126,6 +140,8 @@ class BackupWorker(
         return if (shouldRetry) {
             SecureLog.d("BackupWorker", "Menjadwalkan ulang pencadangan otomatis via WorkManager retry")
             Result.retry()
+        } else if (failed) {
+            Result.failure()
         } else {
             Result.success()
         }
@@ -157,7 +173,7 @@ class BackupWorker(
         val pendingIntent = PendingIntent.getActivity(context, 1002, clickIntent, pendingIntentFlags)
 
         val notification = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(android.R.drawable.ic_dialog_alert)
+            .setSmallIcon(com.example.R.drawable.ic_catbit_status)
             .setContentTitle("Pencadangan Otomatis Gagal ⚠️")
             .setContentText("Cadangan ke Google Drive gagal. Ketuk untuk membuka aplikasi dan mencadangkan secara manual.")
             .setStyle(NotificationCompat.BigTextStyle().bigText("Pencadangan otomatis ke Google Drive gagal dilakukan. Silakan ketuk untuk membuka aplikasi dan mencoba melakukan pencadangan secara manual agar data Anda tetap aman."))
@@ -195,7 +211,7 @@ class BackupWorker(
         val pendingIntent = PendingIntent.getActivity(context, 1001, clickIntent, pendingIntentFlags)
 
         val notification = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(com.example.R.drawable.ic_catbit_status)
             .setContentTitle("Pencadangan Otomatis Berhasil ✅")
             .setContentText("Cadangan $fileName. Google Drive: $driveStatus")
             .setStyle(NotificationCompat.BigTextStyle().bigText("Pencadangan otomatis berhasil diselesaikan.\n\n• Berkas cadangan: $fileName\n• Google Drive: $driveStatus"))

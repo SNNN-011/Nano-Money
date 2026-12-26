@@ -239,6 +239,7 @@ class OnboardingIntegrationTest {
     fun cadangan_tidak_membawa_prefs_onboarding_dan_masih_menerima_prefs_polos_biasa() {
         assertFalse(BackupHelper.canTransferRawPreferences("onboarding_prefs"))
         assertFalse(BackupHelper.canTransferRawPreferences("app_security_prefs"))
-        assertTrue(BackupHelper.canTransferRawPreferences("example_local_prefs"))
+        assertFalse(BackupHelper.canTransferRawPreferences("example_local_prefs"))
+        assertTrue(BackupHelper.canTransferRawPreferences("app_display_prefs"))
     }
 }

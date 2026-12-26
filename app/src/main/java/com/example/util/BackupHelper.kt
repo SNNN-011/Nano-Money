@@ -2,14 +2,18 @@ package com.example.util
 
 import android.content.Context
 import android.content.Intent
-import android.os.Build
+import android.net.Uri
 import android.os.Process
 import com.example.util.SecureLog
 import com.example.data.AppDatabase
+import com.example.data.sync.SyncCursors
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileOutputStream
+import java.io.InputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -18,15 +22,9 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 /**
- * Cadangan aplikasi: satu berkas ZIP berisi database + kunci DB + semua pengaturan.
- *
- * Desain (keputusan pemilik aplikasi):
- * - Tidak ada lagi cadangan lokal. ZIP dibuat di cache lalu diunggah ke Google
- *   Drive oleh pemanggil, setelah itu berkas sementara dihapus.
- * - ZIP sengaja TIDAK dikunci; kunci DB ikut di dalamnya supaya cadangan bisa
- *   dipulihkan di perangkat lain (bocor = tanggung jawab pengguna).
- * - PIN tidak ikut: hash-nya tidak ada gunanya di ZIP yang sudah memuat semuanya,
- *   dan PIN bekas bisa dicoba di tempat lain.
+ * Internal archive only. Contains the database key and selected settings.
+ * The Drive uploader must encrypt this ZIP using the recovery phrase before
+ * transmission. PIN, consent and recovery phrase stay on the device.
  */
 object BackupHelper {
 
@@ -43,6 +41,7 @@ object BackupHelper {
 
     private const val MAX_DB_BYTES = 500L * 1024 * 1024
     private const val MAX_PREFS_BYTES = 1L * 1024 * 1024
+    private const val MAX_ARCHIVE_BYTES = 520L * 1024 * 1024
 
     /**
      * Prefs yang TIDAK pernah ikut cadangan:
@@ -50,9 +49,11 @@ object BackupHelper {
      * - secure_db_prefs: wadah kunci DB (kunci sendiri ikut lewat entri db_key.txt)
      * - pin_prefs: hash PIN (sengaja tidak dipindah antar perangkat)
      * - onboarding_prefs: klasifikasi instalasi dan status tur khusus perangkat ini
+     * - ai_cloud_consent_prefs: izin tidak boleh ikut pindah perangkat
      */
     private val EXCLUDED_PREFS = setOf(
-        "sync_meta", "secure_db_prefs", "pin_prefs", com.example.ui.onboarding.ONBOARDING_PREFS_NAME
+        "sync_meta", "secure_db_prefs", "pin_prefs", "ai_cloud_consent_prefs",
+        com.example.ui.onboarding.ONBOARDING_PREFS_NAME
     )
 
     /**
@@ -67,7 +68,7 @@ object BackupHelper {
     )
 
     internal fun canTransferRawPreferences(name: String): Boolean =
-        name !in EXCLUDED_PREFS && name !in ENCRYPTED_PREFS
+        name in setOf("app_display_prefs", "reminder_prefs", "ui_prefs")
 
     sealed interface BackupResult {
         data class Success(val file: File) : BackupResult
@@ -76,10 +77,10 @@ object BackupHelper {
 
     data class RestoreResult(val success: Boolean, val message: String)
 
-    /** Nama berkas cadangan bertanggal: NanoMoney_backup_<stamp>.zip */
+    /** Nama berkas cadangan bertanggal: Catbit_backup_<stamp>.zip */
     fun newBackupFileName(): String =
-        "NanoMoney_backup_" +
-            SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) +
+        "Catbit_backup_" +
+            SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date()) +
             ".zip"
 
     /**
@@ -123,7 +124,9 @@ object BackupHelper {
             // 2. Siapkan direktori staging (selalu dibersihkan dulu).
             val stagingDir = File(context.cacheDir, "backup_staging")
             if (!stagingDir.exists()) stagingDir.mkdirs()
-            stagingDir.listFiles()?.forEach { it.delete() }
+            // A manual backup may still be uploading while an automatic job starts.
+            val staleBefore = System.currentTimeMillis() - 24L * 60 * 60 * 1000
+            stagingDir.listFiles()?.filter { it.isFile && it.lastModified() < staleBefore }?.forEach { it.delete() }
 
             val dbSize = dbFile.length()
             val freeSpace = stagingDir.freeSpace
@@ -144,12 +147,12 @@ object BackupHelper {
 
             // 3. Snapshot konsisten dengan VACUUM INTO. Database memakai journal WAL,
             // jadi menyalin file .db apa adanya bisa kehilangan transaksi terbaru.
-            val snapshotFile = File(context.cacheDir, "backup_snapshot.db")
-            if (snapshotFile.exists()) snapshotFile.delete()
+            val snapshotFile = File(stagingDir, "snapshot-${java.util.UUID.randomUUID()}.db")
             try {
                 val escaped = snapshotFile.absolutePath.replace("'", "''")
                 db.openHelper.writableDatabase.execSQL("VACUUM INTO '$escaped'")
             } catch (e: Exception) {
+                snapshotFile.delete()
                 SecureLog.e(TAG, "VACUUM INTO gagal, backup dibatalkan agar tidak kehilangan data", e)
                 TelemetryHelper.trackBackupAction("backup", false, "VACUUM INTO failed: ${e.message}")
                 return@withContext BackupResult.Error("Gagal menyiapkan database untuk dicadangkan: ${e.localizedMessage}")
@@ -167,7 +170,9 @@ object BackupHelper {
                 ZipOutputStream(zip.outputStream()).use { zos ->
                     // A. Manifest ringkas untuk diagnostik & kompatibilitas.
                     zos.putNextEntry(ZipEntry(ENTRY_MANIFEST))
-                    zos.write(buildManifest(context, probeDbVersion(snapshotFile, passphraseBytes)).toByteArray(Charsets.UTF_8))
+                    val dbVersion = probeDbVersion(snapshotFile, passphraseBytes)
+                    check(dbVersion in 1..9) { "Snapshot cadangan tidak dapat diverifikasi." }
+                    zos.write(buildManifest(context, dbVersion).toByteArray(Charsets.UTF_8))
                     zos.closeEntry()
 
                     // B. Kunci database (polos, lihat catatan desain di atas).
@@ -241,26 +246,54 @@ object BackupHelper {
             put("createdAt", System.currentTimeMillis())
             put("appVersion", versionName)
             put("dbVersion", dbVersion)
-            put("device", Build.MODEL ?: "")
+            // The device model is not required to restore an archive.
         }.toString()
     }
 
     /** Versi skema DB di dalam snapshot; -1 bila tidak terbaca. */
     private fun probeDbVersion(snapshotFile: File, passphraseBytes: ByteArray): Int {
+        val probeKey = if (BackupCompatibility.isLegacyDatabase(snapshotFile)) ByteArray(0)
+            else passphraseBytes.copyOf()
         return try {
-            net.sqlcipher.database.SQLiteDatabase.openDatabase(
+            net.zetetic.database.sqlcipher.SQLiteDatabase.openDatabase(
                 snapshotFile.absolutePath,
-                passphraseBytes,
+                probeKey,
                 null,
-                net.sqlcipher.database.SQLiteDatabase.OPEN_READONLY,
+                net.zetetic.database.sqlcipher.SQLiteDatabase.OPEN_READONLY,
                 null,
                 null
             ).use { it.version }
         } catch (e: Exception) {
-            SecureLog.w(TAG, "Versi DB cadangan tidak terbaca: ${e.message}")
+            SecureLog.w(TAG, "Versi DB cadangan tidak terbaca.")
             -1
+        } finally {
+            probeKey.fill(0)
         }
     }
+
+    suspend fun restoreLocalBackup(context: Context, source: Uri): RestoreResult =
+        withContext(Dispatchers.IO) {
+            var staged: File? = null
+            try {
+                check(!SyncCursors.isSyncEnabled(context)) { "Matikan sinkronisasi cloud sebelum memulihkan dari berkas." }
+                val archive = File.createTempFile("restore-local-", ".zip", context.cacheDir)
+                staged = archive
+                val input = checkNotNull(context.contentResolver.openInputStream(source)) {
+                    "Berkas cadangan tidak bisa dibaca."
+                }
+                input.use { writeEntryToFile(it, archive, MAX_ARCHIVE_BYTES) }
+                check(!SyncCursors.isSyncEnabled(context)) { "Matikan sinkronisasi cloud sebelum memulihkan dari berkas." }
+                restoreBackup(context, archive)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: IllegalStateException) {
+                RestoreResult(false, error.message ?: "Berkas cadangan tidak dapat dipulihkan.")
+            } catch (_: Exception) {
+                RestoreResult(false, "Berkas cadangan tidak dapat dibaca.")
+            } finally {
+                staged?.delete()
+            }
+        }
 
     /**
      * Memulihkan cadangan ZIP (format 2, atau format 1 lama).
@@ -268,37 +301,53 @@ object BackupHelper {
      * Urutan aman:
      *  1. ekstrak database + kunci + prefs ke cache, validasi database
      *     (kunci perangkat saat ini -> kunci dari ZIP -> mode polos);
-     *  2. kalau perlu, impor kunci dari ZIP lalu BUKTIKAN kunci tersimpan;
+     *  2. sesuaikan kunci salinan dengan kunci perangkat dan validasi migrasi Room;
      *  3. salin pengaman DB lama, tukar berkas, verifikasi ulang;
      *  4. tulis balik prefs (XML polos + prefs terenkripsi lewat API);
      *  5. tandai hasil restore untuk sinkronisasi, lalu mulai ulang aplikasi.
      */
     suspend fun restoreBackup(context: Context, backupFile: File): RestoreResult = withContext(Dispatchers.IO) {
         val tempDir = File(context.cacheDir, "restore_unpack")
+        var restoreLockAcquired = false
         try {
+            recoverPendingRestore(context)
+            require(backupFile.isFile && backupFile.length() in 1..MAX_ARCHIVE_BYTES) {
+                "Ukuran berkas cadangan tidak sah atau melebihi batas 520 MiB."
+            }
             tempDir.deleteRecursively()
-            tempDir.mkdirs()
+            check(tempDir.mkdirs() || tempDir.isDirectory)
             val tempDbFile = File(tempDir, "financial_tracker_database")
             var keyBase64: String? = null
             val rawPrefs = LinkedHashMap<String, ByteArray>()
             val jsonPrefs = LinkedHashMap<String, ByteArray>()
+            var expandedBytes = 0L
+            var entryCount = 0
 
-            ZipInputStream(backupFile.inputStream()).use { zis ->
+            if (BackupCompatibility.isLegacyDatabase(backupFile)) {
+                require(backupFile.length() <= MAX_DB_BYTES) { "Database lama terlalu besar." }
+                backupFile.copyTo(tempDbFile)
+            } else ZipInputStream(backupFile.inputStream()).use { zis ->
                 var entry = zis.nextEntry
                 while (entry != null) {
-                    if (!entry.isDirectory) {
+                    check(++entryCount <= 256) { "Cadangan berisi terlalu banyak entri." }
+                    if (entry.isDirectory) {
+                        expandedBytes += skipEntry(zis, MAX_PREFS_BYTES)
+                    } else {
                         val entryName = entry.name
-                        when {
-                            entryName == ENTRY_DB ->
+                        val entryBytes = when {
+                            entryName == ENTRY_DB -> {
+                                check(!tempDbFile.exists()) { "Isi database cadangan ganda." }
                                 writeEntryToFile(zis, tempDbFile, MAX_DB_BYTES)
+                            }
 
-                            entryName == ENTRY_KEY ->
-                                keyBase64 = String(readEntryBytes(zis, 8 * 1024), Charsets.UTF_8).trim()
+                            entryName == ENTRY_KEY -> readEntryBytes(zis, 8 * 1024).also {
+                                keyBase64 = String(it, Charsets.UTF_8).trim()
+                            }.size.toLong()
 
                             entryName == ENTRY_MANIFEST -> try {
-                                readEntryBytes(zis, 64 * 1024) // metadata; tidak dipakai saat pulih
+                                readEntryBytes(zis, 64 * 1024).size.toLong() // metadata; tidak dipakai saat pulih
                             } catch (e: Exception) {
-                                // Manifest hanya diagnostik; entri terlalu besar tidak fatal.
+                                throw IllegalStateException("Manifest cadangan melebihi batas ukuran.", e)
                             }
 
                             entryName.startsWith(PREFIX_RAW_PREFS) -> {
@@ -307,17 +356,20 @@ object BackupHelper {
                                 if (fileName.endsWith(".xml") && isSafeFileName(fileName) &&
                                     canTransferRawPreferences(baseName)
                                 ) {
-                                    rawPrefs[fileName] = readEntryBytes(zis, MAX_PREFS_BYTES)
-                                }
+                                    readEntryBytes(zis, MAX_PREFS_BYTES).also { rawPrefs[fileName] = it }.size.toLong()
+                                } else skipEntry(zis, MAX_PREFS_BYTES)
                             }
 
                             entryName.startsWith(PREFIX_JSON_PREFS) -> {
                                 val baseName = entryName.substringAfter(PREFIX_JSON_PREFS)
                                 if (baseName in ENCRYPTED_PREFS && isSafeFileName(baseName)) {
-                                    jsonPrefs[baseName] = readEntryBytes(zis, MAX_PREFS_BYTES)
-                                }
+                                    readEntryBytes(zis, MAX_PREFS_BYTES).also { jsonPrefs[baseName] = it }.size.toLong()
+                                } else skipEntry(zis, MAX_PREFS_BYTES)
                             }
+                            else -> skipEntry(zis, MAX_PREFS_BYTES)
                         }
+                        expandedBytes += entryBytes
+                        check(expandedBytes <= MAX_ARCHIVE_BYTES) { "Isi cadangan melebihi batas 520 MiB." }
                     }
                     zis.closeEntry()
                     entry = zis.nextEntry
@@ -328,7 +380,7 @@ object BackupHelper {
                 throw IllegalStateException("File database di dalam cadangan tidak ditemukan atau kosong.")
             }
 
-            net.sqlcipher.database.SQLiteDatabase.loadLibs(context)
+            System.loadLibrary("sqlcipher")
 
             // Database polos (dari versi lama) dikenali dari header SQLite;
             // database SQLCipher tidak punya header itu.
@@ -344,75 +396,57 @@ object BackupHelper {
                 }
             }
 
-            var probe: DbProbe? = null
-            var keyToImport: ByteArray? = null
-            var plaintextRestore = false
-
-            if (isPlaintextDb) {
-                probe = probeDatabase(tempDbFile, ByteArray(0))
-                plaintextRestore = true
-            } else {
-                val currentPassphrase = DatabaseKeyManager.getOrCreatePassphrase(context)
-                probe = probeDatabase(tempDbFile, currentPassphrase)
-                if (probe == null && zipKeyBytes != null) {
-                    // Kunci berbeda: cadangan berasal dari perangkat lain.
-                    probe = probeDatabase(tempDbFile, zipKeyBytes)
-                    if (probe != null) keyToImport = zipKeyBytes
-                }
+            val currentPassphrase = DatabaseKeyManager.getOrCreatePassphrase(context)
+            val sourcePassphrase = when {
+                isPlaintextDb -> ByteArray(0)
+                probeDatabase(tempDbFile, currentPassphrase) != null -> currentPassphrase
+                zipKeyBytes != null && probeDatabase(tempDbFile, zipKeyBytes) != null -> zipKeyBytes
+                else -> null
             }
-
-            if (probe == null) {
+            if (sourcePassphrase == null) {
                 throw IllegalStateException("Database di dalam cadangan tidak bisa dibuka: berkas rusak atau kunci tidak cocok.")
             }
-            SecureLog.d(TAG, "CADANGAN: versi=${probe.version} total=${probe.total} terlihat=${probe.visible} polos=$plaintextRestore")
-
-            // Impor kunci SEBELUM menimpa apa pun, dan buktikan tersimpan —
-            // kalau gagal, database lama masih utuh dan pemulihan dibatalkan.
-            if (keyToImport != null) {
-                DatabaseKeyManager.importPassphrase(context, keyToImport)
-                val reprobed = DatabaseKeyManager.getOrCreatePassphrase(context)
-                if (!reprobed.contentEquals(keyToImport)) {
-                    throw IllegalStateException("Kunci cadangan gagal disimpan di perangkat ini; pemulihan dibatalkan.")
-                }
-                SecureLog.d(TAG, "Kunci database cadangan berhasil diimpor.")
+            val candidateProbe = probeDatabase(tempDbFile, sourcePassphrase)
+                ?: throw IllegalStateException("Database di dalam cadangan tidak bisa dibuka.")
+            check(candidateProbe.version in 1..9) {
+                "Versi skema database cadangan tidak didukung (${candidateProbe.version})."
             }
+            SecureLog.d(TAG, "CADANGAN: versi=${candidateProbe.version} total=${candidateProbe.total} terlihat=${candidateProbe.visible} polos=$isPlaintextDb")
 
-            AppDatabase.resetDatabaseInstance()
+            // Convert the staged copy to this device's existing key; never replace the active key.
+            if (isPlaintextDb) {
+                AppDatabase.migratePlaintextToEncryptedIfNeeded(context, currentPassphrase, tempDbFile)
+            } else if (!sourcePassphrase.contentEquals(currentPassphrase)) {
+                rekeyDatabase(tempDbFile, sourcePassphrase, currentPassphrase)
+            }
+            AppDatabase.verifyStagedRestore(context, tempDbFile, currentPassphrase)
+            val staged = probeDatabase(tempDbFile, currentPassphrase)
+            check(staged != null && staged.version == 9 && staged.total == candidateProbe.total) {
+                "Database cadangan gagal diverifikasi dengan kunci perangkat ini."
+            }
 
             val dbFile = context.getDatabasePath("financial_tracker_database")
+            val dataDir = context.applicationContext.dataDir ?: context.filesDir.parentFile ?: context.dataDir
+            val keyPrefsFile = File(File(dataDir, "shared_prefs"), "secure_db_prefs.xml")
+            val recoveryDir = File(context.filesDir, "restore_recovery")
+            AppDatabase.beginRestore()
+            restoreLockAcquired = true
+            RestoreFileTransaction.begin(dbFile, keyPrefsFile, recoveryDir)
+
             val walFile = File(dbFile.path + "-wal")
             val shmFile = File(dbFile.path + "-shm")
+            val installFile = File(dbFile.path + ".restore-installing")
+            check(!installFile.exists() || installFile.delete())
+            tempDbFile.copyTo(installFile, overwrite = true)
+            FileOutputStream(installFile, true).use { it.fd.sync() }
+            check(!walFile.exists() || walFile.delete())
+            check(!shmFile.exists() || shmFile.delete())
+            RestoreFileTransaction.moveAtomically(installFile, dbFile)
 
-            if (dbFile.exists()) {
-                // Jaring pengaman terakhir: simpan DB lama sebelum ditimpa.
-                try {
-                    val safety = File(context.filesDir, "prerestore_safety.db")
-                    if (safety.exists()) safety.delete()
-                    dbFile.inputStream().use { input -> safety.outputStream().use { output -> input.copyTo(output) } }
-                    SecureLog.w(TAG, "DB lama disimpan sebelum restore: ${safety.absolutePath}")
-                } catch (e: Exception) {
-                    SecureLog.e(TAG, "Gagal menyimpan salinan pengaman sebelum restore", e)
-                }
-                dbFile.delete()
-            }
-            dbFile.parentFile?.mkdirs()
-            if (!tempDbFile.renameTo(dbFile)) {
-                tempDbFile.inputStream().use { input ->
-                    dbFile.outputStream().use { output -> input.copyTo(output) }
-                }
-            }
-            // -wal/-shm milik database LAMA: kalau tidak dihapus, SQLite memutar
-            // ulang log transaksi lama di atas database hasil pemulihan.
-            if (walFile.exists()) walFile.delete()
-            if (shmFile.exists()) shmFile.delete()
-
-            // Verifikasi berkas di tempat tujuan, dengan kunci yang kini berlaku.
-            val verifyKey = if (plaintextRestore) ByteArray(0) else DatabaseKeyManager.getOrCreatePassphrase(context)
-            val verify = probeDatabase(dbFile, verifyKey)
+            val verify = probeDatabase(dbFile, currentPassphrase)
                 ?: throw IllegalStateException("Database hasil pemulihan tidak dapat dibuka kembali.")
 
             // Prefs polos: salinan XML apa adanya.
-            val dataDir = context.applicationContext.dataDir ?: context.filesDir.parentFile ?: context.dataDir
             val sharedPrefsDir = File(dataDir, "shared_prefs")
             if (!sharedPrefsDir.exists()) sharedPrefsDir.mkdirs()
             rawPrefs.forEach { (fileName, bytes) ->
@@ -440,23 +474,31 @@ object BackupHelper {
                 "Berkas cadangan sudah dipulihkan, tetapi penanda pemulihan gagal disimpan. Aplikasi tidak dimulai ulang otomatis."
             }
 
+            RestoreFileTransaction.commit(recoveryDir)
             TelemetryHelper.trackBackupAction("restore", true)
             SecureLog.d(
                 TAG,
                 "Pemulihan selesai: versi=${verify.version} baris=${verify.total} prefs_terenkripsi=$prefsRestored"
             )
 
+            // Process.killProcess may prevent a caller's finally block from running.
+            if (backupFile.parentFile == context.cacheDir &&
+                backupFile.name == "restore_download.zip") backupFile.delete()
+            runCatching { tempDir.deleteRecursively() }
             restartApplication(context)
             RestoreResult(
                 success = true,
                 message = "Cadangan dipulihkan: ${verify.visible} transaksi aktif (versi skema ${verify.version})."
             )
         } catch (e: Exception) {
+            runCatching { recoverPendingRestore(context) }
+                .onFailure { rollbackError -> SecureLog.e(TAG, "Rollback pemulihan gagal; jurnal disimpan untuk pemulihan saat startup.", rollbackError) }
             SecureLog.e(TAG, "Gagal memulihkan cadangan: ${e.message}", e)
             TelemetryHelper.trackBackupAction("restore", false, e.message)
             TelemetryHelper.logNonFatal(e, "Restore failed")
             RestoreResult(false, e.localizedMessage ?: "Pemulihan gagal.")
         } finally {
+            if (restoreLockAcquired) AppDatabase.endRestore()
             try {
                 tempDir.deleteRecursively()
             } catch (e: Exception) {
@@ -472,21 +514,27 @@ object BackupHelper {
     /** Coba buka database; null kalau kunci salah atau berkas rusak. */
     private fun probeDatabase(dbFile: File, passphrase: ByteArray): DbProbe? {
         return try {
-            val probe = net.sqlcipher.database.SQLiteDatabase.openDatabase(
+            val probe = net.zetetic.database.sqlcipher.SQLiteDatabase.openDatabase(
                 dbFile.absolutePath,
                 passphrase,
                 null,
-                net.sqlcipher.database.SQLiteDatabase.OPEN_READONLY,
+                net.zetetic.database.sqlcipher.SQLiteDatabase.OPEN_READONLY,
                 null,
                 null
             )
             try {
+                probe.rawQuery("PRAGMA quick_check", null).use { cursor ->
+                    check(cursor.moveToFirst() && cursor.getString(0) == "ok") { "Integritas database cadangan gagal." }
+                }
                 var total = -1
                 var visible = -1
                 probe.rawQuery("SELECT COUNT(*) FROM financial_records", null).use { c ->
                     if (c.moveToFirst()) total = c.getInt(0)
                 }
-                probe.rawQuery("SELECT COUNT(*) FROM financial_records WHERE isDeleted = 0", null).use { c ->
+                // Versions 1–3 predate the trash column.
+                val visibleSql = if (probe.version < 4) "SELECT COUNT(*) FROM financial_records"
+                    else "SELECT COUNT(*) FROM financial_records WHERE isDeleted = 0"
+                probe.rawQuery(visibleSql, null).use { c ->
                     if (c.moveToFirst()) visible = c.getInt(0)
                 }
                 DbProbe(probe.version, total, visible)
@@ -501,21 +549,48 @@ object BackupHelper {
     private fun isSafeFileName(name: String): Boolean =
         name.isNotEmpty() && name != "." && name != ".." && !name.contains('/') && !name.contains('\\')
 
-    private fun writeEntryToFile(zis: ZipInputStream, target: File, maxBytes: Long) {
+    internal fun recoverPendingRestore(context: Context) {
+        val databaseFile = context.getDatabasePath("financial_tracker_database")
+        val dataDir = context.applicationContext.dataDir ?: context.filesDir.parentFile ?: context.dataDir
+        val keyPrefsFile = File(File(dataDir, "shared_prefs"), "secure_db_prefs.xml")
+        RestoreFileTransaction.recover(
+            databaseFile,
+            keyPrefsFile,
+            File(context.filesDir, "restore_recovery")
+        )
+    }
+
+    private fun rekeyDatabase(databaseFile: File, sourcePassphrase: ByteArray, targetPassphrase: ByteArray) {
+        val database = net.zetetic.database.sqlcipher.SQLiteDatabase.openDatabase(
+            databaseFile.absolutePath,
+            sourcePassphrase,
+            null,
+            net.zetetic.database.sqlcipher.SQLiteDatabase.OPEN_READWRITE,
+            null,
+            null
+        )
+        try {
+            database.changePassword(targetPassphrase)
+        } finally {
+            database.close()
+        }
+    }
+
+    private fun writeEntryToFile(input: InputStream, target: File, maxBytes: Long): Long {
         target.parentFile?.mkdirs()
         var bytesWritten = 0L
         target.outputStream().use { output ->
             val buffer = ByteArray(8192)
             var read: Int
-            while (zis.read(buffer).also { read = it } != -1) {
+            while (input.read(buffer).also { read = it } != -1) {
                 bytesWritten += read
                 if (bytesWritten > maxBytes) {
-                    SecureLog.w(TAG, "Entri cadangan melebihi batas ukuran: ${target.name}")
-                    break
+                    throw IllegalStateException("Entri cadangan melebihi batas ukuran: ${target.name}")
                 }
                 output.write(buffer, 0, read)
             }
         }
+        return bytesWritten
     }
 
     private fun readEntryBytes(zis: ZipInputStream, maxBytes: Long): ByteArray {
@@ -531,6 +606,17 @@ object BackupHelper {
             out.write(buffer, 0, read)
         }
         return out.toByteArray()
+    }
+
+    private fun skipEntry(zis: ZipInputStream, maxBytes: Long): Long {
+        val buffer = ByteArray(8192)
+        var total = 0L
+        var read: Int
+        while (zis.read(buffer).also { read = it } != -1) {
+            total += read
+            if (total > maxBytes) throw IllegalStateException("Entri ZIP yang tidak dikenal melebihi batas ukuran.")
+        }
+        return total
     }
 
     private fun restartApplication(context: Context) {

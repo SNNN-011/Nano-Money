@@ -1,5 +1,6 @@
 package com.example.ui.export
 
+import android.app.Activity
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -13,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Book
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Palette
@@ -22,6 +24,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -39,9 +42,15 @@ import com.example.ui.components.EditorialDialog
 import com.example.ui.components.EditorialDialogCard
 import com.example.ui.components.NanoTabHeader
 import com.example.ui.theme.*
+import com.example.data.sync.SyncCursors
+import com.example.util.AppAccountDeletion
+import com.example.util.FirebaseSyncHelper
 import com.example.util.GoogleDriveHelper
+import com.example.util.ReleasePrivacy
+import com.example.util.SecureLog
 import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.common.api.ApiException
+import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.launch
 import java.time.YearMonth
 
@@ -77,7 +86,21 @@ internal fun EksporImporTabContent(
     val autoBackupMinute = remember { securityPrefs.getInt("auto_backup_minute", 0) }
     val autoBackupDayOfWeek = remember { securityPrefs.getInt("auto_backup_day_of_week", java.util.Calendar.SUNDAY) }
 
-    var connectedGoogleAccount by remember { mutableStateOf(GoogleDriveHelper.getSignedInAccount(context)) }
+    val auth = remember(context) { FirebaseSyncHelper.authIfConfigured(context) }
+    var firebaseUser by remember { mutableStateOf(auth?.currentUser) }
+    var connectedDriveAccount by remember { mutableStateOf(GoogleDriveHelper.getConnectedDriveAccount(context)) }
+    DisposableEffect(auth, context) {
+        val listener = FirebaseAuth.AuthStateListener {
+            firebaseUser = it.currentUser
+            connectedDriveAccount = GoogleDriveHelper.getConnectedDriveAccount(context)
+        }
+        auth?.addAuthStateListener(listener)
+        onDispose { auth?.removeAuthStateListener(listener) }
+    }
+    var showDeleteAccount by rememberSaveable { mutableStateOf(false) }
+    var deleteAccountUid by rememberSaveable { mutableStateOf<String?>(null) }
+    var deletingAccount by remember { mutableStateOf(false) }
+    var accountDeletionError by rememberSaveable { mutableStateOf<String?>(null) }
     var isDriveProcessing by remember { mutableStateOf(false) }
     var driveReloadRequest by remember { mutableIntStateOf(0) }
     var driveBackupList by remember { mutableStateOf<List<GoogleDriveHelper.DriveBackupFile>>(emptyList()) }
@@ -88,46 +111,95 @@ internal fun EksporImporTabContent(
     var showPinDialog by remember { mutableStateOf(false) }
     // Penjelasan PIN pindah ke ikon (i): halaman tidak lagi penuh teks.
     var showSecurityInfo by remember { mutableStateOf(false) }
+    var showLicenses by rememberSaveable { mutableStateOf(false) }
     // H4a: mematikan PIN wajib verifikasi PIN lama dulu
     var showDisablePinDialog by remember { mutableStateOf(false) }
     var pinEnabled by remember { mutableStateOf(com.example.util.PinUtils.isPinEnabled(context)) }
 
-    // Google SignIn Launcher
-    val googleSignInLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        val task = GoogleSignIn.getSignedInAccountFromIntent(result.data)
+    val googleSignInLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
         try {
-            val account = task.getResult(ApiException::class.java)
-            connectedGoogleAccount = account
+            val account = GoogleSignIn.getSignedInAccountFromIntent(result.data).getResult(ApiException::class.java)
             coroutineScope.launch {
-                val firebaseResult = com.example.util.FirebaseSyncHelper.signInWithGoogleInFirebase(context, account)
-                if (firebaseResult.isSuccess) {
-                    Toast.makeText(context, "Berhasil menghubungkan akun Google.", Toast.LENGTH_SHORT).show()
-                    // Gerbang toggle ada di SyncManager.syncAll; panggilan ini tidak
-                    // mengunggah apa pun selama toggle belum dinyalakan pengguna.
-                    com.example.util.FirebaseSyncHelper.syncFinancialRecordsWithFirestore(context)
+                val signIn = FirebaseSyncHelper.signInWithGoogleInFirebase(context, account)
+                if (signIn.isSuccess) {
+                    Toast.makeText(context, "Berhasil masuk dengan Google.", Toast.LENGTH_SHORT).show()
+                    if (SyncCursors.isSyncEnabled(context)) {
+                        FirebaseSyncHelper.syncFinancialRecordsWithFirestore(context)
+                    }
                 } else {
-                    Toast.makeText(context, "Google Drive terhubung, tetapi server sinkronisasi gagal: ${firebaseResult.exceptionOrNull()?.localizedMessage}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, "Gagal masuk. Coba lagi.", Toast.LENGTH_LONG).show()
                 }
             }
         } catch (e: ApiException) {
-            val statusCode = e.statusCode
-            com.example.util.SecureLog.e("GoogleDrive", "Google Sign-In failed: StatusCode=$statusCode", e)
-            if (statusCode == 12501) {
-                Toast.makeText(context, "Batal menghubungkan Google Drive.", Toast.LENGTH_SHORT).show()
-            } else {
-                Toast.makeText(context, "Gagal masuk: ${e.localizedMessage ?: statusCode}", Toast.LENGTH_LONG).show()
+            SecureLog.w("Simpan", "Google Sign-In gagal (${e.statusCode})")
+            Toast.makeText(context, "Gagal masuk. Coba lagi.", Toast.LENGTH_LONG).show()
+        }
+    }
+    val signInWithGoogle = {
+        googleSignInLauncher.launch(GoogleDriveHelper.getGoogleSignInClient(context).signInIntent)
+    }
+
+    val driveAuthorization = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
+        val account = GoogleDriveHelper.getConnectedDriveAccount(context)
+        if (account != null) {
+            connectedDriveAccount = account
+            driveReloadRequest++
+        } else {
+            Toast.makeText(context, "Gunakan akun Google yang sama untuk menghubungkan Drive.", Toast.LENGTH_LONG).show()
+        }
+    }
+    val authorizeDrive = {
+        val email = firebaseUser?.email
+        if (email.isNullOrBlank()) {
+            Toast.makeText(context, "Masuk dengan akun Google untuk menghubungkan Drive.", Toast.LENGTH_LONG).show()
+        } else {
+            driveAuthorization.launch(GoogleDriveHelper.getDriveSignInClient(context, email).signInIntent)
+        }
+    }
+
+    val reauthenticateForDeletion = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val requestedUid = deleteAccountUid
+        deleteAccountUid = null
+        if (result.resultCode != Activity.RESULT_OK || requestedUid == null) return@rememberLauncherForActivityResult
+        if (auth?.currentUser?.uid != requestedUid) {
+            accountDeletionError = "Akun berubah. Masuk kembali dan ulangi penghapusan."
+            return@rememberLauncherForActivityResult
+        }
+        val idToken = runCatching {
+            GoogleSignIn.getSignedInAccountFromIntent(result.data).getResult(ApiException::class.java).idToken
+        }.getOrNull()
+        if (idToken.isNullOrBlank()) {
+            accountDeletionError = "Identitas belum terverifikasi. Coba lagi dengan akun Google yang sama."
+            return@rememberLauncherForActivityResult
+        }
+
+        deletingAccount = true
+        coroutineScope.launch {
+            try {
+                AppAccountDeletion.deleteAccount(context, idToken).fold(
+                    onSuccess = {
+                        if (auth?.currentUser?.uid.let { it == null || it == requestedUid }) {
+                            FirebaseSyncHelper.signOut()
+                            GoogleDriveHelper.getGoogleSignInClient(context).signOut()
+                        }
+                        showDeleteAccount = false
+                        Toast.makeText(context, "Akun Catbit terhapus.", Toast.LENGTH_LONG).show()
+                    },
+                    onFailure = {
+                        accountDeletionError = it.message ?: "Penghapusan belum selesai. Coba lagi."
+                    }
+                )
+            } finally {
+                deletingAccount = false
             }
-        } catch (e: Exception) {
-            com.example.util.SecureLog.e("GoogleDrive", "Google Sign-In error", e)
-            Toast.makeText(context, "Kesalahan: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
         }
     }
 
     // Google Drive Sync effects
-    LaunchedEffect(connectedGoogleAccount, driveReloadRequest) {
-        if (connectedGoogleAccount != null) {
+    LaunchedEffect(connectedDriveAccount, driveReloadRequest) {
+        if (connectedDriveAccount != null) {
             isDriveProcessing = true
             driveBackupList = emptyList()
             driveErrorDetailMessage = null
@@ -138,13 +210,6 @@ internal fun EksporImporTabContent(
                 is GoogleDriveHelper.DriveResult.Error -> {
                     com.example.util.SecureLog.e("GoogleDrive", "Gagal memuat daftar Drive: ${result.message}")
                     driveErrorDetailMessage = result.message
-                    if (result.recoverableIntent != null) {
-                        try {
-                            context.startActivity(result.recoverableIntent)
-                        } catch (e: Exception) {
-                            com.example.util.SecureLog.e("GoogleDrive", "Failed to launch auth recovery", e)
-                        }
-                    }
                 }
             }
             isDriveProcessing = false
@@ -206,8 +271,10 @@ internal fun EksporImporTabContent(
                     autoBackupHour = autoBackupHour,
                     autoBackupMinute = autoBackupMinute,
                     autoBackupDayOfWeek = autoBackupDayOfWeek,
-                    connectedGoogleAccount = connectedGoogleAccount,
-                    onConnectedGoogleAccountChanged = { connectedGoogleAccount = it },
+                    googleAccountUid = firebaseUser?.uid,
+                    googleAccountEmail = firebaseUser?.email,
+                    connectedGoogleDrive = connectedDriveAccount != null,
+                    deletingAccount = deletingAccount || deleteAccountUid != null,
                     isDriveProcessing = isDriveProcessing,
                     onIsDriveProcessingChanged = { isDriveProcessing = it },
                     driveBackupList = driveBackupList,
@@ -216,10 +283,8 @@ internal fun EksporImporTabContent(
                     onSelectedDriveBackupToRestoreChange = { selectedDriveBackupToRestore = it },
                     driveErrorDetailMessage = driveErrorDetailMessage,
                     onDriveErrorDetailMessageChange = { driveErrorDetailMessage = it },
-                    onConnectGoogleDrive = {
-                        val client = GoogleDriveHelper.getGoogleSignInClient(context)
-                        googleSignInLauncher.launch(client.signInIntent)
-                    },
+                    onSignInGoogle = signInWithGoogle,
+                    onConnectGoogleDrive = authorizeDrive,
                     onReloadDriveBackups = { driveReloadRequest++ }
                 )
 
@@ -253,6 +318,37 @@ internal fun EksporImporTabContent(
                                         onClick = { showPinDialog = true }
                                     )
                                 }
+                                HorizontalDivider(color = Hairline, modifier = Modifier.padding(start = 56.dp, end = 12.dp))
+                                SimpanRow(
+                                    title = "Lisensi perangkat lunak",
+                                    icon = Icons.Default.Book,
+                                    onClick = { showLicenses = true },
+                                    modifier = Modifier.testTag("open_software_licenses")
+                                )
+                                if (ReleasePrivacy.hasPrivacyPolicy) {
+                                    HorizontalDivider(color = Hairline, modifier = Modifier.padding(start = 56.dp, end = 12.dp))
+                                    SimpanRow(
+                                        title = "Kebijakan Privasi",
+                                        icon = Icons.Default.Info,
+                                        onClick = { ReleasePrivacy.openPrivacyPolicy(context) }
+                                    )
+                                }
+                                if (firebaseUser != null || ReleasePrivacy.hasAccountDeletionPage) {
+                                    HorizontalDivider(color = Hairline, modifier = Modifier.padding(start = 56.dp, end = 12.dp))
+                                    SimpanRow(
+                                        title = "Hapus akun Catbit",
+                                        icon = Icons.Default.DeleteOutline,
+                                        onClick = {
+                                            if (firebaseUser != null) {
+                                                accountDeletionError = null
+                                                showDeleteAccount = true
+                                            } else {
+                                                ReleasePrivacy.openAccountDeletionPage(context)
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("delete_nano_money_account")
+                                    )
+                                }
                                 if (onReplayOnboarding != null) {
                                     HorizontalDivider(color = Hairline, modifier = Modifier.padding(start = 56.dp, end = 12.dp))
                                     SimpanRow(
@@ -281,6 +377,64 @@ internal fun EksporImporTabContent(
             }
         }
 
+        if (showDeleteAccount) {
+            val deletionBusy = deletingAccount || deleteAccountUid != null
+            EditorialDialog(onDismissRequest = { if (!deletionBusy) showDeleteAccount = false }) {
+                EditorialDialogCard(title = "Hapus akun Catbit?") {
+                    Column(
+                        Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+                    ) {
+                        firebaseUser?.email?.let { Text(it, style = Typography.titleSmall, color = Ink) }
+                        Text(
+                            "Akun Catbit dan data sinkronisasi Firestore akan dihapus. " +
+                                "Catatan di HP, akun Google, dan file cadangan Drive tetap ada. " +
+                                "File cadangan bisa dihapus lewat menu Cadangan Google Drive.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = InkMuted
+                        )
+                        accountDeletionError?.let { Text(it, color = BurntOrange, style = Typography.bodyMedium) }
+                    }
+                    if (ReleasePrivacy.hasAccountDeletionPage) {
+                        TextButton(
+                            onClick = { ReleasePrivacy.openAccountDeletionPage(context) },
+                            enabled = !deletionBusy
+                        ) { Text("Ajukan penghapusan lewat web", color = Ink) }
+                    }
+                    EditorialButton(
+                        text = if (deletingAccount) "Menghapus akun…" else "Verifikasi Google dan hapus",
+                        onClick = {
+                            val user = auth?.currentUser ?: return@EditorialButton
+                            val email = user.email
+                            if (email.isNullOrBlank()) {
+                                accountDeletionError = "Email Google belum tersedia. Masuk kembali untuk melanjutkan."
+                            } else {
+                                accountDeletionError = null
+                                deleteAccountUid = user.uid
+                                reauthenticateForDeletion.launch(
+                                    GoogleDriveHelper.getGoogleSignInClient(context, email).signInIntent
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().testTag("confirm_delete_nano_money_account"),
+                        enabled = !deletionBusy,
+                        accent = BurntOrange,
+                        trailingArrow = false,
+                        expanded = true
+                    )
+                    EditorialButton(
+                        text = "Batal",
+                        onClick = { showDeleteAccount = false },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !deletionBusy,
+                        style = com.example.ui.components.EditorialButtonStyle.Ghost,
+                        trailingArrow = false,
+                        expanded = true
+                    )
+                }
+            }
+        }
+
         if (showPinDialog) {
             com.example.ui.common.PinSetupDialog(
                 onDismiss = { showPinDialog = false },
@@ -302,12 +456,41 @@ internal fun EksporImporTabContent(
             )
         }
 
+        if (showLicenses) {
+            val notices by produceState<List<String>>(emptyList(), context) {
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    context.assets.open("third-party-notices.txt").bufferedReader().use { input ->
+                        input.readText().split("\n\n").filter { it.isNotBlank() }
+                    }
+                }
+            }
+            EditorialDialog(onDismissRequest = { showLicenses = false }) {
+                EditorialDialogCard(title = "Lisensi perangkat lunak") {
+                    androidx.compose.foundation.lazy.LazyColumn(
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 340.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(notices.size) { index ->
+                            Text(notices[index], color = Ink, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    EditorialButton(
+                        text = "Tutup",
+                        onClick = { showLicenses = false },
+                        modifier = Modifier.fillMaxWidth(),
+                        trailingArrow = false,
+                        expanded = true
+                    )
+                }
+            }
+        }
+
         if (showSecurityInfo) {
             EditorialDialog(onDismissRequest = { showSecurityInfo = false }) {
                 EditorialDialogCard(title = "Tentang PIN aplikasi") {
                     Text(
                         text = "PIN mengunci aplikasi saat dibuka, jadi orang lain tidak bisa melihat catatan keuangan kamu.\n\n" +
-                            "PIN hanya tersimpan di perangkat ini dan tidak ikut dicadangkan ke Google Drive, sehingga perangkat hasil pemulihan cadangan akan meminta PIN baru.\n\n" +
+                            "Pengaturan PIN tetap di perangkat ini dan tidak ikut dalam cadangan Drive. Atur PIN terpisah di perangkat baru.\n\n" +
                             "Untuk mematikan PIN, masukkan PIN lama lebih dulu.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = InkMuted,

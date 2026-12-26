@@ -121,7 +121,8 @@ fun DashboardStatsSection(
             val fallbackAccent = BurntOrange
             val parsedColor = remember(welcomeMessageColor, fallbackAccent) {
                 try {
-                    Color(android.graphics.Color.parseColor(welcomeMessageColor))
+                    if (welcomeMessageColor.isBlank()) fallbackAccent
+                    else Color(android.graphics.Color.parseColor(welcomeMessageColor))
                 } catch (e: Exception) {
                     fallbackAccent
                 }

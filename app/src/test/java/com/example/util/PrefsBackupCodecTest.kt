@@ -36,6 +36,15 @@ class PrefsBackupCodecTest {
     }
 
     @Test
+    fun restore_does_not_transfer_device_controls_or_cloud_opt_in() {
+        val keys = listOf("auto_backup_enabled", "drive_backup_enabled", "pin_enabled",
+            "recovery_phrase", "user_prevent_screenshot", "telemetry_enabled", "consent_identity")
+        val old = keys.joinToString("\n") { "b\u0002$it\u00021" }
+        assertEquals(emptyMap<String, Any>(), PrefsBackupCodec.importMap(old))
+        assertEquals("", PrefsBackupCodec.exportMap(keys.associateWith { true }))
+    }
+
+    @Test
     fun baris_rusak_dilewati() {
         val restored = PrefsBackupCodec.importMap(
             "i\u0002angka\u0002bukan-angka\nb\u0002bendera\u00021\nbaris-ngawur\n"

@@ -1,14 +1,15 @@
+import java.net.URI
+
 plugins {
   alias(libs.plugins.android.application)
   id("com.google.gms.google-services")
   alias(libs.plugins.kotlin.compose)
   alias(libs.plugins.google.devtools.ksp)
   alias(libs.plugins.roborazzi)
-  alias(libs.plugins.secrets)
   alias(libs.plugins.firebase.crashlytics)
 }
 
-// Read API keys from local.properties at build time
+// Read public app configuration from local.properties at build time.
 fun readLocalProp(key: String, default: String): String {
     val f = rootProject.file("local.properties")
     if (!f.exists()) return default
@@ -19,6 +20,38 @@ fun readLocalProp(key: String, default: String): String {
         ?.trim()
         ?.ifBlank { default }
         ?: default
+}
+
+// Production is unsigned unless explicitly requested. Never fall back to a debug key.
+val signProduction = providers.gradleProperty("signProduction").orNull == "true"
+val localLlama = providers.gradleProperty("llamaSource").orNull ?: readLocalProp("LLAMA_CPP_SOURCE_DIR", "")
+val publicSite = readLocalProp("PUBLIC_SITE_URL", "").trimEnd('/')
+val productionGateway = "https://nano-money.yasinhacker135.workers.dev/"
+
+fun checkedHttps(value: String): String {
+    val uri = URI(value)
+    require(uri.scheme == "https" && !uri.host.isNullOrBlank() &&
+        uri.userInfo == null && uri.query == null && uri.fragment == null &&
+        uri.port == -1 && uri.normalize() == uri && uri.host !in setOf("localhost", "example.com") &&
+        !uri.host.endsWith(".example.com")) { "Konfigurasi URL HTTPS tidak valid." }
+    return value
+}
+fun pageUrl(key: String, slug: String): String =
+    if (publicSite.isNotEmpty()) "$publicSite/$slug/" else readLocalProp(key, "")
+val privacyPage = pageUrl("PRIVACY_POLICY_URL", "privasi").ifBlank { "https://catbit.yasin-anr.my.id/privasi/" }
+val deletionPage = pageUrl("ACCOUNT_DELETION_URL", "hapus-akun").ifBlank { "https://catbit.yasin-anr.my.id/hapus-akun/" }
+
+if (signProduction) {
+    require(readLocalProp("PUBLIC_PAGES_VERIFIED", "false") == "true") { "Verifikasi halaman publik sebelum signing." }
+    require(checkedHttps(privacyPage) != checkedHttps(deletionPage)) { "URL privasi dan hapus akun harus berbeda." }
+    require(listOf("KEYSTORE_PATH", "STORE_PASSWORD", "KEY_PASSWORD", "KEY_ALIAS")
+        .all { !System.getenv(it).isNullOrBlank() }) { "Konfigurasi signing eksternal belum lengkap." }
+    val keyFile = file(System.getenv("KEYSTORE_PATH")).canonicalFile
+    require(keyFile.isFile && !keyFile.toPath().startsWith(rootDir.canonicalFile.toPath()) &&
+        !keyFile.name.equals("debug.keystore", true) &&
+        !System.getenv("KEY_ALIAS").equals("androiddebugkey", true)) {
+        "Gunakan keystore rilis di luar repositori."
+    }
 }
 
 android {
@@ -35,8 +68,8 @@ android {
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-    buildConfigField("String", "GEMINI_API_KEY", "\"${readLocalProp("GEMINI_API_KEY", "MY_GEMINI_API_KEY")}\"")
-    buildConfigField("String", "GEMINI_BASE_URL", "\"${readLocalProp("GEMINI_BASE_URL", "https://your-cloudflare-worker-url.workers.dev/")}\"")
+    buildConfigField("String", "PRIVACY_POLICY_URL", groovy.json.JsonOutput.toJson(pageUrl("PRIVACY_POLICY_URL", "privasi")))
+    buildConfigField("String", "ACCOUNT_DELETION_URL", groovy.json.JsonOutput.toJson(pageUrl("ACCOUNT_DELETION_URL", "hapus-akun")))
 
     // Qwen3 lokal (llama.cpp) hanya arm64-v8a: semua HP Android modern 64-bit.
     // Emulator x86 tidak mendapat libnative -> engine lokal graceful-fail.
@@ -47,33 +80,30 @@ android {
       cmake {
         // Native selalu Release (-O3) walau APK debug; -O0 tidak layak untuk inference.
         arguments += "-DCMAKE_BUILD_TYPE=Release"
-        // PATH mesin ini menaruh shim rtk ~/bin/git (script bash tanpa .exe) di depan;
-        // FindGit CMake mengambilnya dan gagal execute -> GIT_VERSION_STRING kosong.
-        // Tunjuk git asli supaya FetchContent llama.cpp/KleidiAI bisa clone.
-        arguments += "-DGIT_EXECUTABLE=C:/Program Files/Git/cmd/git.exe"
+        arguments += "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON"
+        readLocalProp("CMAKE_GIT_EXECUTABLE", "").takeIf(String::isNotEmpty)?.let {
+          arguments += "-DGIT_EXECUTABLE=$it"
+        }
+        if (localLlama.isNotBlank()) {
+          require(file("$localLlama/CMakeLists.txt").isFile) { "Periksa LLAMA_CPP_SOURCE_DIR." }
+          arguments += "-DFETCHCONTENT_SOURCE_DIR_LLAMA_CPP=${file(localLlama).invariantSeparatorsPath}"
+          arguments += "-DFETCHCONTENT_FULLY_DISCONNECTED=ON"
+        }
         targets += "nanomoney_llm"
       }
     }
   }
 
-  externalNativeBuild {
-    cmake {
-      path = file("src/main/cpp/CMakeLists.txt")
-      version = "3.22.1"
-    }
-  }
-
-  ksp {
-    arg("room.schemaLocation", "$projectDir/schemas")
-  }
+  flavorDimensions += "env"
 
   signingConfigs {
-    create("release") {
-      val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"
-      storeFile = file(keystorePath)
-      storePassword = System.getenv("STORE_PASSWORD")
-      keyAlias = "upload"
-      keyPassword = System.getenv("KEY_PASSWORD")
+    if (signProduction) {
+      create("productionKey") {
+        storeFile = file(System.getenv("KEYSTORE_PATH"))
+        storePassword = System.getenv("STORE_PASSWORD")
+        keyAlias = System.getenv("KEY_ALIAS")
+        keyPassword = System.getenv("KEY_PASSWORD")
+      }
     }
     create("debugConfig") {
       storeFile = file("${rootDir}/debug.keystore")
@@ -89,12 +119,48 @@ android {
       isMinifyEnabled = true
       isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-      signingConfig = signingConfigs.getByName("release")
     }
     debug {
       signingConfig = signingConfigs.getByName("debugConfig")
     }
   }
+
+  productFlavors {
+    create("production") {
+      dimension = "env"
+      versionCode = 5
+      buildConfigField("String", "PRIVACY_POLICY_URL", groovy.json.JsonOutput.toJson(privacyPage))
+      buildConfigField("String", "ACCOUNT_DELETION_URL", groovy.json.JsonOutput.toJson(deletionPage))
+      buildConfigField("String", "GEMINI_BASE_URL", groovy.json.JsonOutput.toJson(productionGateway))
+      buildConfigField("String", "AI_POLICY", groovy.json.JsonOutput.toJson("prod-v3"))
+      if (signProduction) signingConfig = signingConfigs.getByName("productionKey")
+    }
+    create("staging") {
+      dimension = "env"
+      // APK staging bisa berdampingan dengan Nano Money biasa di HP yang sama.
+      applicationIdSuffix = ".staging"
+      versionCode = 4
+      versionNameSuffix = "-staging.4"
+      buildConfigField("String", "AI_POLICY", groovy.json.JsonOutput.toJson("stage-v1"))
+      buildConfigField(
+        "String",
+        "GEMINI_BASE_URL",
+        groovy.json.JsonOutput.toJson("https://nano-money-deepseek-staging.yasinhacker135.workers.dev/")
+      )
+    }
+  }
+
+  externalNativeBuild {
+    cmake {
+      path = file("src/main/cpp/CMakeLists.txt")
+      version = "3.22.1"
+    }
+  }
+
+  ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+  }
+
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_11
     targetCompatibility = JavaVersion.VERSION_11
@@ -108,18 +174,17 @@ android {
       isIncludeAndroidResources = true
       all { test ->
         test.forkEvery = 1L
+        if (gradle.startParameter.isOffline) {
+          // Robolectric resolves its SDK outside Gradle. Never fetch it in offline mode.
+          val sdkDir = providers.gradleProperty("robolectricSdkDir").orNull
+          if (sdkDir != null) test.systemProperty("robolectric.dependency.dir", sdkDir)
+        }
         test.testLogging {
-          showStandardStreams = true
+          showStandardStreams = false
         }
       }
     }
   }
-}
-
-// Secrets Gradle Plugin reads API keys from local.properties
-secrets {
-  propertiesFileName = "local.properties"
-  defaultPropertiesFileName = ".env.example"
 }
 
 // Some unused dependencies are commented out below instead of being removed.
@@ -157,6 +222,7 @@ dependencies {
   implementation(libs.androidx.room.ktx)
   implementation(libs.androidx.room.runtime)
   implementation(libs.sqlcipher.android)
+  implementation(libs.tink.android)
   implementation(libs.androidx.biometric)
   implementation(libs.androidx.security.crypto)
   implementation(libs.androidx.work.runtime.ktx)
@@ -191,4 +257,3 @@ dependencies {
   "ksp"(libs.androidx.room.compiler)
   "ksp"(libs.moshi.kotlin.codegen)
 }
-

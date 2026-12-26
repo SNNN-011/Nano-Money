@@ -141,8 +141,10 @@ class FinancialTrackerViewModel(
         _filterState.value = _filterState.value.copy(searchQuery = query)
     }
 
-    // Raw records from database
-    val allRecords: StateFlow<List<FinancialRecord>> = repository.allRecords
+    // null = first Room query pending. An empty list is a real, loaded book.
+    private val recordRows: StateFlow<List<FinancialRecord>?> = repository.allRecords
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    val allRecords: StateFlow<List<FinancialRecord>> = recordRows.filterNotNull()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val recurringRepository =
@@ -152,8 +154,8 @@ class FinancialTrackerViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // Combined filtered & sorted records
-    val filteredRecords: StateFlow<List<FinancialRecord>> = combine(
-        allRecords, _filterState
+    internal val dashboardRows: StateFlow<List<FinancialRecord>?> = combine(
+        recordRows.filterNotNull(), _filterState
     ) { records, f ->
         val queryLower = f.searchQuery.trim().lowercase()
         val searched = if (queryLower.isEmpty()) records else records.filter {
@@ -175,7 +177,11 @@ class FinancialTrackerViewModel(
         } else {
             byType.sortedWith(compareBy<FinancialRecord> { it.date }.thenBy { it.id })
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val filteredRecords: StateFlow<List<FinancialRecord>> = dashboardRows.filterNotNull()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // Form inputs state
     // L11: satu sumber kebenaran sebagai StateFlow supaya header "EDIT TRANSAKSI"
@@ -339,14 +345,14 @@ class FinancialTrackerViewModel(
     // SALDO TOTAL: kumulatif sepanjang riwayat, tidak berubah saat bulan diputar.
     // Ini yang menjelaskan berapa uang yang benar-benar ada sekarang, bukan berapa
     // yang keluar bulan ini saja.
-    private val dashboardTotals: StateFlow<DashboardTotals> = combine(
+    internal val dashboardTotals: StateFlow<DashboardTotals?> = combine(
         appDb.analysisDao().getAllTimeTotalIncome(),
         appDb.analysisDao().getAllTimeTotalExpense()
     ) { income, expense -> DashboardTotals(income ?: 0L, expense ?: 0L) }
         .distinctUntilChanged()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DashboardTotals(0L, 0L))
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
-    val currentBalance: StateFlow<Long> = dashboardTotals
+    val currentBalance: StateFlow<Long> = dashboardTotals.filterNotNull()
         .map { it.balance }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
 
@@ -354,7 +360,7 @@ class FinancialTrackerViewModel(
     // bagian anggaran. Jadi memutar bulan ikut mengubah kedua angka ini, sedangkan
     // SALDO TOTAL di atasnya tetap.
     // M2: agregat bulanan dihitung SQL (AnalysisDao) dan berhenti memuat seluruh tabel.
-    private val monthTotals: StateFlow<MonthTotals> = selectedBudgetOffset
+    internal val monthTotals: StateFlow<MonthTotals?> = selectedBudgetOffset
         .flatMapLatest { offset ->
             val (rangeStart, rangeEnd) = getMonthRange(offset)
             combine(
@@ -363,13 +369,13 @@ class FinancialTrackerViewModel(
             ) { income, expense -> MonthTotals(income ?: 0L, expense ?: 0L) }
         }
         .distinctUntilChanged()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), MonthTotals(0L, 0L))
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
-    val totalIncome: StateFlow<Long> = monthTotals
+    val totalIncome: StateFlow<Long> = monthTotals.filterNotNull()
         .map { it.income }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
 
-    val totalExpense: StateFlow<Long> = monthTotals
+    val totalExpense: StateFlow<Long> = monthTotals.filterNotNull()
         .map { it.expense }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
 
@@ -736,18 +742,24 @@ class FinancialTrackerViewModel(
     fun emptyTrash() {
         viewModelScope.launch {
             try {
-                // ID harus dikumpulkan sebelum baris dihapus, karena setelah purge
-                // tidak ada lagi yang bisa ditanyakan ke database.
                 val trashed = repository.getDeletedRecords().first()
                 if (trashed.isEmpty()) {
                     uiEvent.emit(UiEvent.ShowToast("Sampah sudah kosong."))
                     return@launch
                 }
-                repository.emptyTrash()
-                // Cloud harus ikut dihapus permanen. Kalau tidak, dokumennya
-                // masih tertinggal di Firestore dan sync saat aplikasi dibuka
-                // menariknya kembali, sehingga Sampah terisi lagi.
-                com.example.util.FirebaseSyncHelper.purgeRecordsFromFirestore(trashed)
+                val context = getApplication<Application>()
+                val forCloud = com.example.data.sync.SyncCursors.getLastUid(context) != null
+                repository.emptyTrash(forCloud)
+                if (forCloud) {
+                    try {
+                        com.example.util.FirebaseSyncHelper.purgeRecordsFromFirestore(context)
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        uiEvent.emit(UiEvent.ShowToast("Sampah lokal dikosongkan. Penghapusan cloud menunggu sinkronisasi akun."))
+                        return@launch
+                    }
+                }
                 uiEvent.emit(UiEvent.ShowToast("Sampah dikosongkan."))
             } catch (e: Exception) {
                 uiEvent.emit(UiEvent.ShowAlert("Gagal Mengosongkan", "Gagal mengosongkan sampah: ${e.localizedMessage ?: "kesalahan database"}"))
@@ -778,24 +790,8 @@ class FinancialTrackerViewModel(
     }
 
     // Export validation and logic
-    fun getExportJsonString(): String {
-        val array = JSONArray()
-        allRecords.value.forEach { record ->
-            val obj = JSONObject()
-            obj.put("description", record.description)
-            obj.put("amount", record.amount)
-            obj.put("type", record.type)
-            obj.put("category", record.category)
-            obj.put("date", record.date)
-            obj.put("notes", record.notes)
-            array.put(obj)
-        }
-        return array.toString(4) // Pretty print indent 4
-    }
-
     /** Kategori yang muncul di data impor otomatis ditambahkan ke tabel kategori. */
     private suspend fun importCategoriesFromRecords(records: List<FinancialRecord>) {
-        var modified = false
         // M20: muat kategori sekali per tipe (hindari satu query per baris impor).
         val knownByType = HashMap<String, MutableSet<String>>()
         for (type in listOf("income", "expense")) {
@@ -809,70 +805,8 @@ class FinancialTrackerViewModel(
             val known = knownByType[record.type] ?: continue
 
             if (known.add(cleanCat.lowercase())) {
-                if (categoryRepository.add(record.type, cleanCat) != null) modified = true
+                categoryRepository.add(record.type, cleanCat)
             }
-        }
-        if (modified) pushPendingToCloud()
-    }
-
-    // Import validation and logic
-    fun importFromJsonString(jsonStr: String): Boolean {
-        try {
-            val array = JSONArray(jsonStr)
-            val parsedList = mutableListOf<FinancialRecord>()
-            for (i in 0 until array.length()) {
-                val obj = array.getJSONObject(i)
-                
-                // Fields validation
-                val description = obj.optString("description", "").trim()
-                if (description.isEmpty()) throw IllegalArgumentException("Deskripsi baris ${i+1} kosong.")
-
-                val amount = obj.optLong("amount", -1L)
-                if (amount <= 0) throw IllegalArgumentException("Jumlah baris ${i+1} harus angka positif.")
-
-                val type = obj.optString("type", "")
-                if (type != "income" && type != "expense") throw IllegalArgumentException("Tipe baris ${i+1} harus 'income' atau 'expense'.")
-
-                val category = obj.optString("category", "").trim()
-                if (category.isEmpty()) throw IllegalArgumentException("Kategori baris ${i+1} kosong.")
-
-                val date = obj.optLong("date", -1)
-                if (date <= 0) throw IllegalArgumentException("Tanggal baris ${i+1} tidak valid.")
-
-                val notes = obj.optString("notes", "")
-
-                parsedList.add(
-                    FinancialRecord(
-                        description = description,
-                        amount = amount,
-                        type = type,
-                        category = category,
-                        date = date,
-                        notes = notes
-                    )
-                )
-            }
-
-            viewModelScope.launch {
-                try {
-                    repository.replaceAll(parsedList)
-                    importCategoriesFromRecords(parsedList)
-                    uiEvent.emit(UiEvent.ShowToast("Berhasil mengimpor ${parsedList.size} transaksi!"))
-                } catch (e: Exception) {
-                    uiEvent.emit(UiEvent.ShowAlert("Impor Gagal", "Gagal menyimpan data impor ke database: ${e.localizedMessage ?: "kesalahan database"}"))
-                }
-            }
-            return true
-        } catch (e: Exception) {
-            viewModelScope.launch {
-                uiEvent.emit(
-                    UiEvent.ShowAlert(
-                        title = "Impor Gagal",
-                        message = "File tidak valid atau korup: ${e.localizedMessage ?: "struktur JSON salah"}"
-                    )
-                )
-            }
-            return false
         }
     }
 
@@ -930,31 +864,19 @@ class FinancialTrackerViewModel(
      * Parsing dan tulis database dijalankan di [Dispatchers.IO] karena file bisa besar.
      * Hasil sukses/gagal dilaporkan lewat uiEvent, bukan lewat nilai balik.
      */
-    fun importFromCsvString(csvStr: String, mode: ImportMode): Boolean {
+    fun importCsvRecords(parsedList: List<FinancialRecord>, mode: ImportMode) {
         viewModelScope.launch {
-            val parsedList = try {
-                withContext(Dispatchers.IO) {
-                    com.example.domain.CsvImportUseCase().parseCsvString(csvStr)
-                }
-            } catch (e: Exception) {
-                uiEvent.emit(
-                    UiEvent.ShowAlert(
-                        title = "Impor Gagal",
-                        message = "Gagal memproses file Excel/CSV: ${e.localizedMessage ?: "Format tidak valid"}"
-                    )
-                )
-                return@launch
-            }
-
             try {
                 withContext(Dispatchers.IO) {
-                    if (mode == ImportMode.REPLACE) {
-                        repository.replaceAllSoft(parsedList)
-                    } else {
-                        repository.mergeAll(parsedList)
+                    appDb.withTransaction {
+                        importCategoriesFromRecords(parsedList)
+                        if (mode == ImportMode.REPLACE) {
+                            repository.replaceAllSoft(parsedList)
+                        } else {
+                            repository.mergeAll(parsedList)
+                        }
                     }
                 }
-                importCategoriesFromRecords(parsedList)
                 pushPendingToCloud()
                 uiEvent.emit(
                     UiEvent.ShowToast(
@@ -969,8 +891,6 @@ class FinancialTrackerViewModel(
                 uiEvent.emit(UiEvent.ShowAlert("Impor Gagal", "Gagal menyimpan data ke database: ${e.localizedMessage ?: "kesalahan database"}"))
             }
         }
-        // Proses berjalan asinkron; hasilnya hanya dilaporkan lewat uiEvent.
-        return true
     }
 
     // Generate Monthly PDF Report
@@ -1024,7 +944,7 @@ class FinancialTrackerViewModel(
                     color = android.graphics.Color.parseColor("#475569")
                 }
                 val mLabel = "${getMonthNameIndo(ym.monthValue)} ${ym.year}"
-                canvas.drawText("NANO MONEY - LAPORAN KEUANGAN [$mLabel]", 40f, 35f, hPaint)
+                canvas.drawText("CATBIT - LAPORAN KEUANGAN [$mLabel]", 40f, 35f, hPaint)
                 
                 hPaint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
                 val pageStr = "Halaman $page"
@@ -1059,7 +979,7 @@ class FinancialTrackerViewModel(
             paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             paint.textSize = 20f
             paint.color = android.graphics.Color.parseColor("#0F172A")
-            canvas.drawText("NANO MONEY", 65f, y + 20f, paint)
+            canvas.drawText("CATBIT", 65f, y + 20f, paint)
 
             y += 35f
 
@@ -1181,10 +1101,10 @@ class FinancialTrackerViewModel(
             paint.color = android.graphics.Color.parseColor("#047857")
             paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             paint.textSize = 7f
-            canvas.drawText("Pemasukan: ${String.format("%.0f%%", inRatio * 100)}", 55f, barY + 16f, paint)
+            canvas.drawText("Pemasukan: ${String.format(java.util.Locale.forLanguageTag("id-ID"), "%.0f%%", inRatio * 100)}", 55f, barY + 16f, paint)
             
             paint.color = android.graphics.Color.parseColor("#B91C1C")
-            val expRatioLabel = "Pengeluaran: ${String.format("%.0f%%", outRatio * 100)}"
+            val expRatioLabel = "Pengeluaran: ${String.format(java.util.Locale.forLanguageTag("id-ID"), "%.0f%%", outRatio * 100)}"
             val expRatioWidth = paint.measureText(expRatioLabel)
             canvas.drawText(expRatioLabel, 275f - expRatioWidth, barY + 16f, paint)
 
@@ -1304,7 +1224,7 @@ class FinancialTrackerViewModel(
                     paint.textSize = 6.5f
 
                     var catLabel = slice.first
-                    val pctStr = String.format("%.0f%%", ratio * 100)
+                    val pctStr = String.format(java.util.Locale.forLanguageTag("id-ID"), "%.0f%%", ratio * 100)
                     var fullLabel = "$catLabel ($pctStr)"
                     if (paint.measureText(fullLabel) > 115f) {
                         while (paint.measureText("$catLabel.. ($pctStr)") > 110f && catLabel.length > 1) {
@@ -1571,58 +1491,62 @@ class FinancialTrackerViewModel(
                 val zoneId = java.time.ZoneId.systemDefault()
                 var processedAny = false
                 
-                for (recurring in activeList) {
-                    val startYM = if (recurring.lastRunDate != null) {
-                        val lastLocalDate = java.time.Instant.ofEpochMilli(recurring.lastRunDate)
-                            .atZone(zoneId)
-                            .toLocalDate()
-                        java.time.YearMonth.of(lastLocalDate.year, lastLocalDate.monthValue)
-                    } else {
-                        java.time.YearMonth.of(now.year, now.monthValue).minusMonths(1)
-                    }
+                for (scheduled in activeList) {
+                    appDb.withTransaction {
+                        val recurring = recurringRepository.findBySyncKey(scheduled.syncKey)
+                            ?.takeIf { it.isActive && !it.isDeleted } ?: return@withTransaction
+                        val startYM = if (recurring.lastRunDate != null) {
+                            val lastLocalDate = java.time.Instant.ofEpochMilli(recurring.lastRunDate)
+                                .atZone(zoneId)
+                                .toLocalDate()
+                            java.time.YearMonth.of(lastLocalDate.year, lastLocalDate.monthValue)
+                        } else {
+                            java.time.YearMonth.of(now.year, now.monthValue)
+                        }
 
-                    val endYM = java.time.YearMonth.of(now.year, now.monthValue)
-                    var currentYM = startYM
-                    var lastSelectedRunMs = recurring.lastRunDate
+                        val endYM = java.time.YearMonth.of(now.year, now.monthValue)
+                        var currentYM = startYM
+                        var lastSelectedRunMs = recurring.lastRunDate
 
-                    while (!currentYM.isAfter(endYM)) {
-                        val targetDay = minOf(recurring.dayOfMonth, currentYM.lengthOfMonth())
-                        val targetDate = currentYM.atDay(targetDay)
-                        
-                        val targetTs = targetDate.atTime(12, 0).atZone(zoneId).toInstant().toEpochMilli()
-                        
-                        val isPastOrToday = !targetDate.isAfter(now)
-                        val isNewerThanLastRun = lastSelectedRunMs == null || targetTs > lastSelectedRunMs
+                        while (!currentYM.isAfter(endYM)) {
+                            val targetDay = minOf(recurring.dayOfMonth, currentYM.lengthOfMonth())
+                            val targetDate = currentYM.atDay(targetDay)
 
-                        if (isPastOrToday && isNewerThanLastRun) {
-                            // Kunci deterministik: dua perangkat yang memproses recurring
-                            // yang sama pada bulan yang sama harus menghasilkan satu baris.
-                            val generatedKey = com.example.data.SyncKeys.recurringGenerated(recurring, currentYM)
-                            if (repository.findBySyncKey(generatedKey) == null) {
-                                val record = FinancialRecord(
-                                    description = recurring.description,
-                                    amount = recurring.amount,
-                                    type = recurring.type,
-                                    category = recurring.category,
-                                    date = targetTs,
-                                    notes = recurring.notes.ifBlank { "Diproses otomatis dari transaksi berulang" }
-                                )
-                                repository.insert(record.copy(syncKey = generatedKey))
+                            val targetTs = targetDate.atTime(12, 0).atZone(zoneId).toInstant().toEpochMilli()
+
+                            val isPastOrToday = !targetDate.isAfter(now)
+                            val isNewerThanLastRun = lastSelectedRunMs == null || targetTs > lastSelectedRunMs
+
+                            if (isPastOrToday && isNewerThanLastRun) {
+                                // Kunci deterministik: dua perangkat yang memproses recurring
+                                // yang sama pada bulan yang sama harus menghasilkan satu baris.
+                                val generatedKey = com.example.data.SyncKeys.recurringGenerated(recurring, currentYM)
+                                if (repository.findBySyncKey(generatedKey) == null) {
+                                    val record = FinancialRecord(
+                                        description = recurring.description,
+                                        amount = recurring.amount,
+                                        type = recurring.type,
+                                        category = recurring.category,
+                                        date = targetTs,
+                                        notes = recurring.notes.ifBlank { "Diproses otomatis dari transaksi berulang" }
+                                    )
+                                    repository.insert(record.copy(syncKey = generatedKey))
+                                }
+
+                                lastSelectedRunMs = targetTs
+                                processedAny = true
                             }
 
-                            lastSelectedRunMs = targetTs
-                            processedAny = true
+                            currentYM = currentYM.plusMonths(1)
                         }
-                        
-                        currentYM = currentYM.plusMonths(1)
-                    }
-                    
-                    if (lastSelectedRunMs != recurring.lastRunDate) {
-                        val updated = recurring.copy(lastRunDate = lastSelectedRunMs)
-                        recurringRepository.update(updated)
+
+                        if (lastSelectedRunMs != recurring.lastRunDate) {
+                            val updated = recurring.copy(lastRunDate = lastSelectedRunMs)
+                            recurringRepository.update(updated)
+                        }
                     }
                 }
-                
+
                 if (processedAny) {
                     // Transaksi hasil recurring + perubahan lastRunDate ikut ter-push (L8).
                     pushPendingToCloud()

@@ -5,87 +5,62 @@ import {
   checkAndIncrement,
   dayKey,
   isAllowedToken,
-  rateLimitKey,
+  DailyQuota,
+  readJsonBody,
   validateRequest,
 } from '../src/ratelimit.js';
 
-/** KV tiruan minimal: Map + get/put, cukup untuk checkAndIncrement. */
-function makeKV(store = new Map()) {
-  const puts = [];
+function quotaNamespace() {
+  const counters = new Map();
   return {
-    store,
-    puts,
-    async get(key) {
-      return store.has(key) ? store.get(key) : null;
-    },
-    async put(key, value, options) {
-      puts.push({ key, value, options });
-      store.set(key, value);
+    idFromName: name => name,
+    get(name) {
+      if (!counters.has(name)) {
+        let tail = Promise.resolve();
+        const values = new Map();
+        const storage = {
+          transaction(callback) {
+            const current = tail.then(() => callback({
+              get: async key => values.get(key),
+              put: async (key, value) => values.set(key, value),
+            }));
+            tail = current.catch(() => {});
+            return current;
+          },
+        };
+        const quota = new DailyQuota({ storage });
+        counters.set(name, { fetch: (url, init) => quota.fetch(new Request(url, init)) });
+      }
+      return counters.get(name);
     },
   };
 }
 
-/** KV yang selalu error, untuk menguji jalur fail-open. */
-const brokenKV = {
-  async get() {
-    throw new Error('KV down');
-  },
-  async put() {
-    throw new Error('KV down');
-  },
-};
-
-const DAY = Date.UTC(2026, 9, 15, 12, 0, 0); // 2026-10-15T12:00:00Z
-const NEXT_DAY = Date.UTC(2026, 9, 16, 12, 0, 0);
-
-test('di bawah limit: allowed dan count naik', async () => {
-  const kv = makeKV();
-
-  const first = await checkAndIncrement(kv, 'uid-1', 3, DAY);
-  assert.deepEqual(first, { allowed: true, count: 1, limit: 3 });
-
-  const second = await checkAndIncrement(kv, 'uid-1', 3, DAY);
-  assert.equal(second.allowed, true);
-  assert.equal(second.count, 2);
-
-  assert.equal(kv.store.get(rateLimitKey('uid-1', DAY)), '2');
-  assert.equal(kv.puts[0].options.expirationTtl, 86400);
+test('kuota membatasi request bersamaan dan memisahkan akun', async () => {
+  const namespace = quotaNamespace();
+  const results = await Promise.all(
+    Array.from({ length: 12 }, () => checkAndIncrement(namespace, 'user:one', 3))
+  );
+  assert.equal(results.filter(result => result.allowed).length, 3);
+  assert.deepEqual(await checkAndIncrement(namespace, 'user:two', 3), { allowed: true, count: 1, limit: 3 });
 });
 
-test('tepat di limit: allowed false dan count tidak naik', async () => {
-  const kv = makeKV(new Map([[rateLimitKey('uid-2', DAY), '3']]));
-
-  const res = await checkAndIncrement(kv, 'uid-2', 3, DAY);
-
-  assert.deepEqual(res, { allowed: false, count: 3, limit: 3 });
-  assert.equal(kv.puts.length, 0, 'request yang ditolak tidak boleh menulis KV');
-  assert.equal(kv.store.get(rateLimitKey('uid-2', DAY)), '3');
+test('kuota yang gagal tidak dianggap lolos', async () => {
+  assert.equal(await checkAndIncrement(undefined, 'user:one', 3), null);
+  const failing = { idFromName() { throw new Error('Unavailable'); } };
+  assert.equal(await checkAndIncrement(failing, 'user:one', 3), null);
 });
 
-test('KV error: fail-open dengan tanda degraded', async () => {
-  const res = await checkAndIncrement(brokenKV, 'uid-3', 3, DAY);
-
-  assert.equal(res.allowed, true);
-  assert.equal(res.degraded, true);
-  assert.equal(res.limit, 3);
-  assert.equal(res.count, null);
+test('hari UTC berganti pada tengah malam', () => {
+  assert.equal(dayKey(Date.UTC(2026, 9, 15, 23, 59)), '2026-10-15');
+  assert.equal(dayKey(Date.UTC(2026, 9, 16)), '2026-10-16');
 });
 
-test('key berganti saat ganti hari (UTC)', async () => {
-  assert.equal(dayKey(DAY), '2026-10-15');
-  assert.equal(dayKey(NEXT_DAY), '2026-10-16');
-  assert.notEqual(rateLimitKey('uid-4', DAY), rateLimitKey('uid-4', NEXT_DAY));
-
-  // 23:59 vs 00:01 UTC harus jatuh ke bucket berbeda.
-  const beforeMidnight = Date.UTC(2026, 9, 15, 23, 59, 59);
-  const afterMidnight = Date.UTC(2026, 9, 16, 0, 0, 1);
-  assert.notEqual(rateLimitKey('uid-4', beforeMidnight), rateLimitKey('uid-4', afterMidnight));
-
-  // Fungsional: kuota habis hari ini, tersedia lagi besok.
-  const kv = makeKV();
-  assert.equal((await checkAndIncrement(kv, 'uid-4', 1, DAY)).allowed, true);
-  assert.equal((await checkAndIncrement(kv, 'uid-4', 1, DAY)).allowed, false);
-  assert.equal((await checkAndIncrement(kv, 'uid-4', 1, NEXT_DAY)).allowed, true);
+test('batas byte berlaku untuk stream dan JSON valid dipertahankan', async () => {
+  const bounded = new Response(JSON.stringify({ test: 'ok' }));
+  assert.deepEqual(await readJsonBody(bounded, 64), { body: { test: 'ok' } });
+  const oversized = new Response(JSON.stringify({ test: 'large' }));
+  assert.deepEqual(await readJsonBody(oversized, 8), { status: 413 });
 });
 
 test('validateRequest: GET ditolak 405', () => {

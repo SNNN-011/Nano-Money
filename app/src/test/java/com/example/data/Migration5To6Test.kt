@@ -235,16 +235,50 @@ class Migration5To6Test {
         ApplicationProvider.getApplicationContext(),
         AppDatabase::class.java,
         dbName
-    ).addMigrations(
-        AppDatabase.MIGRATION_1_2,
-        AppDatabase.MIGRATION_2_3,
-        AppDatabase.MIGRATION_3_4,
-        AppDatabase.MIGRATION_4_5,
-        AppDatabase.MIGRATION_5_6,
-        AppDatabase.MIGRATION_6_7,
-        AppDatabase.MIGRATION_7_8,
-        AppDatabase.MIGRATION_8_9
-    ).build()
+    ).addMigrations(*AppDatabase.upgradePath()).build()
+
+    @Test
+    fun legacyVersionOneUpgradesThroughAllStepsAndReopens() {
+        val config = SupportSQLiteOpenHelper.Configuration
+            .builder(ApplicationProvider.getApplicationContext())
+            .name(dbName)
+            .callback(object : SupportSQLiteOpenHelper.Callback(1) {
+                override fun onCreate(db: SupportSQLiteDatabase) {
+                    db.execSQL(
+                        "CREATE TABLE financial_records (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                            "description TEXT NOT NULL, amount REAL NOT NULL, type TEXT NOT NULL, " +
+                            "category TEXT NOT NULL, date INTEGER NOT NULL)"
+                    )
+                    db.execSQL(
+                        "INSERT INTO financial_records (id, description, amount, type, category, date) " +
+                            "VALUES (42, 'Contoh lama', 12000.0, 'expense', 'Makanan', 1700000000000)"
+                    )
+                }
+                override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+            }).build()
+        FrameworkSQLiteOpenHelperFactory().create(config).use { helper ->
+            assertEquals(1, helper.writableDatabase.version)
+        }
+        repeat(2) {
+            val db = openRoom()
+            try {
+                val writable = db.openHelper.writableDatabase
+                assertEquals(9, writable.version)
+                writable.query("SELECT id, amount, notes, isDeleted, description, syncKey FROM financial_records").use { row ->
+                    assertEquals(1, row.count)
+                    assertTrue(row.moveToFirst())
+                    assertEquals(42L, row.getLong(0))
+                    assertEquals(12_000L, row.getLong(1))
+                    assertEquals("", row.getString(2))
+                    assertEquals(0, row.getInt(3))
+                    assertEquals("Contoh lama", row.getString(4))
+                    assertTrue(row.getString(5).isNotBlank())
+                }
+            } finally {
+                db.close()
+            }
+        }
+    }
 
     @Test
     fun data_lama_utuh_dan_baris_baru_terstempel_peming() = runBlocking {

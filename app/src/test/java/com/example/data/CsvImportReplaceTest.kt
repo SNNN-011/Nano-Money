@@ -116,4 +116,33 @@ class CsvImportReplaceTest {
         }
         assertEquals(2, active.map { it.syncKey }.toSet().size)
     }
+
+    @Test
+    fun invalid_batch_preserves_existing_records() = runBlocking {
+        val existing = repo.insert(row("Transaksi lama")).toInt()
+        val invalidBatch = listOf(row("Valid"), row("Invalid", Long.MAX_VALUE))
+
+        assertTrue(runCatching { repo.replaceAllSoft(invalidBatch) }.exceptionOrNull() is IllegalArgumentException)
+        assertTrue(runCatching { repo.insertAll(invalidBatch) }.exceptionOrNull() is IllegalArgumentException)
+
+        assertEquals(existing, db.financialRecordDao().getAllRecords().first().single().id)
+        assertTrue(db.financialRecordDao().getDeletedRecords().first().isEmpty())
+    }
+
+    @Test
+    fun purgeRemainsQueuedAndCannotBeRestoredFromAnOldView() = runBlocking {
+        val dao = db.financialRecordDao()
+        val id = repo.insert(row("Data sintetis")).toInt()
+        val active = dao.findById(id)!!
+        repo.delete(active)
+
+        repo.emptyTrash(forCloud = true)
+        repo.restore(active)
+        assertTrue(dao.getDeletedRecords().first().isEmpty())
+        assertEquals(id, dao.getPurgePending().single().id)
+
+        dao.deletePurged(listOf(id))
+        assertTrue(dao.getPurgePending().isEmpty())
+        assertEquals(null, dao.findById(id))
+    }
 }

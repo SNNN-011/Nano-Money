@@ -1,46 +1,68 @@
 name = "nano-money"
-main = "src/worker.js"
+main = "src/mobile.js"
+workers_dev = true
+preview_urls = false
 compatibility_date = "2024-03-20"
 
-# Environment variables.
-# FIREBASE_PROJECT_ID diisi di sini karena bukan rahasia.
-# GEMINI_API_KEY JANGAN ditulis di file ini, tapi diset lewat:
-#   wrangler secret put GEMINI_API_KEY
-# atau lewat Dashboard > Settings > Variables and Secrets.
-[vars]
-FIREBASE_PROJECT_ID = "nano-money-a44b0"
-# Opsional. Default 100 kalau baris ini dikomentari/dihapus.
-# RATE_LIMIT_PER_DAY = "100"
+# Produksi memakai variabel dan Secret di dashboard. Deploy kode harus menjaga pilihan operator.
+# Jangan duplikasi [vars] produksi di sini.
+keep_vars = true
 
-# --- Routing provider AI (di `src/providers.js`) ---
-# Aplikasi hanya mengirim alias `nano-chat`/`nano-receipt`; Worker yang
-# memilih provider+model. Default tetap Gemini.
-# AI_PRIMARY_PROVIDER = "gemini"            # atau "openai-compatible"
-# OPENAI_COMPAT_MODEL = "gpt-4o-mini"
-# OPENAI_COMPAT_BASE_URL contoh: "https://api.openai.com/v1"
-#   Groq: "https://api.groq.com/openai/v1" | OpenRouter: "https://openrouter.ai/api/v1"
-# Secret provider (JANGAN ditulis di file ini), mis.:
-#   wrangler secret put GEMINI_API_KEY
-#   wrangler secret put OPENAI_COMPAT_API_KEY
-# Baris secret OpenAI-compatible hanya perlu bila provider itu dipakai.
+[observability]
+enabled = false
 
-# --- Rate limit harian (Cloudflare KV) ---
-# Worker memakai binding KV bernama RATE_LIMIT untuk kuota harian per uid.
-# Blok di bawah sudah aktif; kuota default 100 request/uid/hari (UTC).
-# Kalau binding ini dihapus, Worker tetap jalan TANPA rate limit (fail-open)
-# supaya deployment lama tidak mati; hanya ada satu console.warn per isolate.
-[[kv_namespaces]]
-binding = "RATE_LIMIT"
-id = "e6ccf967168b4aabbcc0beef28b8bfb5"
+# --- Kuota atomik Durable Object ---
+[[durable_objects.bindings]]
+name = "DAILY_QUOTA"
+class_name = "DailyQuota"
 
-# --- Penempatan Worker (WAJIB agar Gemini tidak menolak) ---
-# Google menilai lokasi dari IP KELUAR Worker, bukan lokasi HP user. Tanpa blok
-# ini Cloudflare menjalankan Worker di colo terdekat pengunjung -- untuk
-# pengunjung Indonesia sering Hong Kong (HKG) -- dan Gemini membalas:
-#   HTTP 400 FAILED_PRECONDITION
-#   "User location is not supported for the API use."
-# Placement Hints memaksa Worker berjalan di colo terdekat GCP us-central1
-# (Amerika Serikat) yang diizinkan Gemini. Format nilainya {provider}:{region}.
-# Kalau perlu diganti, pakai region lain yang didukung Gemini, mis. gcp:us-east4.
-[placement]
+[[migrations]]
+tag = "daily-quota-v1"
+new_sqlite_classes = ["DailyQuota"]
+
+[[durable_objects.bindings]]
+name = "AI_CONSENT"
+class_name = "AiConsent"
+
+[[migrations]]
+tag = "ai-consent-v1"
+new_sqlite_classes = ["AiConsent"]
+
+# Produksi tidak memakai petunjuk lokasi Gemini staging.
+# Tanpa batas residensi yang dijamin, periksa transfer lintas negara.
+
+# --- Staging (Firebase staging: My First Project / project-9e61ee1c-c3c3-4ade-b9e) ---
+# Secret provider dipasang sebagai secret Worker staging, JANGAN ditulis di sini:
+#   wrangler secret put GEMINI_API_KEY --env staging
+[env.staging]
+name = "nano-money-staging"
+main = "src/worker.js"
+workers_dev = true
+preview_urls = true
+
+[env.staging.vars]
+AI_PRIMARY_PROVIDER = "gemini"
+AI_CLOUD_ENABLED = "true"
+RATE_LIMIT_PER_DAY = "100"
+PROVIDER_ATTEMPTS_PER_DAY = "1000"
+FIREBASE_PROJECT_ID = "project-9e61ee1c-c3c3-4ade-b9e"
+# Timeout vision dari colo staging jauh lebih besar dari default produksi
+# (8s/16s/5s) tapi tetap di bawah batas tunggu app (20s per attempt).
+AI_ATTEMPT_TIMEOUT_MS = "18000"
+AI_TOTAL_BUDGET_MS = "19000"
+AI_RESERVE_MS = "2000"
+
+# Staging only uses synthetic inputs. Keep persistent request logs off in future deployments.
+[env.staging.observability]
+enabled = false
+
+[[env.staging.durable_objects.bindings]]
+name = "DAILY_QUOTA"
+class_name = "DailyQuota"
+
+[[env.staging.migrations]]
+tag = "daily-quota-staging-v1"
+new_sqlite_classes = ["DailyQuota"]
+
+[env.staging.placement]
 region = "gcp:us-central1"

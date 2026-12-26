@@ -49,7 +49,7 @@ class ReminderReceiver : BroadcastReceiver() {
         val pendingIntent = PendingIntent.getActivity(context, 0, clickIntent, pendingIntentFlags)
         
         val notification = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setSmallIcon(com.example.R.drawable.ic_catbit_status)
             .setContentTitle("Catat Keuanganmu Hari Ini! 💰")
             .setContentText("Jangan lupa luangkan waktu 1 menit untuk mencatat transaksi hari ini agar keuanganmu tetap terpantau.")
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)

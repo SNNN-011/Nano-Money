@@ -3,6 +3,8 @@ package com.example.ui.chat
 import android.app.Application
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import com.example.data.remote.CloudRoutes
+import com.example.data.remote.ConsentClient
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
 import com.example.data.AppDatabase
@@ -20,6 +22,7 @@ import kotlinx.coroutines.launch
 import java.io.IOException
 
 import android.graphics.Bitmap
+import com.example.domain.receiptGroupTotal
 import com.example.domain.ParsedReceipt
 import com.example.domain.AmountReader
 import com.example.domain.CategoryResolver
@@ -51,6 +54,68 @@ class ChatViewModel(
 ) : ViewModel() {
 
     private val prefs = com.example.util.SecurePrefsHelper.getEncryptedPrefs(application, "financial_tracker_prefs")
+    private val aiCloudConsentPrefs = com.example.util.SecurePrefsHelper.getEncryptedPrefs(application, "ai_cloud_consent_prefs")
+
+    fun aiCloudProviderNames(): List<String> =
+        listOfNotNull(CloudRoutes.current(firebaseAuth?.currentUser?.uid)?.label)
+
+    fun isAiCloudAvailable(): Boolean = CloudRoutes.current(firebaseAuth?.currentUser?.uid) != null
+
+    fun hasAiCloudConsent(): Boolean = AiCloudConsent.isGranted(
+        aiCloudConsentPrefs.getString("consent_identity", null),
+        firebaseAuth?.currentUser?.uid,
+        CloudRoutes.identity(firebaseAuth?.currentUser?.uid),
+        BuildConfig.GEMINI_BASE_URL
+    )
+
+    fun withdrawalPending(uid: String) = ConsentClient.pending(aiCloudConsentPrefs, uid)
+
+    private var remoteConsentUid: String? = null
+
+    fun canWithdraw(uid: String): Boolean {
+        val stored = aiCloudConsentPrefs.getString("consent_identity", null)
+        return remoteConsentUid == uid || withdrawalPending(uid) || stored?.startsWith("v2:" + BuildConfig.AI_POLICY + ":" + uid + ":") == true
+    }
+
+    suspend fun refreshConsent(uid: String): Boolean {
+        if (BuildConfig.FLAVOR == "staging") return CloudRoutes.refresh(uid)
+        if (!ConsentClient.syncWithdrawal(aiCloudConsentPrefs, uid)) return false
+        val available = CloudRoutes.refresh(uid)
+        if (firebaseAuth?.currentUser?.uid != uid) return false
+        val status = ConsentClient.status(uid) ?: return false
+        if (firebaseAuth?.currentUser?.uid != uid || !status.has("current")) return false
+        val active = status.optJSONObject("current")
+        remoteConsentUid = if (active == null) null else uid
+        if (!available) return false
+        if (active?.optString("policy") != CloudRoutes.identity(uid) && hasAiCloudConsent()) {
+            aiCloudConsentPrefs.edit().remove("consent_identity").apply()
+        }
+        return true
+    }
+
+    suspend fun grantCloud(uid: String, shownPolicy: String): Boolean {
+        if (firebaseAuth?.currentUser?.uid != uid || CloudRoutes.identity(uid) != shownPolicy) return false
+        val identity = cloudConsentIdentity() ?: return false
+        if (BuildConfig.FLAVOR == "staging") {
+            return aiCloudConsentPrefs.edit().putString("consent_identity", identity).commit()
+        }
+        return ConsentClient.grant(aiCloudConsentPrefs, uid, shownPolicy, identity)
+    }
+
+    fun blockCloud(uid: String): Boolean {
+        if (firebaseAuth?.currentUser?.uid != uid) return false
+        if (BuildConfig.FLAVOR == "staging") return aiCloudConsentPrefs.edit().remove("consent_identity").commit()
+        remoteConsentUid = null
+        return ConsentClient.blockLocally(aiCloudConsentPrefs, uid)
+    }
+
+    suspend fun syncWithdrawal(uid: String) = ConsentClient.syncWithdrawal(aiCloudConsentPrefs, uid)
+
+    private fun cloudConsentIdentity(): String? = AiCloudConsent.identity(
+        firebaseAuth?.currentUser?.uid,
+        CloudRoutes.identity(firebaseAuth?.currentUser?.uid),
+        BuildConfig.GEMINI_BASE_URL
+    )
 
     /**
      * Kategori dibaca dari tabel Room, bukan dari string CSV di prefs.
@@ -96,7 +161,8 @@ class ChatViewModel(
     private val qwenParser by lazy { com.example.domain.Qwen3TransactionParser(qwenEngine) }
 
     private val _engineMode = MutableStateFlow(
-        prefs.getString(com.example.ui.config.Qwen3Config.PREF_ENGINE, com.example.ui.config.Qwen3Config.ENGINE_GEMINI)
+        if (BuildConfig.FLAVOR == "production") com.example.ui.config.Qwen3Config.ENGINE_QWEN3
+        else prefs.getString(com.example.ui.config.Qwen3Config.PREF_ENGINE, com.example.ui.config.Qwen3Config.ENGINE_GEMINI)
             ?: com.example.ui.config.Qwen3Config.ENGINE_GEMINI
     )
     val engineMode: StateFlow<String> = _engineMode.asStateFlow()
@@ -218,9 +284,10 @@ class ChatViewModel(
         }
     }
 
-    /** Ganti otak AI: "gemini" (cloud) atau "qwen3" (lokal). */
+    /** Nilai lama "gemini" menandai mode cloud, terlepas dari penyedia. */
     fun setEngine(mode: String) {
         val cfg = com.example.ui.config.Qwen3Config
+        if (mode == cfg.ENGINE_GEMINI && !isAiCloudAvailable()) return
         if (mode != cfg.ENGINE_GEMINI && mode != cfg.ENGINE_QWEN3) return
         prefs.edit().putString(cfg.PREF_ENGINE, mode).apply()
         _engineMode.value = mode
@@ -250,7 +317,9 @@ class ChatViewModel(
     val pendingReceiptConfirmation: StateFlow<ParsedReceipt?> = _pendingReceiptConfirmation.asStateFlow()
 
     fun updatePendingReceipt(updated: ParsedReceipt) {
-        _pendingReceiptConfirmation.value = updated
+        if (savingReceipt) return
+        _receiptSaveError.value = null
+        _pendingReceiptConfirmation.value = updated.copy(total = receiptGroupTotal(updated.grouped))
     }
 
     private var lastRequestTime = 0L
@@ -306,8 +375,19 @@ class ChatViewModel(
     private val receiptUseCase = com.example.domain.ReceiptParserUseCase()
 
     fun scanReceipt(bitmap: Bitmap) {
+        if (!hasAiCloudConsent()) {
+            if (!bitmap.isRecycled) bitmap.recycle()
+            _messages.value += ChatMessage.ReceiptError(
+                if (isAiCloudAvailable()) "Izin AI Cloud diperlukan untuk mengirim foto struk."
+                else "AI Cloud belum tersedia. Foto struk tidak dikirim."
+            )
+            return
+        }
         val now = System.currentTimeMillis()
-        if (now - lastRequestTime < 600L || _isAiProcessing.value) return
+        if (now - lastRequestTime < 600L || _isAiProcessing.value) {
+            if (!bitmap.isRecycled) bitmap.recycle()
+            return
+        }
         lastRequestTime = now
         _isAiProcessing.value = true
 
@@ -327,15 +407,12 @@ class ChatViewModel(
 
         aiJob = viewModelScope.launch {
             try {
-                val apiKeyRaw = try { BuildConfig.GEMINI_API_KEY } catch (e: Throwable) { "" } ?: ""
-                val apiKey = if (apiKeyRaw.isEmpty() || apiKeyRaw == "MY_GEMINI_API_KEY" || apiKeyRaw == "GEMINI_API_KEY") {
-                    "CF_PROXY_KEY"
-                } else {
-                    apiKeyRaw
+                if (!hasAiCloudConsent()) {
+                    removeTypingIndicator()
+                    _messages.value += ChatMessage.ReceiptError("Izin AI Cloud sudah dicabut. Foto struk tidak dikirim.")
+                    return@launch
                 }
-
                 val resultStatus = receiptUseCase.parseReceipt(
-                    apiKey = apiKey,
                     bitmap = bitmap,
                     expenseCategories = expenseCategories.value
                 )
@@ -410,50 +487,49 @@ class ChatViewModel(
         addAiMessage(breakdown.toString())
     }
 
+    private var savingReceipt = false
+    private val _receiptSaveError = MutableStateFlow<String?>(null)
+    val receiptSaveError: StateFlow<String?> = _receiptSaveError.asStateFlow()
+
     fun confirmPendingReceipt() {
         val pending = _pendingReceiptConfirmation.value ?: return
-        _pendingReceiptConfirmation.value = null
-
-        val currentList = _messages.value.toMutableList()
-        currentList.add(ChatMessage.UserMessage("Ya, simpan"))
-        _messages.value = currentList
-
+        if (savingReceipt) return
+        savingReceipt = true
+        _receiptSaveError.value = null
         viewModelScope.launch {
-            var count = 0
-            pending.grouped.forEach { grp ->
-                if (grp.amount > 0L) {
-                    val recordCategory = resolveCategory(grp.type, grp.category)
-
-                    val isFewItems = pending.items.size <= 3
-                    val recordDesc = if (isFewItems && grp.description.isNotEmpty()) {
-                        grp.description
-                    } else {
-                        "${pending.title} - $recordCategory"
-                    }
-                    val recordNotes = if (isFewItems) {
-                        pending.title
-                    } else {
-                        grp.description
-                    }
-
-                    val record = FinancialRecord(
-                        description = recordDesc,
-                        amount = grp.amount,
-                        type = grp.type,
-                        category = recordCategory,
+            try {
+                val fewItems = pending.items.size <= 3
+                val records = pending.grouped.filter { it.amount > 0L }.map { group ->
+                    val category = resolveCategory(group.type, group.category)
+                    FinancialRecord(
+                        description = if (fewItems && group.description.isNotEmpty()) {
+                            group.description
+                        } else {
+                            "${pending.title} - $category"
+                        },
+                        amount = group.amount,
+                        type = group.type,
+                        category = category,
                         date = pending.dateMillis,
-                        notes = recordNotes
+                        notes = if (fewItems) pending.title else group.description
                     )
-                    repository.insert(record)
-                    count++
                 }
-            }
-            if (count > 0) {
+                require(records.isNotEmpty()) { "Masukkan nominal struk lebih dari Rp 0." }
+                repository.insertAll(records)
+                _pendingReceiptConfirmation.value = null
+                _messages.value += ChatMessage.UserMessage("Ya, simpan")
+                _messages.value += ChatMessage.ReceiptSaved(pending.title, records.size, pending.total)
                 pushPendingToCloud()
-                val total = pending.grouped.filter { it.amount > 0L }.sumOf { it.amount }
-                _messages.value += ChatMessage.ReceiptSaved(pending.title, count, total)
-            } else {
-                addAiMessage("Tidak ada transaksi struk yang bisa disimpan. Pastikan nominal lebih dari Rp 0.")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _receiptSaveError.value = if (e is IllegalArgumentException) {
+                    e.message ?: "Periksa data struk."
+                } else {
+                    "Struk gagal disimpan. Coba lagi."
+                }
+            } finally {
+                savingReceipt = false
             }
         }
     }
@@ -465,6 +541,8 @@ class ChatViewModel(
     }
 
     fun cancelPendingReceipt() {
+        if (savingReceipt) return
+        _receiptSaveError.value = null
         _pendingReceiptConfirmation.value = null
 
         val currentList = _messages.value.toMutableList()
@@ -526,18 +604,21 @@ class ChatViewModel(
             try {
             val pendingContext = _pendingClarificationContext.value
 
-            val apiKeyRaw = try { BuildConfig.GEMINI_API_KEY } catch (e: Throwable) { "" } ?: ""
-            val apiKey = if (apiKeyRaw.isEmpty() || apiKeyRaw == "MY_GEMINI_API_KEY" || apiKeyRaw == "GEMINI_API_KEY") {
-                "CF_PROXY_KEY"
-            } else {
-                apiKeyRaw
+            if (_engineMode.value != com.example.ui.config.Qwen3Config.ENGINE_QWEN3 && !hasAiCloudConsent()) {
+                removeTypingIndicator()
+                addAiMessage(
+                    if (isAiCloudAvailable()) "Izin AI Cloud diperlukan. Pesan tidak dikirim."
+                    else "AI Cloud belum tersedia. Pesan tidak dikirim.",
+                    isError = true
+                )
+                return@launch
             }
 
             val resultStatus: com.example.domain.RequestResult<List<ExtractionResult>> =
                 if (_engineMode.value == com.example.ui.config.Qwen3Config.ENGINE_QWEN3) {
                     if (downloadManager.state.value !is com.example.data.local.ModelState.Ready) {
                         com.example.domain.RequestResult.Error(
-                            "Model AI lokal belum diunduh. Buka tombol info (i) di judul chat untuk mengunduh, atau pilih AI Cloud.",
+                            "Model AI lokal belum diunduh. Buka info di judul Chat untuk mengunduh model.",
                             null
                         )
                     } else {
@@ -550,7 +631,6 @@ class ChatViewModel(
                     }
                 } else {
                     when (val r = useCase.parseTransaction(
-                        apiKey = apiKey,
                         userText = userText,
                         pendingContext = pendingContext,
                         incomeCategories = incomeCategories.value,
@@ -763,7 +843,33 @@ class ChatViewModel(
 
 
 
+    private val firebaseAuth = com.example.util.FirebaseSyncHelper.authIfConfigured(application)
+    private val _signedInUid = MutableStateFlow(firebaseAuth?.currentUser?.uid)
+    val signedInUid = _signedInUid.asStateFlow()
+
+    private val authListener = com.google.firebase.auth.FirebaseAuth.AuthStateListener { auth ->
+        val uid = auth.currentUser?.uid
+        if (_signedInUid.value != uid) {
+            aiJob?.cancel()
+            aiJob = null
+            _isAiProcessing.value = false
+            lastRequestTime = 0L
+            _messages.value = emptyList()
+            _pendingConfirmation.value = null
+            _pendingReceiptConfirmation.value = null
+            _pendingQueue.value = emptyList()
+            _pendingClarificationContext.value = null
+            _clarificationAttempts.value = 0
+            _signedInUid.value = uid
+        }
+    }
+
+    init {
+        firebaseAuth?.addAuthStateListener(authListener)
+    }
+
     override fun onCleared() {
+        firebaseAuth?.removeAuthStateListener(authListener)
         super.onCleared()
         // Bebaskan RAM native (±0,8 GB) saat ViewModel mati. viewModelScope sudah
         // cancel, jadi jalankan sinkron singkat; hanya bila engine pernah dipakai.
