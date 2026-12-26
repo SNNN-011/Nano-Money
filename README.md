@@ -165,6 +165,12 @@ Reproduksi di Kaggle:
 
 ---
 
+## Lisensi
+
+Nano Money dilisensikan dengan [Apache License 2.0](LICENSE). Lisensi ini mengizinkan penggunaan, modifikasi, dan distribusi, termasuk untuk tujuan komersial, sesuai ketentuan lisensi.
+
+---
+
 ## 🤝 Kontribusi & Dukungan
 
 Laporan permasalahan (*bug reports*) dan saran perbaikan fitur dipersilakan melingkupi:
