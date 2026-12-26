@@ -18,7 +18,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.FinancialRecord
 import com.example.data.local.ModelState
 import com.example.ui.common.DeleteTransactionDialog
-import com.example.ui.config.Qwen3Config
+import com.example.ui.config.LocalAiConfig
 import com.example.ui.theme.MyApplicationTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -102,8 +102,8 @@ class ChatReviewDialogsTest {
         compose.setContent {
             MyApplicationTheme(darkTheme = false) {
                 NanoAiModeDialog(
-                    engineMode = Qwen3Config.ENGINE_QWEN3,
-                    modelState = ModelState.NotDownloaded,
+                    engineMode = LocalAiConfig.ENGINE_LOCAL,
+                    modelState = ModelState.Ready(1),
                     cloudAvailable = false,
                     onSelect = { actions.add(it) },
                     onDownload = { actions.add("unduh") },
@@ -123,8 +123,8 @@ class ChatReviewDialogsTest {
         compose.setContent {
             MyApplicationTheme(darkTheme = false) {
                 NanoAiModeDialog(
-                    engineMode = Qwen3Config.ENGINE_GEMINI,
-                    modelState = ModelState.NotDownloaded,
+                    engineMode = LocalAiConfig.ENGINE_CLOUD,
+                    modelState = ModelState.Ready(1),
                     onSelect = { actions.add(it) },
                     onDownload = { actions.add("unduh") },
                     onCancelDownload = {},
@@ -136,7 +136,7 @@ class ChatReviewDialogsTest {
         compose.onNodeWithText("AI Cloud").assertIsSelected()
         compose.onNodeWithText("AI Lokal").performClick()
         compose.onNodeWithTag("model_info_understand_button").performClick()
-        compose.runOnIdle { assertEquals(listOf(Qwen3Config.ENGINE_QWEN3, "tutup"), actions) }
+        compose.runOnIdle { assertEquals(listOf(LocalAiConfig.ENGINE_LOCAL, "tutup"), actions) }
     }
 
     @Test

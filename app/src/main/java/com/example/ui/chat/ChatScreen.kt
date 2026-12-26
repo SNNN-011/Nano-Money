@@ -51,7 +51,7 @@ import com.example.domain.ParsedReceipt
 import com.example.ui.theme.*
 import com.example.data.local.ModelState
 import com.example.ui.config.AiModelConfig
-import com.example.ui.config.Qwen3Config
+import com.example.ui.config.LocalAiConfig
 import com.example.ui.config.FormatUtils
 
 import android.graphics.Bitmap
@@ -452,7 +452,7 @@ private fun ChatScreenContent(
                 inputText = ""
                 focusManager.clearFocus()
             }
-            if (engineMode == Qwen3Config.ENGINE_QWEN3) send() else runWithCloudConsent(send)
+            if (engineMode == LocalAiConfig.ENGINE_LOCAL) send() else runWithCloudConsent(send)
         }
     }
 
@@ -485,9 +485,9 @@ private fun ChatScreenContent(
                     HairlineDivider()
                 } else {
                     NanoTabHeader(title = "Chat")
-                    val usingLocalAi = engineMode == Qwen3Config.ENGINE_QWEN3
+                    val usingLocalAi = engineMode == LocalAiConfig.ENGINE_LOCAL
                     val cloudAvailable = viewModel.isAiCloudAvailable()
-                    val ready = if (usingLocalAi) modelState is ModelState.Ready else cloudAvailable && hasCloudConsent
+                    val ready = usingLocalAi || (cloudAvailable && hasCloudConsent)
                     val status = when {
                         usingLocalAi && ready -> "AI lokal siap"
                         usingLocalAi -> "AI lokal belum siap"
@@ -604,7 +604,7 @@ private fun ChatScreenContent(
                     onCancelProcessing = viewModel::cancelAiProcessing,
                     onRetryMessage = { failed ->
                         val retry = { viewModel.retryMessage(failed) }
-                        if (engineMode == Qwen3Config.ENGINE_QWEN3) retry() else runWithCloudConsent(retry)
+                        if (engineMode == LocalAiConfig.ENGINE_LOCAL) retry() else runWithCloudConsent(retry)
                     },
                     onChooseReceiptPhoto = openPhotoDialog,
                     cloudAvailable = viewModel.isAiCloudAvailable(),
@@ -795,7 +795,7 @@ internal fun NanoAiModeDialog(
     onCancelDownload: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val localSelected = engineMode == Qwen3Config.ENGINE_QWEN3
+    val localSelected = engineMode == LocalAiConfig.ENGINE_LOCAL
     EditorialDialog(onDismissRequest = onDismiss) {
         Card(
             modifier = Modifier.fillMaxWidth(),
@@ -814,16 +814,22 @@ internal fun NanoAiModeDialog(
                     if (cloudAvailable) NanoAiModeOption(
                         "AI Cloud", "Butuh internet. Bisa membaca foto struk.",
                         !localSelected
-                    ) { onSelect(Qwen3Config.ENGINE_GEMINI) }
+                    ) { onSelect(LocalAiConfig.ENGINE_CLOUD) }
                     NanoAiModeOption(
-                        "AI Lokal", "Teks saja. Model diunduh sekali (sekitar 397 MB).",
+                        "AI Lokal", "Teks saja. IndoBERT tersedia langsung di perangkat.",
                         localSelected
-                    ) { onSelect(Qwen3Config.ENGINE_QWEN3) }
+                    ) { onSelect(LocalAiConfig.ENGINE_LOCAL) }
                 }
                 if (localSelected || modelState is ModelState.Downloading || modelState is ModelState.Verifying) {
                     when (modelState) {
-                        ModelState.NotDownloaded -> TextButton(onClick = onDownload) {
-                            Text("Unduh model (sekitar 397 MB)", color = Ink)
+                        is ModelState.Ready -> {
+                            Text("IndoBERT Lite · v" + modelState.version, color = ForestGreen)
+                            if (modelState.message.isNotBlank()) Text(modelState.message, color = InkMuted)
+                            TextButton(onClick = onDownload) { Text("Cek pembaruan model", color = Ink) }
+                        }
+                        is ModelState.Available -> TextButton(onClick = onDownload) {
+                            Text("Unduh v" + modelState.update.version + " (" +
+                                ((modelState.update.bytes + 999999) / 1000000) + " MB)", color = Ink)
                         }
                         is ModelState.Downloading -> {
                             LinearProgressIndicator(
@@ -837,11 +843,6 @@ internal fun NanoAiModeDialog(
                             }
                         }
                         ModelState.Verifying -> Text("Memeriksa model", color = InkMuted)
-                        ModelState.Ready -> Text("Model lokal siap dipakai", color = ForestGreen)
-                        is ModelState.Failed -> {
-                            Text(modelState.message, color = InkMuted)
-                            TextButton(onClick = onDownload) { Text("Coba unduh lagi", color = Ink) }
-                        }
                     }
                 }
                 Button(

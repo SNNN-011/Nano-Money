@@ -76,7 +76,7 @@ libs = set()
 with zipfile.ZipFile(args.apk) as z:
     check("assets/third-party-notices.txt" in z.namelist(), "Missing software notices")
     notices = z.read("assets/third-party-notices.txt")
-    for title in [b"SQLCipher", b"Apache License", b"Fraunces", b"OpenMP", b"llama.cpp"]:
+    for title in [b"SQLCipher", b"Apache License", b"Fraunces", b"OpenMP", b"ONNX Runtime"]:
         check(title in notices, "Incomplete software notices")
     for name in z.namelist():
         check(not name.lower().endswith((".jks", ".keystore", ".pem", ".env", ".p12", "google-services.json")), "Sensitive file type")
@@ -92,7 +92,7 @@ with zipfile.ZipFile(args.apk) as z:
                 web_config_verified = True
             keys.update(re.findall(rb"AIza[A-Za-z0-9_-]{35}", sample))
             found.update(url for url in urls if url in sample)
-    check({"libnanomoney_llm.so", "libsqlcipher.so"}.issubset(libs), "Missing native engine")
+    check({"libonnxruntime.so", "libonnxruntime4j_jni.so", "libsqlcipher.so"}.issubset(libs), "Missing native engine")
 check(web_config_verified, "Web OAuth resource missing from shrunk APK")
 check(keys and keys.issubset(allowed), "Unexpected Google key, investigate without printing values")
 check(len(found) == len(urls), "Required public URLs missing")

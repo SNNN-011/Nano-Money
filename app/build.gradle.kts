@@ -24,7 +24,6 @@ fun readLocalProp(key: String, default: String): String {
 
 // Production is unsigned unless explicitly requested. Never fall back to a debug key.
 val signProduction = providers.gradleProperty("signProduction").orNull == "true"
-val localLlama = providers.gradleProperty("llamaSource").orNull ?: readLocalProp("LLAMA_CPP_SOURCE_DIR", "")
 val publicSite = readLocalProp("PUBLIC_SITE_URL", "").trimEnd('/')
 val productionGateway = "https://nano-money.yasinhacker135.workers.dev/"
 
@@ -71,26 +70,8 @@ android {
     buildConfigField("String", "PRIVACY_POLICY_URL", groovy.json.JsonOutput.toJson(pageUrl("PRIVACY_POLICY_URL", "privasi")))
     buildConfigField("String", "ACCOUNT_DELETION_URL", groovy.json.JsonOutput.toJson(pageUrl("ACCOUNT_DELETION_URL", "hapus-akun")))
 
-    // Qwen3 lokal (llama.cpp) hanya arm64-v8a: semua HP Android modern 64-bit.
-    // Emulator x86 tidak mendapat libnative -> engine lokal graceful-fail.
     ndk {
       abiFilters += "arm64-v8a"
-    }
-    externalNativeBuild {
-      cmake {
-        // Native selalu Release (-O3) walau APK debug; -O0 tidak layak untuk inference.
-        arguments += "-DCMAKE_BUILD_TYPE=Release"
-        arguments += "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON"
-        readLocalProp("CMAKE_GIT_EXECUTABLE", "").takeIf(String::isNotEmpty)?.let {
-          arguments += "-DGIT_EXECUTABLE=$it"
-        }
-        if (localLlama.isNotBlank()) {
-          require(file("$localLlama/CMakeLists.txt").isFile) { "Periksa LLAMA_CPP_SOURCE_DIR." }
-          arguments += "-DFETCHCONTENT_SOURCE_DIR_LLAMA_CPP=${file(localLlama).invariantSeparatorsPath}"
-          arguments += "-DFETCHCONTENT_FULLY_DISCONNECTED=ON"
-        }
-        targets += "nanomoney_llm"
-      }
     }
   }
 
@@ -128,7 +109,7 @@ android {
   productFlavors {
     create("production") {
       dimension = "env"
-      versionCode = 5
+      versionCode = 6
       buildConfigField("String", "PRIVACY_POLICY_URL", groovy.json.JsonOutput.toJson(privacyPage))
       buildConfigField("String", "ACCOUNT_DELETION_URL", groovy.json.JsonOutput.toJson(deletionPage))
       buildConfigField("String", "GEMINI_BASE_URL", groovy.json.JsonOutput.toJson(productionGateway))
@@ -139,8 +120,8 @@ android {
       dimension = "env"
       // APK staging bisa berdampingan dengan Nano Money biasa di HP yang sama.
       applicationIdSuffix = ".staging"
-      versionCode = 4
-      versionNameSuffix = "-staging.4"
+      versionCode = 6
+      versionNameSuffix = "-staging.6"
       buildConfigField("String", "AI_POLICY", groovy.json.JsonOutput.toJson("stage-v1"))
       buildConfigField(
         "String",
@@ -150,13 +131,7 @@ android {
     }
   }
 
-  externalNativeBuild {
-    cmake {
-      path = file("src/main/cpp/CMakeLists.txt")
-      version = "3.22.1"
-    }
-  }
-
+  androidResources { noCompress += "onnx" }
   ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
   }
@@ -190,6 +165,7 @@ android {
 // Some unused dependencies are commented out below instead of being removed.
 // This makes it easy to add them back in the future if needed.
 dependencies {
+  implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
    // Import the Firebase BoM
   // When using the BoM, don't specify versions in Firebase dependencies
   implementation(libs.firebase.analytics)

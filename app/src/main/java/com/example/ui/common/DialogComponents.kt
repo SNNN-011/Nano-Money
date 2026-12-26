@@ -157,11 +157,14 @@ fun CategoryManagementDialog(
     formType: String,
     currentCategories: List<String>,
     onDismissRequest: () -> Unit,
-    onAddCategory: suspend (String) -> Boolean,
+    keywordsFor: (String) -> String,
+    onAddCategory: suspend (String, String) -> Boolean,
     onDeleteCategory: suspend (String) -> Boolean,
-    onRenameCategory: suspend (String, String) -> Boolean = { _, _ -> false },
+    onRenameCategory: suspend (String, String, String) -> Boolean,
     categoryRecordCounts: Map<String, Int> = emptyMap()
 ) {
+    var newWords by remember { mutableStateOf("") }
+    var editWords by remember { mutableStateOf("") }
     var newCategoryName by remember { mutableStateOf("") }
     var categoryNameError by remember { mutableStateOf<String?>(null) }
 
@@ -178,6 +181,7 @@ fun CategoryManagementDialog(
     fun startRename(category: String) {
         renamingCategory = category
         renameInput = category
+        editWords = keywordsFor(category)
         renameError = null
         categoryNameError = null
     }
@@ -192,11 +196,10 @@ fun CategoryManagementDialog(
         val trimmed = renameInput.trim()
         when {
             trimmed.isEmpty() -> renameError = "Nama tidak boleh kosong"
-            trimmed == category -> cancelRename()
-            currentCategories.any { it.equals(trimmed, ignoreCase = true) } ->
+            currentCategories.any { it != category && it.equals(trimmed, ignoreCase = true) } ->
                 renameError = "Kategori sudah ada"
             else -> renameScope.launch {
-                renameError = if (onRenameCategory(category, trimmed)) {
+                renameError = if (onRenameCategory(category, trimmed, editWords)) {
                     cancelRename()
                     null
                 } else {
@@ -264,9 +267,10 @@ fun CategoryManagementDialog(
                                 currentCategories.any { it.equals(trimmed, ignoreCase = true) } ->
                                     categoryNameError = "Kategori sudah ada"
                                 else -> renameScope.launch {
-                                    val added = onAddCategory(trimmed)
+                                    val added = onAddCategory(trimmed, newWords)
                                     if (added) {
                                         newCategoryName = ""
+                                        newWords = ""
                                         categoryNameError = null
                                     } else {
                                         categoryNameError = "Gagal menambah kategori (mungkin sudah ada)"
@@ -278,6 +282,15 @@ fun CategoryManagementDialog(
                         testTag = "add_category_confirm_button"
                     )
                 }
+                EditorialTextField(
+                    value = newWords,
+                    onValueChange = { if (it.length <= 240) newWords = it },
+                    placeholder = "Kata kunci AI Lokal (opsional)",
+                    testTag = "new_category_keywords",
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text("Pisahkan dengan koma, misalnya whiskas, pasir kucing. AI Lokal juga mengingat koreksi kategori yang kamu simpan.",
+                    style = MaterialTheme.typography.bodySmall, color = InkMuted)
                 if (categoryNameError != null) {
                     Text(
                         text = categoryNameError ?: "",
@@ -352,6 +365,13 @@ fun CategoryManagementDialog(
                                         )
                                     }
                                 }
+                                EditorialTextField(
+                                    value = editWords,
+                                    onValueChange = { if (it.length <= 240) editWords = it },
+                                    placeholder = "Kata kunci AI Lokal",
+                                    testTag = "edit_category_keywords",
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                                 Text(
                                     text = "Anggaran & transaksi lama tetap tertaut",
                                     style = MaterialTheme.typography.labelSmall,
@@ -387,7 +407,7 @@ fun CategoryManagementDialog(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Edit,
-                                        contentDescription = "Ubah nama kategori $cat",
+                                        contentDescription = "Edit kategori $cat dan kata kunci",
                                         tint = InkMuted,
                                         modifier = Modifier.size(18.dp)
                                     )

@@ -50,10 +50,16 @@ sealed class ChatMessage {
 
 class ChatViewModel(
     private val application: Application,
-    private val repository: FinancialRecordRepository
+    private val repository: FinancialRecordRepository,
+    private val prefs: android.content.SharedPreferences = com.example.util.SecurePrefsHelper.getEncryptedPrefs(application, "financial_tracker_prefs"),
+    private val categoryRepository: CategoryRepository = CategoryRepository(AppDatabase.getDatabase(application).categoryDao(), prefs),
+    private val afterWrite: suspend () -> Unit = {
+        if (com.example.util.FirebaseSyncHelper.isUserSignedIn()) {
+            runCatching { com.example.util.FirebaseSyncHelper.pushPending(application) }
+        }
+    }
 ) : ViewModel() {
 
-    private val prefs = com.example.util.SecurePrefsHelper.getEncryptedPrefs(application, "financial_tracker_prefs")
     private val aiCloudConsentPrefs = com.example.util.SecurePrefsHelper.getEncryptedPrefs(application, "ai_cloud_consent_prefs")
 
     fun aiCloudProviderNames(): List<String> =
@@ -118,18 +124,6 @@ class ChatViewModel(
     )
 
     /**
-     * Kategori dibaca dari tabel Room, bukan dari string CSV di prefs.
-     *
-     * Sebelumnya tiap layar menyimpan daftarnya sendiri-sendiri di prefs, sehingga
-     * kategori yang ditambah lewat chat tidak terkirim ke cloud dan tidak muncul
-     * di perangkat lain. Sekarang semuanya lewat [CategoryRepository].
-     */
-    private val categoryRepository = CategoryRepository(
-        AppDatabase.getDatabase(application).categoryDao(),
-        prefs
-    )
-
-    /**
      * Daftar kategori yang dikirim ke AI dan dipakai untuk pencocokan.
      *
      * WAJIB [SharingStarted.Eagerly], bukan WhileSubscribed. Aliran ini dibaca
@@ -151,74 +145,21 @@ class ChatViewModel(
         .map { list -> list.map { it.name } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    // ---- Engine AI lokal Qwen3 (hasil fine-tune, GGUF via llama.cpp) ----
-
     private val downloadManager = com.example.data.local.ModelDownloadManager(application)
     val modelState: StateFlow<com.example.data.local.ModelState> = downloadManager.state
 
-    private val qwenEngineLazy = lazy { com.example.data.local.Qwen3Engine(downloadManager.modelFile) }
-    private val qwenEngine: com.example.data.local.Qwen3Engine by qwenEngineLazy
-    private val qwenParser by lazy { com.example.domain.Qwen3TransactionParser(qwenEngine) }
+    private val localEngine = com.example.data.local.IndoBertEngine(application, downloadManager)
 
     private val _engineMode = MutableStateFlow(
-        if (BuildConfig.FLAVOR == "production") com.example.ui.config.Qwen3Config.ENGINE_QWEN3
-        else prefs.getString(com.example.ui.config.Qwen3Config.PREF_ENGINE, com.example.ui.config.Qwen3Config.ENGINE_GEMINI)
-            ?: com.example.ui.config.Qwen3Config.ENGINE_GEMINI
+        if (BuildConfig.FLAVOR == "production") com.example.ui.config.LocalAiConfig.ENGINE_LOCAL
+        else prefs.getString(com.example.ui.config.LocalAiConfig.PREF_ENGINE, com.example.ui.config.LocalAiConfig.ENGINE_CLOUD)
+            ?: com.example.ui.config.LocalAiConfig.ENGINE_CLOUD
     )
     val engineMode: StateFlow<String> = _engineMode.asStateFlow()
 
     private var downloadJob: Job? = null
 
-    init {
-        warmUpLocalEngineIfReady()
-    }
-
-    /**
-     * Menyalakan model lokal lebih awal supaya pesan pertama user tidak menunggu
-     * load 396 MB + prefill prompt sistem.
-     *
-     * Hanya jalan bila engine lokal dipilih, model sudah terunduh, dan perangkat
-     * bukan kelas RAM rendah. Sengaja TIDAK lewat [sendMessage]: tidak ada bubble
-     * chat, tidak ada indikator mengetik, dan [_isAiProcessing] tidak disentuh.
-     *
-     * ponytail: satu warm-up per proses (ViewModel dibuat sekali per proses).
-     * Kalau baterai jadi masalah, batasi lewat pref "terakhir pakai AI lokal".
-     */
-    private fun warmUpLocalEngineIfReady() {
-        if (_engineMode.value != com.example.ui.config.Qwen3Config.ENGINE_QWEN3) return
-        if (downloadManager.state.value !is com.example.data.local.ModelState.Ready) return
-        if (isLowRamDevice()) return
-
-        viewModelScope.launch {
-            // Beri napas ke frame pertama dan pemuatan dashboard dulu.
-            kotlinx.coroutines.delay(1_500)
-            if (_engineMode.value != com.example.ui.config.Qwen3Config.ENGINE_QWEN3) return@launch
-            if (_isAiProcessing.value) return@launch
-
-            // Kategori dibaca langsung dari Room, bukan menunggu StateFlow:
-            // prompt sistem memuat daftar kategori, dan kalau warm-up memakai
-            // daftar kosong sementara pesan asli sudah terisi, cache prefix
-            // putus di tengah blok sistem (terukur: cache 198/339 token).
-            val income = activeCategories("income")
-            val expense = activeCategories("expense")
-
-            val started = System.currentTimeMillis()
-            qwenParser.warmUp(income, expense)
-            com.example.util.SecureLog.i(
-                "ChatVM",
-                "warm-up AI lokal ${System.currentTimeMillis() - started} ms"
-            )
-        }
-    }
-
-    /** RAM kelas rendah tidak sanggup menahan model ±0,8 GB selama app hidup. */
-    private fun isLowRamDevice(): Boolean {
-        val am = application.getSystemService(android.content.Context.ACTIVITY_SERVICE)
-            as android.app.ActivityManager
-        return am.isLowRamDevice || am.memoryClass < 256
-    }
-
-    /** Sisa transaksi dari jawaban array Qwen3; dikonfirmasi satu per satu. */
+    /** Sisa transaksi dari pesan lokal; dikonfirmasi satu per satu. */
     private val _pendingQueue = MutableStateFlow<List<ExtractionResult>>(emptyList())
     private var queueUserText = ""
     private var queueTotal = 0
@@ -232,6 +173,10 @@ class ChatViewModel(
     private val _clarificationAttempts = MutableStateFlow(0)
     val clarificationAttempts: StateFlow<Int> = _clarificationAttempts.asStateFlow()
 
+    private val personalization = com.example.domain.LocalCategoryPreferences(prefs)
+    private var localQueue = false
+    private var originalSuggestion: ExtractionResult? = null
+
     private val _pendingConfirmation = MutableStateFlow<ExtractionResult?>(null)
     val pendingConfirmation: StateFlow<ExtractionResult?> = _pendingConfirmation.asStateFlow()
 
@@ -241,6 +186,8 @@ class ChatViewModel(
 
     fun confirmPendingTransaction() {
         val pending = _pendingConfirmation.value ?: return
+        val suggestion = originalSuggestion
+        originalSuggestion = null
         _pendingConfirmation.value = null
         
         // Add user-like message to maintain conversational flow history
@@ -249,12 +196,12 @@ class ChatViewModel(
         _messages.value = currentList
 
         viewModelScope.launch {
-            saveAndConfirmTransaction(pending, "ya")
+            saveAndConfirmTransaction(pending, "ya", suggestion)
             advanceQueue()
         }
     }
 
-    /** Lanjut ke transaksi berikutnya dari jawaban multi Qwen3, bila ada. */
+    /** Lanjut ke transaksi berikutnya dari jawaban multi transaksi, bila ada. */
     private suspend fun advanceQueue() {
         val queue = _pendingQueue.value
         if (queue.isEmpty()) return
@@ -264,6 +211,7 @@ class ChatViewModel(
     }
 
     fun cancelPendingTransaction() {
+        originalSuggestion = null
         _pendingConfirmation.value = null
 
         // Konteks klarifikasi ikut dibuang: kalau tidak, pesan berikutnya masih
@@ -278,7 +226,7 @@ class ChatViewModel(
 
         addAiMessage("Oke, transaksi dibatalkan.")
 
-        // Multi transaksi (Qwen3): batal satu item, lanjut menawarkan item berikutnya.
+        // Multi transaksi: batal satu item, lanjut menawarkan item berikutnya.
         if (_pendingQueue.value.isNotEmpty()) {
             viewModelScope.launch { advanceQueue() }
         }
@@ -286,31 +234,25 @@ class ChatViewModel(
 
     /** Nilai lama "gemini" menandai mode cloud, terlepas dari penyedia. */
     fun setEngine(mode: String) {
-        val cfg = com.example.ui.config.Qwen3Config
-        if (mode == cfg.ENGINE_GEMINI && !isAiCloudAvailable()) return
-        if (mode != cfg.ENGINE_GEMINI && mode != cfg.ENGINE_QWEN3) return
+        val cfg = com.example.ui.config.LocalAiConfig
+        if (mode == cfg.ENGINE_CLOUD && !isAiCloudAvailable()) return
+        if (mode != cfg.ENGINE_CLOUD && mode != cfg.ENGINE_LOCAL) return
         prefs.edit().putString(cfg.PREF_ENGINE, mode).apply()
-        _engineMode.value = mode
-        // Pindah ke cloud: bebaskan RAM model lokal bila sedang ter-load.
-        if (mode == cfg.ENGINE_GEMINI && qwenEngineLazy.isInitialized()) {
-            viewModelScope.launch { qwenEngine.unload() }
+        if (mode != _engineMode.value) {
+            _pendingClarificationContext.value = null
+            _clarificationAttempts.value = 0
         }
+        _engineMode.value = mode
+        if (mode == cfg.ENGINE_CLOUD) viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { localEngine.close() }
     }
 
     fun downloadModel() {
         if (downloadJob?.isActive == true) return
-        downloadJob = viewModelScope.launch { downloadManager.download() }
+        downloadJob = viewModelScope.launch { downloadManager.download(localEngine::validate) }
     }
 
     fun cancelDownload() {
         downloadJob?.cancel()
-    }
-
-    fun deleteModel() {
-        viewModelScope.launch {
-            if (qwenEngineLazy.isInitialized()) qwenEngine.unload()
-            downloadManager.deleteModel()
-        }
     }
 
     private val _pendingReceiptConfirmation = MutableStateFlow<ParsedReceipt?>(null)
@@ -519,7 +461,7 @@ class ChatViewModel(
                 _pendingReceiptConfirmation.value = null
                 _messages.value += ChatMessage.UserMessage("Ya, simpan")
                 _messages.value += ChatMessage.ReceiptSaved(pending.title, records.size, pending.total)
-                pushPendingToCloud()
+                afterWrite()
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -532,12 +474,6 @@ class ChatViewModel(
                 savingReceipt = false
             }
         }
-    }
-
-    /** Dorong antrean PENDING ke Firestore setelah tulis lokal (diamkan bila gagal). */
-    private suspend fun pushPendingToCloud() {
-        if (!com.example.util.FirebaseSyncHelper.isUserSignedIn()) return
-        runCatching { com.example.util.FirebaseSyncHelper.pushPending(application) }
     }
 
     fun cancelPendingReceipt() {
@@ -602,9 +538,15 @@ class ChatViewModel(
 
         aiJob = viewModelScope.launch {
             try {
+            val local = _engineMode.value == com.example.ui.config.LocalAiConfig.ENGINE_LOCAL
             val pendingContext = _pendingClarificationContext.value
+            if (local) {
+                // A pending amount belongs only to the immediately preceding local request.
+                _pendingClarificationContext.value = null
+                _clarificationAttempts.value = 0
+            }
 
-            if (_engineMode.value != com.example.ui.config.Qwen3Config.ENGINE_QWEN3 && !hasAiCloudConsent()) {
+            if (_engineMode.value != com.example.ui.config.LocalAiConfig.ENGINE_LOCAL && !hasAiCloudConsent()) {
                 removeTypingIndicator()
                 addAiMessage(
                     if (isAiCloudAvailable()) "Izin AI Cloud diperlukan. Pesan tidak dikirim."
@@ -615,20 +557,8 @@ class ChatViewModel(
             }
 
             val resultStatus: com.example.domain.RequestResult<List<ExtractionResult>> =
-                if (_engineMode.value == com.example.ui.config.Qwen3Config.ENGINE_QWEN3) {
-                    if (downloadManager.state.value !is com.example.data.local.ModelState.Ready) {
-                        com.example.domain.RequestResult.Error(
-                            "Model AI lokal belum diunduh. Buka info di judul Chat untuk mengunduh model.",
-                            null
-                        )
-                    } else {
-                        qwenParser.parse(
-                            userText = userText,
-                            pendingContext = pendingContext,
-                            incomeCategories = incomeCategories.value,
-                            expenseCategories = expenseCategories.value
-                        )
-                    }
+                if (_engineMode.value == com.example.ui.config.LocalAiConfig.ENGINE_LOCAL) {
+                    localEngine.parse(userText, pendingContext)
                 } else {
                     when (val r = useCase.parseTransaction(
                         userText = userText,
@@ -668,6 +598,11 @@ class ChatViewModel(
                     val items = resultStatus.data
                     val result = items.first()
                     when {
+                        result.error == "pisahkan" -> {
+                            addAiMessage("Coba kirim satu transaksi dengan satu nominal rupiah, misalnya ‘beli roti 15rb’.")
+                            _pendingClarificationContext.value = null
+                            _clarificationAttempts.value = 0
+                        }
                         result.error == "bukan_transaksi" -> {
                             addAiMessage("Aku hanya bisa mencatat transaksi keuangan.")
                             _pendingClarificationContext.value = null
@@ -682,10 +617,11 @@ class ChatViewModel(
                                 addAiMessage("Sepertinya aku kesulitan memahami transaksi ini. Coba catat manual lewat tab 'Transaksi Baru'.")
                             } else {
                                 addAiMessage(result.pertanyaan ?: "Bisa tolong jelaskan kembali transaksimu?")
-                                _pendingClarificationContext.value = pendingContext ?: userText
+                                _pendingClarificationContext.value = if (local) userText else pendingContext ?: userText
                             }
                         }
                         else -> {
+                            localQueue = local
                             queueUserText = userText
                             queueTotal = items.size
                             _pendingQueue.value = items.drop(1)
@@ -734,7 +670,9 @@ class ChatViewModel(
     private suspend fun resolveCategory(type: String, aiCategory: String?): String =
         CategoryResolver.finalCategory(aiCategory, activeCategories(type))
 
-    private suspend fun saveAndConfirmTransaction(result: ExtractionResult, userText: String) {
+    private suspend fun saveAndConfirmTransaction(
+        result: ExtractionResult, userText: String, suggestion: ExtractionResult?
+    ) {
         val recordType = TransactionCorrector.normalizeType(result.type)
         val recordCategory = resolveCategory(recordType, result.category)
 
@@ -764,8 +702,15 @@ class ChatViewModel(
 
         // Simpan ke database
         val rowId = repository.insert(record)
+        if (rowId > 0 && suggestion != null && suggestion.category != recordCategory &&
+            TransactionCorrector.normalizeType(suggestion.type) == recordType && result.category == recordCategory) {
+            val active = categoryRepository.getByType(recordType)
+            active.firstOrNull { it.name == recordCategory }?.let { selected ->
+                personalization.learn(active, selected, suggestion.description.orEmpty())
+            }
+        }
         val savedRecord = record.copy(id = rowId.toInt())
-        pushPendingToCloud()
+        afterWrite()
 
         // Format teks konfirmasi
         val displayType = if (recordType == "income") "Pemasukan" else "Pengeluaran"
@@ -802,7 +747,6 @@ class ChatViewModel(
         position: Int = 1,
         total: Int = 1
     ) {
-        _pendingConfirmation.value = result
         
         val dateVal = result.date ?: System.currentTimeMillis()
         val tanggal = java.text.SimpleDateFormat(
@@ -816,7 +760,14 @@ class ChatViewModel(
 
         // Kategori di kartu memakai jalur yang sama dengan penyimpanan: yang
         // ditampilkan ke user harus sama dengan yang nanti tersimpan.
-        val recordCategory = resolveCategory(recordType, result.category)
+        val personal = if (localQueue) {
+            personalization.suggest(categoryRepository.getByType(recordType), recordType,
+                result.description.orEmpty(), result.notes ?: userText)
+        } else null
+        val recordCategory = personal ?: resolveCategory(recordType, result.category)
+        val displayed = result.copy(category = recordCategory)
+        originalSuggestion = if (localQueue) displayed else null
+        _pendingConfirmation.value = displayed
 
         // Model mencatat SATU transaksi per kalimat, jadi kalimat yang memuat
         // beberapa nominal tetap jadi satu catatan. Sisanya bukan urusan model:
@@ -871,14 +822,7 @@ class ChatViewModel(
     override fun onCleared() {
         firebaseAuth?.removeAuthStateListener(authListener)
         super.onCleared()
-        // Bebaskan RAM native (±0,8 GB) saat ViewModel mati. viewModelScope sudah
-        // cancel, jadi jalankan sinkron singkat; hanya bila engine pernah dipakai.
-        if (qwenEngineLazy.isInitialized()) {
-            try {
-                kotlinx.coroutines.runBlocking { qwenEngine.unload() }
-            } catch (_: Throwable) {
-            }
-        }
+        localEngine.close()
     }
 
     companion object {

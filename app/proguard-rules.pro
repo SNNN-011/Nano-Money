@@ -75,3 +75,5 @@
 # retrofit2 converters
 -keep class retrofit2.converter.moshi.** { *; }
 -dontwarn retrofit2.converter.moshi.**
+
+-keep class ai.onnxruntime.** { *; }

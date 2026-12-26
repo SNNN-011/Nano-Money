@@ -480,10 +480,11 @@ internal fun FinancialTrackerScreen(
         CategoryManagementDialog(
             formType = formType,
             currentCategories = currentCategories,
-            onAddCategory = { viewModel.addCategory(formType, it) },
+            keywordsFor = { viewModel.categoryKeywords(formType, it) },
+            onAddCategory = { name, words -> viewModel.addCategory(formType, name, words) },
             onDeleteCategory = { viewModel.deleteCategory(formType, it) },
-            onRenameCategory = { oldName, newName ->
-                viewModel.renameCategory(formType, oldName, newName)
+            onRenameCategory = { oldName, newName, words ->
+                viewModel.renameCategory(formType, oldName, newName, words)
             },
             categoryRecordCounts = categoryRecordCounts,
             onDismissRequest = { showCategoryDialog = false }
