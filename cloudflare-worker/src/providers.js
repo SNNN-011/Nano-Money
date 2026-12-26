@@ -182,7 +182,7 @@ export function configuredRoute(env) {
   } else if (provider === 'deepseek') {
     if (!/^deepseek-[a-z0-9.-]{1,64}$/.test(model)) return null;
   } else return null;
-  const namespace = env.FIREBASE_PROJECT_ID === 'nano-money-a44b0' ? 'prod-v3' : 'stage-v1';
+  const namespace = env.FIREBASE_PROJECT_ID === 'nano-money-a44b0' ? 'prod-v4' : 'stage-v1';
   return {provider,model,revision,policy:[namespace,provider,model,revision].join(':')};
 }
 

@@ -49,10 +49,11 @@ async function refreshPolicy() {
     if (typeof enabled !== 'boolean' || (!vikey && provider !== 'deepseek') ||
         typeof model !== 'string' || !(vikey ? /^deepseek\/deepseek-[a-z0-9.-]{1,64}$/ : /^deepseek-[a-z0-9.-]{1,64}$/).test(model) ||
         typeof revision !== 'string' || !/^[a-zA-Z0-9_-]{1,32}$/.test(revision) ||
-        !['prod-v2','prod-v3'].some(version => policy === [version,provider,model,revision].join(':')) ||
+        !['prod-v2','prod-v3','prod-v4'].some(version => policy === [version,provider,model,revision].join(':')) ||
         ![daily,global].every(n=>Number.isSafeInteger(n) && n>0) ||
         profile?.name !== (vikey ? 'Vikey → DeepSeek' : 'DeepSeek langsung')) return;
     const fields = [profile.processing,profile.retention,profile.training,profile.deletion];
+    if (policy.startsWith("prod-v4:")) fields.push(profile.consent);
     if (!fields.every(v=>typeof v==='string' && v.trim().length>0)) return;
     if (privateTest !== undefined && (typeof privateTest !== 'boolean' || (privateTest && enabled))) return;
     const status = enabled ? 'AI Cloud aktif.' : privateTest ?

@@ -58,7 +58,7 @@ test('production needs approved route, shares five requests across tasks, and re
  assert.equal((await invoke(approved,{...account,email_verified:false})).status,403);
  const meta=await invoke(approved,account);
  assert.deepEqual(await meta.json(),route);
- assert.match(route.policy,/^prod-v3:vikey:deepseek\/deepseek-v4\.1-flash:1_[a-f0-9]{20}$/);
+ assert.match(route.policy,/^prod-v4:vikey:deepseek\/deepseek-v4\.1-flash:1_[a-f0-9]{20}$/);
  assert.equal(meta.headers.get('cache-control'),'no-store');
  assert.equal((await invoke(approved,account,'nano-chat',mobileRoute(env).policy)).status,409);
  assert.equal(c.DAILY_QUOTA.counts.size,0);

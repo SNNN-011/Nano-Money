@@ -64,7 +64,7 @@ test('proof contains only policy and server timing, isolated by verified account
   const challenge = await grant();
   assert.equal((await invoke('grant',{challenge})).status,409);
   const data = records.values().next().value.storage.value;
-  assert.deepEqual(Object.keys(data.active).sort(),['expiresAt','grantedAt','historyDays','policy']);
+  assert.deepEqual(Object.keys(data.active).sort(),['expiresAt','grantedAt','policy']);
   assert.equal(data.active.policy,policy);
   assert.doesNotMatch(JSON.stringify(data),/account-one|private@|fake-key|synthetic-token|photo|amount|chat/);
   const other = {...user,sub:'other'};
@@ -88,9 +88,9 @@ test('revoke remains available when provider disabled or account no longer on pr
   assert.equal(response.status,200);
   const {history,current}=await response.json();
   assert.equal(current,null);
-  assert.equal(history.length,1);
-  assert.equal(history[0].reason,'revoked');
-  assert.equal(history[0].policy,policy);
+  assert.deepEqual(history,[]);
+  assert.equal(records.values().next().value.storage.value,undefined);
+  assert.equal(records.values().next().value.storage.alarmAt,undefined);
   assert.equal((await invoke('nano-receipt',{body:'{}'})).status,409);
   assert.equal((await invoke('erase')).status,403);
   const recent={...user,auth_time:Math.floor(Date.now()/1000)};
@@ -98,7 +98,7 @@ test('revoke remains available when provider disabled or account no longer on pr
   assert.equal(records.values().next().value.storage.value,undefined);
 });
 
-test('expiry uses calendar months, revocation and expiry history purge after 90 days',async t=>{
+test('expiry uses calendar months and both expiry and revocation clear proof immediately',async t=>{
   let now = Date.UTC(2028,1,29,10);
   t.mock.method(Date,'now',()=>now);
   const {invoke,grant,records}=await fixture(t);
@@ -110,15 +110,11 @@ test('expiry uses calendar months, revocation and expiry history purge after 90 
   assert.equal(storage.alarmAt,Date.UTC(2029,1,28,10,5));
   now=storage.alarmAt;
   await instance.alarm();
-  assert.equal(storage.value.history[0].reason,'expired');
-  assert.equal(storage.alarmAt,now+90*86400000);
-  now=storage.alarmAt;
-  await instance.alarm();
+  assert.equal(storage.alarmAt,undefined);
   assert.equal(storage.value,undefined);
   await grant();
   await invoke('revoke');
-  now+=90*86400000;
-  await instance.alarm();
+  assert.equal(storage.alarmAt,undefined);
   assert.equal(storage.value,undefined);
 });
 
@@ -132,4 +128,33 @@ test('withdrawal during quota processing stops the provider call',async t=>{
   const body=JSON.stringify({systemInstruction:{parts:[{text:'JSON only'}]},
     contents:[{role:'user',parts:[{text:'example'}]}]});
   assert.equal((await invoke('nano-chat',{body})).status,409);
+});
+
+test('legacy records are purged at first access or alarm even before the old deadline',async t=>{
+  const {invoke,records,policy}=await fixture(t);
+  await invoke('status');
+  const {storage,instance}=records.values().next().value;
+  const legacy=policy.replace('prod-v4:','prod-v3:');
+  for (const op of ['status','cleanup','revoke','history']) {
+    storage.value={active:{policy:legacy,expiresAt:Date.now()+9999999,historyDays:90},
+      pending:{policy:legacy,challenge:'old',until:Date.now()+60000},
+      history:[{policy:legacy,purgeAt:Date.now()+9999999}]};
+    if(op==='cleanup') await instance.alarm();
+    else assert.equal((await invoke(op)).status,200);
+    assert.equal(storage.value,undefined);
+    assert.equal(storage.alarmAt,undefined);
+  }
+});
+
+test('policy replacement never inherits the grant or keeps an old history',async t=>{
+  const {grant,records,policy}=await fixture(t);
+  await grant();
+  const {storage,instance}=records.values().next().value;
+  const next=policy+'a';
+  const {challenge}=await instance.update('prepare',next);
+  assert.equal(storage.value.active,undefined);
+  assert.equal((await instance.update('grant',next,challenge)).active,true);
+  assert.deepEqual(Object.keys(storage.value),['active']);
+  assert.equal(storage.value.active.policy,next);
+  assert.equal((await instance.update('status',next)).active,true);
 });

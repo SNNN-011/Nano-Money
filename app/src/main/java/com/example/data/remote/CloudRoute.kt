@@ -30,7 +30,9 @@ internal data class CloudRoute(val uid: String, val provider: String, val model:
                 val name = if (provider == "vikey") "Vikey → DeepSeek" else "DeepSeek langsung"
                 require(profile.get("name") == name)
                 require(revision.matches(Regex("[a-zA-Z0-9_-]{1,11}_[a-f0-9]{20}")))
-                listOf("processing", "retention", "training", "deletion").map { field ->
+                val fields = listOf("processing", "retention", "training", "deletion")
+                val required = if (BuildConfig.FLAVOR == "production") fields + "consent" else fields
+                required.map { field ->
                     val text = profile.get(field)
                     require(text is String && text.isNotBlank() && text.none(Char::isISOControl))
                     text

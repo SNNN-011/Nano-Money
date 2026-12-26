@@ -40,6 +40,10 @@ test('both routes match app and website, policy edits invalidate approval and pr
   for (const env of [config,{...config,AI_PRIMARY_PROVIDER:'deepseek',AI_MODEL:'deepseek-flash'}]){
     const {enabled,privateTest,...info}=await (await send(env)).json();
     assert.equal(enabled,false);
+    assert.match(info.policy,/^prod-v4:/);
+    assert.match(info.profile.consent,/12 bulan/);
+    assert.match(info.profile.consent,/tanpa riwayat/);
+    assert.doesNotMatch(info.profile.consent,/90 hari/);
     const active={...env,AI_CLOUD_ENABLED:'true',AI_PRIVACY_APPROVED_POLICY:info.policy};
     assert.equal((await (await send(active)).json()).enabled,true);
     const app=await send(active,'/v1/ai-policy');
@@ -77,6 +81,12 @@ test('site renders only current metadata, handles unavailable or malformed data'
   await context.refreshPolicy();
   assert.match(status.textContent,/nonaktif.*Vikey/);
   assert.match(detail.textContent,/10 menit/);
+  assert.match(detail.textContent,/tanpa riwayat/);
+  const missing=await (await send(config)).json();
+  delete missing.profile.consent;
+  response=Response.json(missing);
+  await context.refreshPolicy();
+  assert.match(status.textContent,/belum dapat dipastikan/);
   const privateConfig={...config,AI_ACCESS_MODE:'private',AI_TESTER_SHA256:'a'.repeat(64)};
   const candidate=await (await send(privateConfig)).json();
   response=await send({...privateConfig,AI_CLOUD_ENABLED:'true',AI_PRIVACY_APPROVED_POLICY:candidate.policy});

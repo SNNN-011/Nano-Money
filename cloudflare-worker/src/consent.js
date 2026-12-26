@@ -1,11 +1,10 @@
 // Only the private Durable Object binding can access this class.
 // Each account has a separate object. The worker sends neither credentials nor payloads.
-const DAY = 86_400_000;
 const CHALLENGE_MS = 5 * 60_000;
+const MONTHS = 12;
 
-// prod-v3 binds the disclosure and app to these retention periods.
-// Changing these values also requires new user notices and a policy revision.
-const settings = {months:12, days:90};
+// This disclosure is part of the signed-in route and its policy fingerprint.
+export const consentNotice = `Izin berlaku maksimal ${MONTHS} bulan. Catbit menyimpan versi kebijakan dan waktu izin per akun, tanpa chat, foto atau transaksi. Saat server menerima pencabutan, mengganti izin atau memproses kedaluwarsa, bukti lama dihapus dari data aktif tanpa riwayat. Pemulihan teknis Cloudflare dapat mencakup 30 hari sebelumnya.`;
 
 function addMonths(time, months) {
   const date = new Date(time);
@@ -39,25 +38,22 @@ export class AiConsent {
         return {status:200,active:false,erased:true};
       }
       const previous = await tx.get('ledger');
-      const ledger = previous ?? {history: []};
+      const ledger = previous ?? {};
+      // Migrate v3 in place on the next operation or scheduled alarm.
+      // Never convert a v3 grant or pending challenge into a v4 permission.
       let changed = false;
-      if (ledger.pending && ledger.pending.until <= now) {
+      if ('history' in ledger) {
+        delete ledger.history;
+        changed = true;
+      }
+      const obsolete = row => !row.policy?.startsWith('prod-v4:') ||
+        (policy && row.policy !== policy);
+      if (ledger.pending && (ledger.pending.until <= now || obsolete(ledger.pending))) {
         delete ledger.pending;
         changed = true;
       }
-      const close = (at, reason) => {
-        const active = ledger.active;
-        if (active && active.historyDays > 0) {
-          ledger.history.push({policy:active.policy, grantedAt:active.grantedAt,
-            endedAt:at, reason, purgeAt:at + active.historyDays * DAY});
-        }
+      if (ledger.active && (ledger.active.expiresAt <= now || obsolete(ledger.active))) {
         delete ledger.active;
-        changed = true;
-      };
-      if (ledger.active && ledger.active.expiresAt <= now) close(ledger.active.expiresAt, 'expired');
-      const kept = ledger.history.filter(row => row.purgeAt > now);
-      if (kept.length !== ledger.history.length) {
-        ledger.history = kept;
         changed = true;
       }
       const activeForPolicy = () => !!ledger.active && ledger.active.policy === policy;
@@ -69,26 +65,25 @@ export class AiConsent {
       } else if (op === 'grant') {
         if (!ledger.pending || challenge !== ledger.pending.challenge ||
             policy !== ledger.pending.policy) status = 409;
-        else if (!activeForPolicy() && ledger.history.length >= 128) status = 429;
         else {
           delete ledger.pending;
           if (!activeForPolicy()) {
-            if (ledger.active) close(now, 'replaced');
-            ledger.active = {policy, grantedAt:now, expiresAt:addMonths(now,settings.months),
-              historyDays:settings.days};
+            ledger.active = {policy, grantedAt:now, expiresAt:addMonths(now,MONTHS)};
           }
           changed = true;
         }
       } else if (op === 'revoke') {
-        if (ledger.active) close(now, 'revoked');
+        if (ledger.active) {
+          delete ledger.active;
+          changed = true;
+        }
         if (ledger.pending) {
           delete ledger.pending;
           changed = true;
         }
       } else if (!['check','status','history','cleanup'].includes(op)) status = 503;
       if (changed || op === 'cleanup') {
-        const deadlines = [ledger.pending?.until,ledger.active?.expiresAt,
-          ...ledger.history.map(row=>row.purgeAt)].filter(Number.isFinite);
+        const deadlines = [ledger.pending?.until,ledger.active?.expiresAt].filter(Number.isFinite);
         if (deadlines.length) {
           await tx.put('ledger',ledger);
           await tx.setAlarm(Math.min(...deadlines));
@@ -104,8 +99,7 @@ export class AiConsent {
       if (op === 'status' || op === 'history') {
         result.current = ledger.active ? {policy:ledger.active.policy,grantedAt:ledger.active.grantedAt,
           expiresAt:ledger.active.expiresAt} : null;
-        if (op === 'history') result.history = ledger.history.map(({policy,grantedAt,endedAt,reason}) =>
-          ({policy,grantedAt,endedAt,reason}));
+        if (op === 'history') result.history = [];
       }
       return result;
     });

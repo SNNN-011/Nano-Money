@@ -36,8 +36,8 @@ class ReleaseFlavorTest {
                 assertTrue(ReleasePrivacy.hasPrivacyPolicy)
                 assertTrue(ReleasePrivacy.hasAccountDeletionPage)
                 assertNotEquals(BuildConfig.PRIVACY_POLICY_URL, BuildConfig.ACCOUNT_DELETION_URL)
-                assertEquals("prod-v3", BuildConfig.AI_POLICY)
-                assertEquals(6, BuildConfig.VERSION_CODE)
+                assertEquals("prod-v4", BuildConfig.AI_POLICY)
+                assertEquals(7, BuildConfig.VERSION_CODE)
                 assertEquals("https://catbit.yasin-anr.my.id/privasi/", BuildConfig.PRIVACY_POLICY_URL)
                 assertEquals("https://nano-money.yasinhacker135.workers.dev/", BuildConfig.GEMINI_BASE_URL)
             }
