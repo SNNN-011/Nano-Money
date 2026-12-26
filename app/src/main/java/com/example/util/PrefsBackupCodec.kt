@@ -112,7 +112,11 @@ object PrefsBackupCodec {
     }
 
     private fun isSkippedKey(key: String): Boolean =
-        key.startsWith(SKIP_PREFIX) || key == SKIP_KEY_MIGRATION
+        key.startsWith(SKIP_PREFIX) || key == SKIP_KEY_MIGRATION ||
+            key.startsWith("pin_") || key.startsWith("last_auto_backup_") ||
+            key in setOf("auto_backup_enabled", "drive_backup_enabled", "permission_dialog_shown",
+                "saved_pin", "recovery_phrase", "consent_identity", "telemetry_enabled",
+                "biometric_enabled", "user_prevent_screenshot")
 
     private fun encode(value: String): String = URLEncoder.encode(value, "UTF-8")
 

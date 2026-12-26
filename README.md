@@ -1,30 +1,32 @@
-# 💸 Nano Money — Catat Keuangan Semudah Chat Teman
+# 💸 Catbit — Catat Keuangan Semudah Chat Teman
 
 [![Platform](https://img.shields.io/badge/Platform-Android-3DDC84?logo=android&logoColor=white&style=for-the-badge)](https://developer.android.com/)
 [![Kotlin](https://img.shields.io/badge/Language-Kotlin-7F52FF?logo=kotlin&logoColor=white&style=for-the-badge)](https://kotlinlang.org/)
 [![Compose](https://img.shields.io/badge/UI_Framework-Jetpack_Compose-4285F4?logo=jetpackcompose&logoColor=white&style=for-the-badge)](https://developer.android.com/jetpack/compose)
 [![Database](https://img.shields.io/badge/Database-Room_SQLite-005C84?logo=sqlite&logoColor=white&style=for-the-badge)](https://developer.android.com/training/data-storage/room)
 
-**Nano Money** adalah asisten pencatat keuangan pintar berbasis Android yang dirancang dengan antarmuka modern, intuitif, dan responsif menggunakan **Jetpack Compose** dan **Material Design 3**. 
+**Catbit** adalah asisten pencatat keuangan pintar berbasis Android yang dirancang dengan antarmuka modern, intuitif, dan responsif menggunakan **Jetpack Compose** dan **Material Design 3**.
 
 Aplikasi ini mendisrupsi cara pencatatan keuangan manual konvensional dengan menghadirkan fitur **AI Chat-to-Track**—memungkinkan pengguna mencatat setiap pemasukan dan pengeluaran secara kasual seolah mengirimkan pesan teks kepada asisten pribadi atau melakukan pemotretan struk belanja fisik secara presisi!
 
-Selain AI cloud, Nano Money punya **AI Lokal** yang berjalan sepenuhnya di perangkat. Di aplikasi, keduanya hanya tampil sebagai **AI Cloud** dan **AI Lokal** — nama model tidak pernah ditampilkan ke pengguna. AI Cloud bisa membaca foto struk; AI Lokal privat, tanpa internet, dan pesan pertama kini ±3 detik karena model sudah dipanaskan saat aplikasi dibuka.
+Catbit menyediakan AI Lokal untuk teks dan AI Cloud untuk teks dan foto struk. Dialog izin AI Cloud menjelaskan penyedia, model, dan kebijakan pemrosesan yang berlaku.
 
 ---
 
 ## 🎨 Tema Visual: Editorial Cream
-Nano Money kini memakai tema visual **Editorial Cream** yang terang, hangat, dan terinspirasi tata letak editorial:
+Catbit kini memakai tema visual **Editorial Cream** yang terang, hangat, dan terinspirasi tata letak editorial:
 * **Cream Canvas**: Latar krem terang dengan tinta gelap, tipografi serif, garis rambut, serta struktur bezel yang menjaga hierarki informasi tetap tenang dan mudah dibaca.
 * **Editorial Components**: Tombol, pil pilihan, dialog, kolom isian, dan navigasi mengikuti bentuk, jarak, serta warna dari sistem visual editorial.
 * **Warm Accent**: Aksen **Burnt Orange** dipakai untuk aksi dan perhatian, sementara tinta gelap menjaga kontras dan keterbacaan.
 
 ---
 
-## ✨ Fitur Produksi Utama
+## ✨ Fitur aplikasi
+
+> AI Cloud memerlukan akses yang diaktifkan pengelola Worker dan persetujuan pengguna.
 
 ### 💬 1. Asisten AI — AI Cloud & AI Lokal
-* **AI Cloud**: Chat memakai Gemini lewat proxy Cloudflare, jadi bisa membaca teks maupun foto struk. Daftar model dan cadangannya diatur di `AiModelConfig`.
+* **AI Cloud** memproses teks dan foto melalui Cloudflare Worker. Pengelola mengatur provider, model dan kuota di server.
 * **Lapisan Aturan Deterministik**: Arah uang, nominal, item, dan kategori diperiksa ulang oleh aturan aplikasi (kata kerja masuk/keluar, nama kategori milik user) sehingga hasilnya konsisten dan bisa diuji di JVM.
 * **Kemampuan Multimodal OCR**: Unggah atau potret struk fisik Anda. AI melakukan pemindaian semantik (*Optical Character Recognition*) untuk mendeteksi item belanja dan nominal akhir secara instan.
 * **Keamanan URL Endpoint & Multi-Model**: Mendukung peralihan model AI secara aman (seperti `gemma-4-31b-it` dan `gemini-3.5-flash-lite`) tanpa membocorkan infrastruktur serverless utama Anda.
@@ -68,14 +70,14 @@ Nano Money kini memakai tema visual **Editorial Cream** yang terang, hangat, dan
 
 ### 🛡️ 6. Proteksi Keamanan Berlapis (Security Compliance)
 * **Root & Emulator Detection**: Mencegah jalannya aplikasi pada perangkat yang telah di-root atau lingkungan emulator tidak aman untuk menghindari eksploitasi data finansial.
-* **API Protection & Request Signing**: Setiap lalu-lintas request menuju peladen proxy Gemini disertakan dengan tanda tangan kriptografi tepercaya (*X-Worker-Secret*) yang terenkripsi dan diverifikasi di sisi serverless edge secara dinamis.
+* **API Protection**: Cloudflare Worker memverifikasi token Firebase dari Android sebelum memanggil provider AI.
 * **Screen Capture Prevention (Remote Config Managed)**: Melarang sistem Android melakukan tangkapan layar (*screenshot*) atau perekaman layar guna menghindari kebocoran data finansial sensitif. Fitur pencegahan ini dapat dinyalakan atau dimatikan (*ON/OFF*) secara dinamis dari jauh melalui parameter `"prevent_screenshot"` di Firebase Remote Config.
 
 ---
 
 ## 🛠️ Arsitektur & Tech Stack
 
-Nano Money diimplementasikan menggunakan arsitektur modular yang direkomendasikan Google (**MVVM + Clean Architecture + State-Driven UI**):
+Catbit diimplementasikan menggunakan arsitektur modular yang direkomendasikan Google (**MVVM + Clean Architecture + State-Driven UI**):
 
 | Komponen | Teknologi | Keterangan |
 | :--- | :--- | :--- |
@@ -84,7 +86,7 @@ Nano Money diimplementasikan menggunakan arsitektur modular yang direkomendasika
 | **Navigation** | Kotlinx Serialization | Navigasi aman berbasis objek tipe data asli (`@Serializable`). |
 | **Data Engine** | Room + SQLCipher | Room untuk storage modular dengan validasi query waktu compile, SQLCipher untuk enkripsi database. |
 | **API Client** | Retrofit 2 & OkHttp3 | Pengiriman data terstruktur dengan interceptor header dinamis. |
-| **AI Cloud** | Gemini API (lewat proxy) | Parsing teks dan pembacaan foto struk; model cadangan diatur `AiModelConfig`. |
+| **AI Cloud** | Cloudflare Worker | Pengaturan provider, kuota, dan persetujuan pengguna. |
 | **AI Lokal** | llama.cpp via JNI (C++) + Qwen3-0.6B GGUF | Engine on-device; model diunduh on-demand dan diverifikasi SHA-256. |
 | **Cloud Sync** | Firebase Auth + Firestore | Sinkronisasi antar perangkat dan proteksi biometrik. |
 | **Asynchronous** | StateFlow & SharedFlow | Mekanisme transmisi status reaktif antara UI dan ViewModel. |
@@ -106,24 +108,11 @@ Nano Money diimplementasikan menggunakan arsitektur modular yang direkomendasika
 
 ---
 
-## 🔒 Proteksi API Key via Secure Cloudflare Workers Proxy
+## Proteksi API key AI Cloud
 
-Untuk menjaga kredensial orisinal API Key Google Gemini tetap aman dari bahaya dekompilasi aplikasi Android, Nano Money mendelegasikan proses pengiriman parameter otorisasi ke edge server melalui **Cloudflare Workers Proxy**:
+Android mengirim teks dan foto yang disetujui pengguna ke Cloudflare Worker melalui HTTPS dengan token Firebase. Worker memvalidasi token, memilih provider, dan mengambil kredensial provider dari secret server.
 
-```
-[ Aplikasi Android ] 📱 ──(Kirim Metadata + X-Worker-Secret)──► [ Cloudflare Workers Proxy ] ☁️
-                                                                          │
-                                                                 (Sematkan API Key Asli)
-                                                                          ▼
-[ Google Gemini API Server ] 🤖 ◄─────────────────────────────────────────┘
-```
-
-Mekanisme pertahanan:
-1. Kunci asli `GEMINI_API_KEY` disimpan sebagai variabel rahasia (*Environment Secret*) di dashboard awan Cloudflare.
-2. Aplikasi client menghitung SHA-256 dan menyertakan header keamanan khusus `X-Worker-Secret` yang diekstrak menggunakan fungsionalitas kunci Android Keystore internal aman.
-3. Workers di Cloudflare memvalidasi kecocokan tanda tangan data sebelum meneruskan instruksi menuju server Google.
-
-Proxy dipakai untuk semua permintaan AI, termasuk pembacaan foto struk.
+Simpan kunci provider di Worker. Android mengambil alamat Worker dari properti publik `GEMINI_BASE_URL` dan memakai alias `nano-chat` serta `nano-receipt`.
 
 ---
 
@@ -144,32 +133,11 @@ Proxy dipakai untuk semua permintaan AI, termasuk pembacaan foto struk.
    ```
 2. **Sinkronisasi Modul**:
    Buka direktori proyek Anda menggunakan editor Android Studio Anda, biarkan Gradle melakukan pengunduhan dependensi.
-3. **Konfigurasi Kredensial Environment**:
-   Salin file `.env.example` menjadi `.env` di root proyek, lalu atur `GEMINI_BASE_URL` dan `GEMINI_API_KEY` di dalamnya.
-4. **Pasang `google-services.json`**:
-   File ini **tidak** ikut tersimpan di repositori karena berisi kredensial. Letakkan di `app/google-services.json` sebelum membangun. Tanpa file ini, build gagal pada task `:app:processDebugGoogleServices`. Struktur minimumnya:
-   ```json
-   {
-     "project_info": {
-       "project_number": "NOMOR_PROYEK_ANDA",
-       "project_id": "ID_PROYEK_ANDA",
-       "storage_bucket": "ID_PROYEK_ANDA.firebasestorage.app"
-     },
-     "client": [
-       {
-         "client_info": {
-           "mobilesdk_app_id": "1:000000000000:android:xxxxxxxx",
-           "android_client_info": { "package_name": "com.aistudio.pencatatkeuangan.nnomny" }
-         },
-         "api_key": [ { "current_key": "API_KEY_ANDA" } ]
-       }
-     ],
-     "configuration_version": "1"
-   }
-   ```
-   Pasang juga `app/src/debug/google-services.json` bila ingin menimpa konfigurasi khusus untuk build debug.
-5. **Model AI Lokal (opsional)**: Tidak perlu diunduh manual — di tab Chat, pilih **AI Lokal** lalu tekan unduh. Aplikasi mengambil `Qwen3-0.6B.Q4_K_M.gguf` (396.705.408 byte) dari [release model-qwen3-v6](https://github.com/SNNN-011/Nano-Money/releases/tag/model-qwen3-v6) dan memverifikasi SHA-256 `485b5c9f322e104520251ce0fa1f36eb8d673697804ae46840c776f61236b388` sebelum menyimpannya di `files/models/`. Tanpa model ini, AI Lokal tidak aktif; AI Cloud tetap bisa dipakai.
-6. **Build & Run**:
+3. **Konfigurasi AI Cloud**:
+   Gunakan `.env.example` sebagai referensi pengaturan publik di `local.properties`. Simpan kunci provider di Cloudflare Worker. Untuk staging privat, salin `cloudflare-worker/wrangler.deepseek-staging.example.toml` ke `cloudflare-worker/wrangler.deepseek-staging.toml` dan isi `TESTER_SHA256` secara lokal.
+4. **Firebase**. Simpan konfigurasi asli aplikasi produksi di `app/google-services.json` dan staging di `app/src/staging/google-services.json`. Keduanya diabaikan Git. Jangan memakai file contoh atau mencampur project ID.
+5. **Model lokal opsional**. Pengguna memilih unduh di Chat (sekitar 397 MB). Ukuran dan SHA-256 diperiksa sebelum dipakai. Untuk produksi, siapkan aset yang diizinkan di repo situs publik sesuai panduan. Tautan repo privat tidak dapat digunakan pengguna umum.
+6. **Build & Run**. Pilih `stagingDebug` untuk uji berdampingan. Varian `productionRelease` tidak ditandatangani secara default.
    Hubungkan ponsel Android Anda atau aktifkan Emulator bawaan Studio, tekan **Run (Shift + F10)** untuk mendeploy aplikasi.
 
 ---

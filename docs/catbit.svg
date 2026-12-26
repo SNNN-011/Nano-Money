@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1254 1254" width="1254" height="1254" role="img"><title>Catbit-Head</title>
+<defs>
+<filter id="b5" x="-60%" y="-60%" width="220%" height="220%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="5"/></filter>
+<filter id="b12" x="-60%" y="-60%" width="220%" height="220%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="12"/></filter>
+<filter id="b20" x="-60%" y="-60%" width="220%" height="220%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="20"/></filter>
+<filter id="b32" x="-60%" y="-60%" width="220%" height="220%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="32"/></filter>
+<radialGradient id="ginger" cx=".38" cy=".31" r=".75"><stop offset="0%" stop-color="#ffb758" stop-opacity="1.0"/><stop offset="58%" stop-color="#f9ac4f" stop-opacity="1.0"/><stop offset="88%" stop-color="#f2a246" stop-opacity="1.0"/><stop offset="100%" stop-color="#e69438" stop-opacity="1.0"/></radialGradient>
+<radialGradient id="eye" cx=".38" cy=".31" r=".75"><stop offset="0%" stop-color="#61391e" stop-opacity="1.0"/><stop offset="80%" stop-color="#49270f" stop-opacity="1.0"/><stop offset="100%" stop-color="#341906" stop-opacity="1.0"/></radialGradient>
+<clipPath id="faceClip"><path d="M7 180 Q7 6 184 6 H310 Q367 6 401 57 L485 181 Q501 204 531 204 H723 Q753 204 769 181 L853 57 Q887 6 944 6 H1070 Q1247 6 1247 180 V897 Q1247 1247 898 1247 H356 Q7 1247 7 897Z"/></clipPath>
+</defs>
+<g id="head"><g id="face" clip-path="url(#faceClip)">
+<path d="M7 180 Q7 6 184 6 H310 Q367 6 401 57 L485 181 Q501 204 531 204 H723 Q753 204 769 181 L853 57 Q887 6 944 6 H1070 Q1247 6 1247 180 V897 Q1247 1247 898 1247 H356 Q7 1247 7 897Z" fill="url(#ginger)" />
+<g id="tabby" fill="#bb580a" opacity=".32"><rect x="299.0" y="0" width="128" height="407" rx="64.0"/><rect x="557.0" y="0" width="138" height="492" rx="69.0"/><rect x="825.0" y="0" width="128" height="407" rx="64.0"/></g><path d="M7 180 Q7 6 184 6 H310 Q367 6 401 57 L485 181 Q501 204 531 204 H723 Q753 204 769 181 L853 57 Q887 6 944 6 H1070 Q1247 6 1247 180 V897 Q1247 1247 898 1247 H356 Q7 1247 7 897Z" fill="none" transform="translate(16 22)" stroke="#ffe6b0" stroke-width="37" opacity="0.68" filter="url(#b20)"/>
+<path d="M7 180 Q7 6 184 6 H310 Q367 6 401 57 L485 181 Q501 204 531 204 H723 Q753 204 769 181 L853 57 Q887 6 944 6 H1070 Q1247 6 1247 180 V897 Q1247 1247 898 1247 H356 Q7 1247 7 897Z" fill="none" transform="translate(-8 -20)" stroke="#9b4700" stroke-width="25" opacity="0.51" filter="url(#b20)"/>
+<path d="M7 180 Q7 6 184 6 H310 Q367 6 401 57 L485 181 Q501 204 531 204 H723 Q753 204 769 181 L853 57 Q887 6 944 6 H1070 Q1247 6 1247 180 V897 Q1247 1247 898 1247 H356 Q7 1247 7 897Z" fill="none" transform="translate(-3 -7)" stroke="#984200" stroke-width="10" opacity="0.25" filter="url(#b5)"/>
+</g>
+<rect x="348" y="532" width="156" height="162" rx="32" fill="#742e00" transform="translate(0 -3)" opacity=".58" filter="url(#b5)"/><rect x="348" y="532" width="156" height="162" rx="32" id="leftEye" fill="url(#eye)"/>
+<rect x="750" y="532" width="156" height="162" rx="32" fill="#742e00" transform="translate(0 -3)" opacity=".58" filter="url(#b5)"/><rect x="750" y="532" width="156" height="162" rx="32" id="rightEye" fill="url(#eye)"/>
+</g></svg>

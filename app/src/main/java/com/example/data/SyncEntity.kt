@@ -8,7 +8,8 @@ package com.example.data
  */
 enum class SyncStatus {
     SYNCED,
-    PENDING
+    PENDING,
+    PURGE_PENDING
 }
 
 /**

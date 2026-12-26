@@ -7,6 +7,7 @@ import com.example.data.sync.CollectionSync
 import com.example.data.sync.SyncCursors
 import com.example.data.sync.SyncManager
 import com.google.android.gms.auth.api.signin.GoogleSignInAccount
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.firestore.FirebaseFirestore
@@ -24,6 +25,10 @@ import kotlin.coroutines.resume
  */
 object FirebaseSyncHelper {
 
+    internal fun authIfConfigured(context: Context): FirebaseAuth? = FirebaseApp.getApps(context)
+        .firstOrNull { it.name == FirebaseApp.DEFAULT_APP_NAME }
+        ?.let { FirebaseAuth.getInstance(it) }
+
     fun isUserSignedIn(): Boolean {
         return FirebaseAuth.getInstance().currentUser != null
     }
@@ -37,6 +42,8 @@ object FirebaseSyncHelper {
     }
 
     suspend fun signInWithGoogleInFirebase(context: Context, account: GoogleSignInAccount): Result<String> {
+        val auth = authIfConfigured(context)
+            ?: return Result.failure(IllegalStateException("Login Google belum dikonfigurasi."))
         return suspendCancellableCoroutine { continuation ->
             val idToken = account.idToken
             if (idToken == null) {
@@ -45,7 +52,7 @@ object FirebaseSyncHelper {
             }
 
             val credential = GoogleAuthProvider.getCredential(idToken, null)
-            FirebaseAuth.getInstance().signInWithCredential(credential)
+            auth.signInWithCredential(credential)
                 .addOnCompleteListener { task ->
                     if (task.isSuccessful) {
                         // Toggle sinkronisasi default MATI: realtime hanya menempel
@@ -66,43 +73,13 @@ object FirebaseSyncHelper {
     fun signOut() {
         SyncManager.stopRealtime()
         FirebaseAuth.getInstance().signOut()
-        // Clear cached bearer token for Gemini proxy
-        com.example.data.remote.GeminiClient.clearCachedToken()
     }
 
     /** Dipanggil setelah setiap tulis lokal: dorong antrean PENDING ke Firestore. */
     suspend fun pushPending(context: Context) = SyncManager.pushPending(context)
 
-    /**
-     * Hapus permanen dari Firestore, bukan hanya menandai isDeleted.
-     *
-     * Dipakai saat Sampah dikosongkan. Kalau hanya isDeleted yang diubah, dokumennya
-     * masih tertinggal di cloud dan sync akan menariknya kembali.
-     *
-     * H2: dokumen HANYA dihapus berdasarkan syncKey-nya sendiri (fallback: id lokal
-     * untuk dokumen skema lama yang memang dinamai id baris). Id lokal numerik milik
-     * record ini bisa kebetulan sama dengan id dokumen legacy milik transaksi LAIN,
-     * jadi id itu tidak boleh ikut dihapus.
-     */
-    suspend fun purgeRecordsFromFirestore(records: List<FinancialRecord>) {
-        val uid = getCurrentUid() ?: return
-        if (records.isEmpty()) return
-        val db = FirebaseFirestore.getInstance()
-        val collection = db.collection("users").document(uid).collection(SyncManager.COLLECTION_RECORDS)
-
-        records.chunked(CollectionSync.BATCH_LIMIT).forEach { chunk ->
-            val batch = db.batch()
-            chunk.forEach { record ->
-                val docId = record.syncKey.ifBlank { record.id.toString() }
-                if (docId.contains('/')) {
-                    Log.w("FirebaseSyncHelper", "Id dokumen '$docId' tidak valid, dilewati.")
-                    return@forEach
-                }
-                batch.delete(collection.document(docId))
-            }
-            withTimeout(CollectionSync.OP_TIMEOUT_MS) { batch.commit().await() }
-        }
-    }
+    /** Retry durable local purge markers; rows are cleared only after Firestore confirms. */
+    suspend fun purgeRecordsFromFirestore(context: Context) = SyncManager.purgePendingRecords(context)
 
     /**
      * Sinkron penuh: transaksi, transaksi berulang, kategori, anggaran, dan pengaturan

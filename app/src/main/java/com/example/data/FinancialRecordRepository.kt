@@ -83,20 +83,20 @@ class FinancialRecordRepository(
         return dao.insertRecord(stamped)
     }
 
-    suspend fun insertAll(records: List<FinancialRecord>) {
-        val now = System.currentTimeMillis()
-        dao.insertAll(
-            records.map {
-                validateRecord(it)
-                it.copy(
-                    syncKey = SyncKeys.newTransactionKey(),
-                    categoryId = it.categoryId.ifBlank { resolveCategoryId(it.type, it.category) },
-                    updatedAt = now,
-                    syncStatus = SyncStatus.PENDING
-                )
-            }
-        )
-    }
+    suspend fun insertAll(records: List<FinancialRecord>) =
+        dao.insertAll(prepareNewRecords(records, System.currentTimeMillis()))
+
+    private suspend fun prepareNewRecords(records: List<FinancialRecord>, now: Long): List<FinancialRecord> =
+        records.map {
+            validateRecord(it)
+            it.copy(
+                id = 0,
+                syncKey = SyncKeys.newTransactionKey(),
+                categoryId = it.categoryId.ifBlank { resolveCategoryId(it.type, it.category) },
+                updatedAt = now,
+                syncStatus = SyncStatus.PENDING
+            )
+        }
 
     /**
      * Mengubah transaksi yang sudah ada.
@@ -143,7 +143,10 @@ class FinancialRecordRepository(
 
     suspend fun restore(record: FinancialRecord) = dao.restoreRecords(listOf(record.id), System.currentTimeMillis())
 
-    suspend fun emptyTrash() = dao.purgeDeletedRecords()
+    suspend fun emptyTrash(forCloud: Boolean) {
+        if (forCloud) dao.markDeletedRecordsForPurge(System.currentTimeMillis())
+        else dao.deleteLocalTrash()
+    }
 
     /**
      * Pindahkan semua transaksi aktif ke Sampah (bukan hapus permanen),
@@ -155,7 +158,7 @@ class FinancialRecordRepository(
      * Gabungkan baris hasil impor dengan data yang sudah ada.
      * Baris lama tidak disentuh sama sekali.
      */
-    suspend fun mergeAll(records: List<FinancialRecord>) = insertImported(records)
+    suspend fun mergeAll(records: List<FinancialRecord>) = insertAll(records)
 
     /**
      * Ganti seluruh data aktif dengan baris hasil impor.
@@ -166,32 +169,10 @@ class FinancialRecordRepository(
      * data lama ditutup oleh status isDeleted = 1.
      */
     suspend fun replaceAllSoft(records: List<FinancialRecord>) {
-        moveAllActiveToTrash()
-        insertImported(records)
-    }
-
-    /** Validasi + stempel baris impor (syncKey/categoryId/updatedAt/syncStatus). */
-    private suspend fun insertImported(records: List<FinancialRecord>) {
-        records.forEach { validateRecord(it) }
+        require(records.isNotEmpty()) { "Impor pengganti harus memiliki transaksi." }
         val now = System.currentTimeMillis()
-        dao.insertAll(
-            records.map {
-                it.copy(
-                    syncKey = SyncKeys.newTransactionKey(),
-                    categoryId = it.categoryId.ifBlank { resolveCategoryId(it.type, it.category) },
-                    updatedAt = now,
-                    syncStatus = SyncStatus.PENDING
-                )
-            }
-        )
+        dao.replaceActiveRecords(now, prepareNewRecords(records, now))
     }
-
-    /**
-     * Alias lama untuk [replaceAllSoft] agar pemanggil yang sudah ada (impor JSON)
-     * tetap berjalan. Sejak perbaikan ini alias ini juga tidak pernah hard delete.
-     */
-    @Deprecated("Gunakan mergeAll() atau replaceAllSoft() supaya mode impor eksplisit.")
-    suspend fun replaceAll(records: List<FinancialRecord>) = replaceAllSoft(records)
 
     // ---- Jalur sinkronisasi ----
 

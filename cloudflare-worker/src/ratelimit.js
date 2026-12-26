@@ -1,82 +1,87 @@
-/**
- * Utilitas rate limit harian dan validasi request untuk Worker.
- *
- * Modul ini sengaja bebas dari runtime Cloudflare (tidak mengimpor API wrangler)
- * supaya bisa diuji langsung dengan `node --test`. Binding KV hanya dipakai lewat
- * parameter `kv` yang butuh `get`/`put` — cukup diganti Map di test.
- */
-
-/**
- * TTL KV untuk counter harian. Kunci counter sudah mengandung tanggal, jadi TTL
- * 24 jam hanya berfungsi membereskan kunci lama, bukan penentu periode kuota.
- */
-const COUNTER_TTL_SECONDS = 86_400;
-
-/** Batas ukuran body default (8 MB), dipakai Worker kalau tidak di-override. */
 export const DEFAULT_MAX_BYTES = 8_000_000;
-
-/** Satu-satunya action Gemini yang diizinkan lewat proxy ini. */
 export const DEFAULT_ACTION = 'generateContent';
 
-/**
- * Bucket harian berbasis UTC.
- * @param {number} nowMs Epoch milidetik
- * @returns {string} Tanggal UTC, mis. "2026-10-15"
- */
 export function dayKey(nowMs) {
   return new Date(nowMs).toISOString().slice(0, 10);
 }
 
-/**
- * Kunci KV per uid per hari.
- * @param {string} uid Firebase UID (payload.sub)
- * @param {number} nowMs Epoch milidetik
- * @returns {string} mis. "rl:abc123:2026-10-15"
- */
-export function rateLimitKey(uid, nowMs) {
-  return `rl:${uid}:${dayKey(nowMs)}`;
+export async function checkAndIncrement(namespace, bucket, limit) {
+  if (!namespace) return null;
+  try {
+    const counter = namespace.get(namespace.idFromName(bucket));
+    const response = await counter.fetch('https://quota.internal/consume', {
+      method: 'POST',
+      body: JSON.stringify({ limit }),
+    });
+    if (!response.ok) return null;
+    const result = await response.json();
+    return typeof result?.allowed === 'boolean' && Number.isSafeInteger(result?.count)
+      ? result
+      : null;
+  } catch {
+    return null;
+  }
 }
 
-/**
- * Membaca counter harian dan menaikkannya dalam satu langkah.
- *
- * Perilaku:
- * - Kunci belum ada -> dianggap count 0.
- * - count >= limit -> `allowed:false` TANPA menulis ulang KV (hemat write).
- * - Masih di bawah limit -> tulis count+1 dengan TTL 24 jam.
- * - KV error -> fail-open: `{ allowed:true, degraded:true, count:null }`, supaya
- *   gangguan KV tidak mematikan fitur yang sedang dilindungi.
- *
- * Catatan: kenaikan ini bukan operasi atomik sejati — dua request paralel pada
- * saat yang sama bisa membaca count N lalu menulis N+1 yang sama (satu hitungan
- * hangus). Untuk kuota 100/hari dampaknya kecil; kalau nanti butuh presisi tinggi
- * (billing), pindahkan counter ke Durable Object.
- *
- * @param {{ get: (key: string) => Promise<string|null>, put: (key: string, value: string, opts: { expirationTtl: number }) => Promise<void> }} kv Binding KV
- * @param {string} uid Firebase UID
- * @param {number} limitPerDay Batas request per hari
- * @param {number} nowMs Epoch milidetik
- * @returns {Promise<{ allowed: boolean, count: number|null, limit: number, degraded?: boolean }>}
- */
-export async function checkAndIncrement(kv, uid, limitPerDay, nowMs) {
-  const key = rateLimitKey(uid, nowMs);
-  const limit = Number.isFinite(limitPerDay) && limitPerDay > 0
-    ? Math.floor(limitPerDay)
-    : 100;
+export class DailyQuota {
+  constructor(state) {
+    this.storage = state.storage;
+  }
 
-  try {
-    const raw = await kv.get(key);
-    const parsed = raw === null || raw === undefined ? 0 : Number.parseInt(raw, 10);
-    const count = Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
-
-    if (count >= limit) {
-      return { allowed: false, count, limit };
+  async fetch(request) {
+    const { limit } = await request.json();
+    if (!Number.isSafeInteger(limit) || limit <= 0) {
+      return new Response('Invalid limit', { status: 400 });
     }
+    const today = dayKey(Date.now());
+    const result = await this.storage.transaction(async (transaction) => {
+      const stored = await transaction.get('counter');
+      const count = stored?.day === today ? stored.count : 0;
+      if (count >= limit) return { allowed: false, count, limit };
+      await transaction.put('counter', { day: today, count: count + 1 });
+      // Remove idle quota state even if the same user never returns.
+      const expiry = Date.parse(today + 'T00:00:00Z') + 86_400_000;
+      if (typeof transaction.setAlarm === 'function') await transaction.setAlarm(expiry);
+      return { allowed: true, count: count + 1, limit };
+    });
+    return Response.json(result);
+  }
 
-    await kv.put(key, String(count + 1), { expirationTtl: COUNTER_TTL_SECONDS });
-    return { allowed: true, count: count + 1, limit };
-  } catch (e) {
-    return { allowed: true, count: null, limit, degraded: true };
+  async alarm() {
+    await this.storage.transaction(async tx => {
+      const stored = await tx.get('counter');
+      if (stored && stored.day < dayKey(Date.now())) await tx.delete('counter');
+    });
+  }
+}
+
+export async function readJsonBody(request, maxBytes = DEFAULT_MAX_BYTES) {
+  if (!request.body) return { status: 400 };
+  const reader = request.body.getReader();
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  const parts = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maxBytes) {
+        await reader.cancel().catch(() => {});
+        return { status: 413 };
+      }
+      parts.push(decoder.decode(value, { stream: true }));
+    }
+    parts.push(decoder.decode());
+    const body = JSON.parse(parts.join(''));
+    return body && typeof body === 'object' && !Array.isArray(body)
+      ? { body }
+      : { status: 400 };
+  } catch {
+    await reader.cancel().catch(() => {});
+    return { status: 400 };
+  } finally {
+    reader.releaseLock();
   }
 }
 
@@ -111,11 +116,13 @@ export function validateRequest(method, pathname, contentLength, maxBytes = DEFA
     return { ok: false, status: 400, error: `Bad Request: action "${action}" tidak didukung (hanya ${DEFAULT_ACTION})` };
   }
 
-  // Header tidak ada (chunked) atau tidak valid -> tidak bisa diperiksa di sini,
-  // jadi dilewatkan; pembatasan sesungguhnya tetap di sisi Gemini/Cloudflare.
+  // Batas utama diterapkan saat stream dibaca; header mempercepat penolakan.
   if (contentLength !== null && contentLength !== undefined && contentLength !== '') {
+    if (!/^\d+$/.test(contentLength)) {
+      return { ok: false, status: 400, error: 'Content-Length tidak valid' };
+    }
     const len = Number(contentLength);
-    if (Number.isFinite(len) && len > maxBytes) {
+    if (len > maxBytes) {
       return { ok: false, status: 413, error: `Payload terlalu besar: ${len} byte (maks ${maxBytes})` };
     }
   }

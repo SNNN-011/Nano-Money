@@ -52,6 +52,15 @@ object SecurePrefsHelper {
         // tanpa memuat isinya (belum ada instance SharedPreferences untuk nama ini).
         val rawFile = rawPrefsFile(context, name)
         val rawSize = rawFile.length()
+        // A temporary Keystore failure must never discard a saved recovery phrase.
+        if (name == "backup_encryption_prefs") {
+            check(!PrefsGuard.isOversized(rawSize)) { "Penyimpanan frasa tidak dapat dibaca." }
+            return try {
+                buildEncryptedPrefs(context, name).also { it.all }
+            } catch (_: Exception) {
+                throw IllegalStateException("Frasa pemulihan belum dapat diakses. Coba lagi setelah membuka kunci HP.")
+            }
+        }
         if (PrefsGuard.isOversized(rawSize)) {
             if (rawFile.delete()) {
                 SecureLog.w(TAG, "File prefs '$name' $rawSize byte (membengkak/rusak) dihapus; dibuat ulang kosong.")

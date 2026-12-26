@@ -4,7 +4,7 @@ package com.example.ui.config
  * Konfigurasi engine AI lokal Qwen3-0.6B (fine-tune Nano Money, GGUF Q4_K_M).
  *
  * Model TIDAK dibundel di APK — diunduh on-demand saat user menekan tombol
- * (keputusan user). Hosting: GitHub Releases repo ini (asset release, bukan
+ * (keputusan user). Hosting: GitHub Releases publik terpisah (asset release, bukan
  * file git, jadi tidak membengkakkan clone).
  */
 object Qwen3Config {
@@ -12,7 +12,9 @@ object Qwen3Config {
     const val MODEL_FILENAME = "qwen3-0.6b-q4_k_m.gguf"
 
     /** URL asset release — tag dan nama file dikontrol saat publikasi. */
-    const val MODEL_URL =
+    val MODEL_URL = if (com.example.BuildConfig.FLAVOR == "production")
+        "https://github.com/SNNN-011/nano-money-site/releases/download/model-qwen3-v6/Qwen3-0.6B.Q4_K_M.gguf"
+    else
         "https://github.com/SNNN-011/Nano-Money/releases/download/model-qwen3-v6/Qwen3-0.6B.Q4_K_M.gguf"
 
     /** SHA-256 GGUF v6 4-field (diverifikasi dari file hasil training Kaggle). */

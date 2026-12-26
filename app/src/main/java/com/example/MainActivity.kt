@@ -184,6 +184,24 @@ class MainActivity : FragmentActivity() {
             value = onboarding.await()
           }
 
+          // Open Room off the UI thread while the splash or PIN covers the book.
+          // A locked or inaccessible Keystore must never trigger a fresh empty book.
+          var databaseAttempt by remember { mutableIntStateOf(0) }
+          val databaseReady by produceState<Boolean?>(null, databaseAttempt) {
+              value = null
+              onboarding.await()
+              value = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                  try {
+                      com.example.data.AppDatabase.getDatabase(appContext).openHelper.writableDatabase.isOpen
+                  } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                      throw cancelled
+                  } catch (_: Exception) {
+                      com.example.util.SecureLog.w("Startup", "Penyimpanan data tidak tersedia.")
+                      false
+                  }
+              }
+          }
+
           // L3: cek root/emulator berat (exec, scan file) dijalankan di Dispatchers.IO,
           // bukan main thread. Status tidak memblokir app — hanya peringatan (fail-open terkendali).
           var securityStatus by remember { mutableStateOf<com.example.util.SecurityUtil.SecurityStatus?>(null) }
@@ -200,7 +218,8 @@ class MainActivity : FragmentActivity() {
             )
           }
 
-          LaunchedEffect(Unit) {
+          LaunchedEffect(databaseReady) {
+            if (databaseReady != true) return@LaunchedEffect
             onboarding.await() // snapshot marker lebih dulu, tanpa mengubah jalur sync lama
             val isAutoBackup = securityPrefs.getBoolean("auto_backup_enabled", false)
             val autoBackupInterval = securityPrefs.getString("auto_backup_interval", "daily") ?: "daily"
@@ -265,9 +284,13 @@ class MainActivity : FragmentActivity() {
                   if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
                       permissions.add(android.Manifest.permission.POST_NOTIFICATIONS)
                   }
-                  permissions.add(android.Manifest.permission.CAMERA)
-                  permissionRequestToken = PROCESS_TOKEN
-                  permissionLauncher.launch(permissions.toTypedArray())
+                  if (BuildConfig.FLAVOR == "staging") permissions.add(android.Manifest.permission.CAMERA)
+                  if (permissions.isEmpty()) {
+                      permissionResolved = true
+                  } else {
+                      permissionRequestToken = PROCESS_TOKEN
+                      permissionLauncher.launch(permissions.toTypedArray())
+                  }
                   securityPrefs.edit().putBoolean("permission_dialog_shown", true).apply()
               }
           }
@@ -298,6 +321,20 @@ class MainActivity : FragmentActivity() {
                           requirePinNow.value = false
                       },
                       onExit = { finish() }
+                  )
+              }
+              databaseReady == null -> {
+                  Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                      Text("Membuka catatan…")
+                  }
+              }
+              databaseReady != true -> {
+                  AlertDialog(
+                      onDismissRequest = { finish() },
+                      title = { Text("Catatan belum bisa dibuka") },
+                      text = { Text("Periksa ruang penyimpanan dan kunci layar HP, lalu coba lagi. Jangan hapus data atau instal ulang aplikasi.") },
+                      confirmButton = { TextButton(onClick = { databaseAttempt++ }) { Text("Coba lagi") } },
+                      dismissButton = { TextButton(onClick = { finish() }) { Text("Tutup") } }
                   )
               }
               else -> {

@@ -7,8 +7,29 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    match /users/{uid}/{document=**} {
-      allow read, write: if request.auth != null && request.auth.uid == uid;
+    function owns(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    match /users/{uid} {
+      allow read, write: if owns(uid);
+    }
+
+    match /users/{uid}/financial_records/{recordId} {
+      allow read, delete: if owns(uid);
+      allow create, update: if owns(uid) &&
+        !exists(/databases/$(database)/documents/users/$(uid)/record_purges/$(recordId));
+    }
+
+    match /users/{uid}/{collection}/{doc} {
+      allow read, write: if owns(uid) &&
+        collection in ['recurring_transactions', 'categories', 'category_budgets', 'settings'];
+    }
+
+    match /users/{uid}/record_purges/{recordId} {
+      allow read, delete: if owns(uid);
+      allow create, update: if owns(uid) && request.resource.data.keys().hasOnly(['deletedAt']) &&
+        request.resource.data.deletedAt == request.time;
     }
 
     // Default deny untuk semua koleksi lain.

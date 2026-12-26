@@ -81,7 +81,7 @@ object BackupScheduler {
             )
             SecureLog.d(
                 "BackupScheduler", 
-                "Pencadangan otomatis diatur menggunakan WorkManager (${policy.name}): $interval mulai pukul ${String.format("%02d:%02d", hour, minute)} (Initial delay: ${TimeUnit.MILLISECONDS.toMinutes(initialDelay)} menit)"
+                "Pencadangan otomatis diatur menggunakan WorkManager (${policy.name}): $interval mulai pukul ${String.format(java.util.Locale.ROOT, "%02d:%02d", hour, minute)} (Initial delay: ${TimeUnit.MILLISECONDS.toMinutes(initialDelay)} menit)"
             )
         } catch (e: Exception) {
             SecureLog.e("BackupScheduler", "Gagal mengatur WorkManager untuk pencadangan otomatis: ${e.message}", e)

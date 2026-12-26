@@ -14,7 +14,7 @@ object TelemetryHelper {
     private var firebaseCrashlytics: FirebaseCrashlytics? = null
 
     // M15: telemetri default OFF + pref lokal otoritatif. Remote Config TIDAK boleh menyalakan.
-    private var telemetryOptedInLocally = false
+    @Volatile private var telemetryOptedInLocally = false
 
     fun initialize(context: Context) {
         try {
@@ -31,7 +31,7 @@ object TelemetryHelper {
 
             logCrashlytics("TelemetryHelper initialized successfully. IsDebug: $isDebug, optedIn: $telemetryOptedInLocally")
         } catch (e: Exception) {
-            e.printStackTrace()
+            SecureLog.w("Telemetry", "Diagnostik tidak tersedia.")
         }
     }
 
@@ -54,11 +54,12 @@ object TelemetryHelper {
             firebaseAnalytics?.setAnalyticsCollectionEnabled(enabled)
             firebaseCrashlytics?.setCrashlyticsCollectionEnabled(enabled)
         } catch (e: Exception) {
-            e.printStackTrace()
+            SecureLog.w("Telemetry", "Diagnostik tidak tersedia.")
         }
     }
 
     fun logEvent(eventName: String, params: Bundle? = null) {
+        if (!telemetryOptedInLocally) return
         try {
             // L14: event tidak lagi digandakan sebagai log Crashlytics (biaya + duplikasi data)
             firebaseAnalytics?.logEvent(eventName, params)
@@ -68,25 +69,28 @@ object TelemetryHelper {
     }
 
     fun logCrashlytics(message: String) {
+        if (!telemetryOptedInLocally) return
         try {
             firebaseCrashlytics?.log(message)
         } catch (e: Exception) {
-            e.printStackTrace()
+            SecureLog.w("Telemetry", "Diagnostik tidak tersedia.")
         }
     }
 
     fun logNonFatal(exception: Throwable, customMessage: String? = null) {
+        if (!telemetryOptedInLocally) return
         try {
             customMessage?.let {
                 firebaseCrashlytics?.log(it)
             }
             firebaseCrashlytics?.recordException(exception)
         } catch (e: Exception) {
-            e.printStackTrace()
+            SecureLog.w("Telemetry", "Diagnostik tidak tersedia.")
         }
     }
 
     fun setUserProperty(propertyName: String, value: String) {
+        if (!telemetryOptedInLocally) return
         try {
             firebaseAnalytics?.setUserProperty(propertyName, value)
             firebaseCrashlytics?.setCustomKey(propertyName, value)
@@ -96,6 +100,7 @@ object TelemetryHelper {
     }
 
     fun setUserId(userId: String) {
+        if (!telemetryOptedInLocally) return
         try {
             val hashedId = hashStringSha256(userId)
             firebaseAnalytics?.setUserId(hashedId)

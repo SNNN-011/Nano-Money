@@ -32,16 +32,11 @@ set(GGML_CPU_ALL_VARIANTS OFF CACHE BOOL "" FORCE)
 set(GGML_LLAMAFILE        OFF CACHE BOOL "" FORCE)
 set(BUILD_SHARED_LIBS     OFF CACHE BOOL "" FORCE)
 
-# Kernel ARM teroptimasi untuk trial di Redmi Note 8 Pro (Helio G90T: A76+A55,
-# armv8.2-a + dotprod; i8mm TIDAK didukung A76 jadi tidak diaktifkan).
-# Tanpa GGML_CPU_ARM_ARCH, build baseline armv8-a membuat kernel repack/dotprod
-# mati (log device: "cannot be used with preferred buffer type CPU_REPACK").
-# Catatan produksi: flag ini membuat APK butuh CPU armv8.2+; untuk distribusi
-# luas nanti pindah ke GGML_CPU_ALL_VARIANTS + GGML_BACKEND_DL (dispatch runtime).
+# ABI arm64-v8a juga mencakup perangkat tanpa dotprod.
 if(ANDROID_ABI STREQUAL "arm64-v8a")
     set(GGML_SYSTEM_ARCH "ARM" CACHE STRING "" FORCE)
-    set(GGML_CPU_ARM_ARCH "armv8.2-a+dotprod" CACHE STRING "" FORCE)
-    set(GGML_CPU_KLEIDIAI ON CACHE BOOL "" FORCE)
+    set(GGML_CPU_ARM_ARCH "armv8-a" CACHE STRING "" FORCE)
+    set(GGML_CPU_KLEIDIAI OFF CACHE BOOL "" FORCE)
     # OpenMP ON: threadpool ggml (OFF) terbukti +40% generasi TAPI prefill
     # batch besar 2.6x lebih lambat (51s vs 19s, terukur di G90T). OpenMP
     # menang overall; worker OMP di-fork dari thread pemanggil yang di-pin.

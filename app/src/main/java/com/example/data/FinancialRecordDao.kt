@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 import java.time.LocalDate
@@ -19,16 +20,28 @@ interface FinancialRecordDao {
     fun getAllRecordsWithDeleted(): Flow<List<FinancialRecord>>
 
     // Sampah: record yang sudah dihapus tapi masih bisa dipulihkan.
-    @Query("SELECT * FROM financial_records WHERE isDeleted = 1 ORDER BY date DESC")
+    @Query("SELECT * FROM financial_records WHERE isDeleted = 1 AND syncStatus != 2 ORDER BY date DESC")
     fun getDeletedRecords(): Flow<List<FinancialRecord>>
 
     // Kembalikan record dari sampah ke daftar utama (perubahan lokal -> PENDING).
-    @Query("UPDATE financial_records SET isDeleted = 0, updatedAt = :now, syncStatus = 1 WHERE id IN (:ids)")
+    @Query("UPDATE financial_records SET isDeleted = 0, updatedAt = :now, syncStatus = 1 WHERE syncStatus != 2 AND id IN (:ids)")
     suspend fun restoreRecords(ids: List<Int>, now: Long)
 
-    // Hapus permanen: ikut dibersihkan dari cloud lewat purgeRecordsFromFirestore.
     @Query("DELETE FROM financial_records WHERE isDeleted = 1")
-    suspend fun purgeDeletedRecords()
+    suspend fun deleteLocalTrash()
+
+    // Keep a durable marker until Firestore confirms the permanent delete.
+    @Query("UPDATE financial_records SET syncStatus = 2, updatedAt = :now WHERE isDeleted = 1")
+    suspend fun markDeletedRecordsForPurge(now: Long)
+
+    @Query("SELECT * FROM financial_records WHERE syncStatus = 2")
+    suspend fun getPurgePending(): List<FinancialRecord>
+
+    @Query("DELETE FROM financial_records WHERE syncStatus = 2 AND id IN (:ids)")
+    suspend fun deletePurged(ids: List<Int>)
+
+    @Query("DELETE FROM financial_records WHERE syncKey IN (:syncKeys)")
+    suspend fun deleteBySyncKeys(syncKeys: List<String>)
 
     @Query("SELECT * FROM financial_records WHERE date >= :startMs AND date <= :endMs AND isDeleted = 0 ORDER BY date DESC")
     fun getTransactionsInTimeRange(startMs: Long, endMs: Long): Flow<List<FinancialRecord>>
@@ -67,6 +80,12 @@ interface FinancialRecordDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(records: List<FinancialRecord>)
 
+    @Transaction
+    suspend fun replaceActiveRecords(now: Long, imported: List<FinancialRecord>) {
+        softDeleteAllActiveRecords(now)
+        insertAll(imported)
+    }
+
     // ---- Jalur sinkronisasi ----
 
     @Query("SELECT * FROM financial_records WHERE syncKey = :syncKey LIMIT 1")
@@ -91,7 +110,7 @@ interface FinancialRecordDao {
     suspend fun deleteAllHard()
 
     /** Restore backup: seluruh baris dianggap perubahan terbaru (menang atas versi cloud). */
-    @Query("UPDATE financial_records SET syncStatus = 1, updatedAt = :now")
+    @Query("UPDATE financial_records SET syncStatus = 1, updatedAt = :now WHERE syncStatus != 2")
     suspend fun markAllPendingForRestore(now: Long)
 
     /**

@@ -117,10 +117,16 @@ internal fun FinancialTrackerScreen(
     val focusManager = LocalFocusManager.current
 
     // Observe flows from ViewModel
-    val totalIncome by viewModel.totalIncome.collectAsState()
-    val totalExpense by viewModel.totalExpense.collectAsState()
-    val currentBalance by viewModel.currentBalance.collectAsState()
-    val filteredRecords by viewModel.filteredRecords.collectAsState()
+    val totals by viewModel.dashboardTotals.collectAsState()
+    val month by viewModel.monthTotals.collectAsState()
+    val rows by viewModel.dashboardRows.collectAsState()
+    val loaded = totals != null && month != null && rows != null
+    val started = remember { android.os.SystemClock.elapsedRealtime() }
+    LaunchedEffect(loaded) {
+        if (loaded) com.example.util.SecureLog.i(
+            "Dashboard", "Data siap dalam ${android.os.SystemClock.elapsedRealtime() - started} ms"
+        )
+    }
     val allRecords by viewModel.allRecords.collectAsState()
     val availableMonths = remember(allRecords) {
         if (allRecords.isEmpty()) {
@@ -183,8 +189,7 @@ internal fun FinancialTrackerScreen(
 
     // Impor Excel/CSV: isi file disimpan dulu, impor baru jalan setelah user
     // memilih mode (gabung / ganti semua) di dialog konfirmasi.
-    var pendingImportCsv by remember { mutableStateOf<String?>(null) }
-    var pendingImportRowCount by remember { mutableStateOf(0) }
+    var pendingImportCsv by remember { mutableStateOf<List<com.example.data.FinancialRecord>?>(null) }
 
     // Handle alert states
     var alertTitle by rememberSaveable { mutableStateOf<String?>(null) }
@@ -254,7 +259,7 @@ internal fun FinancialTrackerScreen(
             showDeleteAllDialog || showDatePickerDialog || recordToDelete != null ||
             pendingImportCsv != null || (alertTitle != null && alertMessage != null) ||
             recurringDialogOpen.value || recurringInfoDialogOpen.value
-        return latestGateReady() && latestAutoStart() && !isLaunching && !trackerDialogOpen &&
+        return loaded && latestGateReady() && latestAutoStart() && !isLaunching && !trackerDialogOpen &&
             onDashboard && windowInfo.isWindowFocused && onboardingController?.autoStartClaimed == false
     }
     val mayStartTour = canStartTour(dashboardReady)
@@ -323,16 +328,16 @@ internal fun FinancialTrackerScreen(
                 try {
                     // openOutputStream bisa null untuk sebagian provider — jangan
                     // sampai tetap menampilkan toast sukses padahal tidak ada file.
-                    val outputStream: java.io.OutputStream? = withContext(Dispatchers.IO) {
-                        context.contentResolver.openOutputStream(uri)
+                    // Open, write and close in a single IO scope, even on cancellation.
+                    val saved = withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.use { stream ->
+                            viewModel.generatePdfReport(context, stream, monthsSnapshot)
+                            true
+                        } ?: false
                     }
-                    if (outputStream == null) {
+                    if (!saved) {
                         Toast.makeText(context, "Gagal membuat PDF: lokasi penyimpanan tidak dapat dibuka.", Toast.LENGTH_LONG).show()
                         return@launch
-                    }
-                    // Gambar PDF bisa berat (canvas + banyak halaman) -> jangan di main thread
-                    withContext(Dispatchers.IO) {
-                        outputStream.use { stream -> viewModel.generatePdfReport(context, stream, monthsSnapshot) }
                     }
                     Toast.makeText(context, "Laporan PDF berhasil disimpan!", Toast.LENGTH_SHORT).show()
                 } catch (e: Exception) {
@@ -387,25 +392,22 @@ internal fun FinancialTrackerScreen(
                         Toast.makeText(context, "Gagal mengimpor: ukuran file melebihi 20 MB.", Toast.LENGTH_LONG).show()
                         return@launch
                     }
-                    // Baca file + hitung baris di IO supaya UI tidak freeze.
-                    // Isi file disimpan dulu; impor baru dijalankan setelah user
-                    // memilih mode lewat dialog konfirmasi.
-                    val csvString = withContext(Dispatchers.IO) {
-                        context.contentResolver.openInputStream(uri)?.use { inputStream ->
-                            inputStream.bufferedReader().use { it.readText() }
+                    pendingImportCsv = withContext(Dispatchers.IO) {
+                        val input = requireNotNull(context.contentResolver.openInputStream(uri)) { "File CSV tidak dapat dibaca." }
+                        input.use {
+                            val bytes = java.io.ByteArrayOutputStream()
+                            val buffer = ByteArray(8192)
+                            while (true) {
+                                val count = it.read(buffer)
+                                if (count == -1) break
+                                require(bytes.size().toLong() + count <= IMPORT_CSV_MAX_BYTES) {
+                                    "Ukuran file melebihi 20 MB."
+                                }
+                                bytes.write(buffer, 0, count)
+                            }
+                            com.example.domain.CsvImportUseCase().parseCsvString(bytes.toString("UTF-8"))
                         }
                     }
-                    if (csvString.isNullOrBlank()) {
-                        Toast.makeText(context, "Gagal mengimpor file Excel: file kosong atau tidak dapat dibaca.", Toast.LENGTH_LONG).show()
-                        return@launch
-                    }
-                    // ponytail: baris dihitung dengan parsing ulang di ViewModel saat impor;
-                    // file CSV pribadi kecil jadi aman dihitung dua kali.
-                    val rowCount = withContext(Dispatchers.IO) {
-                        com.example.domain.CsvImportUseCase().parseCsvString(csvString).size
-                    }
-                    pendingImportCsv = csvString
-                    pendingImportRowCount = rowCount
                 } catch (e: Exception) {
                     Toast.makeText(context, "Gagal mengimpor file Excel: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
                 }
@@ -459,14 +461,14 @@ internal fun FinancialTrackerScreen(
     val pendingImportData = pendingImportCsv
     if (!tourActive && pendingImportData != null) {
         ImportCsvConfirmDialog(
-            rowCount = pendingImportRowCount,
+            rowCount = pendingImportData.size,
             activeCount = allRecords.size,
             onMerge = {
-                viewModel.importFromCsvString(pendingImportData, ImportMode.MERGE)
+                viewModel.importCsvRecords(pendingImportData, ImportMode.MERGE)
                 pendingImportCsv = null
             },
             onReplace = {
-                viewModel.importFromCsvString(pendingImportData, ImportMode.REPLACE)
+                viewModel.importCsvRecords(pendingImportData, ImportMode.REPLACE)
                 pendingImportCsv = null
             },
             onDismiss = { pendingImportCsv = null }
@@ -603,7 +605,7 @@ internal fun FinancialTrackerScreen(
                         title = {
                             Column {
                                 Text(
-                                    text = "Nano Money",
+                                    text = "Catbit",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Medium,
                                     fontFamily = SerifFamily,
@@ -765,11 +767,20 @@ internal fun FinancialTrackerScreen(
             ) {
                 NavHost(navController = navController, startDestination = TrackerTab.BERANDA.name) {
                     composable(TrackerTab.BERANDA.name) {
+                        val balance = totals
+                        val monthly = month
+                        val records = rows
+                        if (balance == null || monthly == null || records == null) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text("Memuat saldo dan riwayat…")
+                            }
+                            return@composable
+                        }
                         BerandaTabContent(
                             isWideScreen = isWideScreen,
-                            totalIncome = totalIncome,
-                            totalExpense = totalExpense,
-                            currentBalance = currentBalance,
+                            totalIncome = monthly.income,
+                            totalExpense = monthly.expense,
+                            currentBalance = balance.balance,
                             monthlySpendingTotal = monthlySpendingTotal,
                             monthlyBudgetLimit = monthlyBudgetLimit,
                             categoryBudgets = categoryBudgets,
@@ -781,7 +792,7 @@ internal fun FinancialTrackerScreen(
                             onBudgetOffsetChange = { viewModel.changeBudgetMonthOffset(it) },
                             onSetBudgetClick = { showBudgetDialog = true },
                             onDeleteBudgetClick = { showDeleteBudgetDialog = true },
-                            filteredRecords = filteredRecords,
+                            filteredRecords = records,
                             filterType = filterType,
                             sortByNewest = sortByNewest,
                             searchQuery = searchQuery,
@@ -920,7 +931,7 @@ internal fun FinancialTrackerScreen(
                             onExportPdfFile = { selectedMonths ->
                                 monthsToExport = selectedMonths
                                 try {
-                                    exportPdfLauncher.launch("Laporan_Keuangan_NanoMoney_${System.currentTimeMillis()}.pdf")
+                                    exportPdfLauncher.launch("Laporan_Keuangan_Catbit_${System.currentTimeMillis()}.pdf")
                                 } catch (e: Exception) {
                                     Toast.makeText(context, "Gagal memulai pembuat berkas PDF.", Toast.LENGTH_SHORT).show()
                                 }

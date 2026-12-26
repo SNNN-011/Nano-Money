@@ -146,7 +146,8 @@ test('callProvider Gemini meneruskan body dan memakai kunci server', async () =>
     assert.equal(response.ok, true);
     const url = new URL(seenRequest.url);
     assert.equal(url.pathname, '/v1beta/models/gemini-3.1-flash-lite:generateContent');
-    assert.equal(url.searchParams.get('key'), 'kunci-server');
+    assert.equal(url.search, '');
+    assert.equal(seenRequest.headers.get('x-goog-api-key'), 'kunci-server');
     assert.deepEqual(await seenRequest.json(), geminiBody);
   } finally {
     globalThis.fetch = originalFetch;

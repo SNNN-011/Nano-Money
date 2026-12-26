@@ -33,7 +33,8 @@ class CollectionSync<T : SyncEntity>(
     private val markSynced: suspend (List<T>) -> Unit,
     private val toDocument: (T) -> Map<String, Any?>,
     private val fromDocument: (DocumentSnapshot) -> T?,
-    private val isTombstoned: (String) -> Boolean = { false }
+    private val isTombstoned: (String) -> Boolean = { false },
+    private val writeBatchLimit: Int = BATCH_LIMIT
 ) {
 
     data class PushResult(val pushed: Int)
@@ -44,7 +45,7 @@ class CollectionSync<T : SyncEntity>(
         if (items.isEmpty()) return PushResult(0)
 
         var pushed = 0
-        items.chunked(BATCH_LIMIT).forEach { chunk ->
+        items.chunked(writeBatchLimit).forEach { chunk ->
             val batch: WriteBatch = FirebaseFirestore.getInstance().batch()
             chunk.forEach { item ->
                 batch.set(collectionRef.document(item.syncKey), toDocument(item))
@@ -80,7 +81,7 @@ class CollectionSync<T : SyncEntity>(
             if (remote.updatedAt > newest) newest = remote.updatedAt
 
             val local = findLocal(remote.syncKey)
-            if (local?.syncStatus == SyncStatus.PENDING) continue
+            if (local?.syncStatus == SyncStatus.PENDING || local?.syncStatus == SyncStatus.PURGE_PENDING) continue
             if (ConflictResolver.shouldApplyRemote(local?.updatedAt, remote.updatedAt)) {
                 applyRemote(remote)
                 applied++
@@ -100,7 +101,7 @@ class CollectionSync<T : SyncEntity>(
             if (isTombstoned(doc.id)) continue
             val remote = fromDocument(doc) ?: continue
             val local = findLocal(remote.syncKey)
-            if (local?.syncStatus == SyncStatus.PENDING) continue
+            if (local?.syncStatus == SyncStatus.PENDING || local?.syncStatus == SyncStatus.PURGE_PENDING) continue
             if (ConflictResolver.shouldApplyRemote(local?.updatedAt, remote.updatedAt)) {
                 applyRemote(remote)
                 applied++

@@ -142,7 +142,6 @@ class TransactionParserUseCase {
     }
 
     suspend fun parseTransaction(
-        apiKey: String,
         userText: String,
         pendingContext: String?,
         incomeCategories: List<String>,
@@ -189,11 +188,10 @@ class TransactionParserUseCase {
 
             for (model in com.example.ui.config.AiModelConfig.modelsToTry()) {
                 try {
-                    val url = GeminiClient.getFullUrl("v1beta/models/$model:generateContent")
                     val response = kotlinx.coroutines.withTimeout(
                         com.example.ui.config.AiModelConfig.ATTEMPT_TIMEOUT_MS
                     ) {
-                        GeminiClient.service.generateContent(url, apiKey, request)
+                        GeminiClient.service.generateContent(model, request)
                     }
                     rawResponseText = response.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text
                     if (!rawResponseText.isNullOrEmpty()) break

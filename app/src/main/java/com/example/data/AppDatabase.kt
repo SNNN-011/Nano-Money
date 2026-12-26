@@ -6,8 +6,8 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverter
 import androidx.room.TypeConverters
-import net.sqlcipher.database.SupportFactory
-import net.sqlcipher.database.SQLiteDatabase
+import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
+import net.zetetic.database.sqlcipher.SQLiteDatabase
 import com.example.util.DatabaseKeyManager
 
 @Database(
@@ -42,6 +42,8 @@ abstract class AppDatabase : RoomDatabase() {
     companion object {
         @Volatile
         private var INSTANCE: AppDatabase? = null
+        @Volatile
+        private var restoreInProgress = false
 
         val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
             override fun migrate(database: androidx.sqlite.db.SupportSQLiteDatabase) {
@@ -689,12 +691,45 @@ abstract class AppDatabase : RoomDatabase() {
             )
             """
 
+        internal fun upgradePath() = arrayOf(
+            MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5,
+            MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9
+        )
+
+        /** Open and migrate the staged copy before touching the active book. */
+        internal fun verifyStagedRestore(context: Context, candidate: java.io.File, key: ByteArray) {
+            require(candidate.isFile && candidate.parentFile?.canonicalFile ==
+                java.io.File(context.cacheDir, "restore_unpack").canonicalFile)
+            val copy = key.copyOf()
+            try {
+                val checkDb = Room.databaseBuilder(context.applicationContext,
+                    AppDatabase::class.java, candidate.absolutePath)
+                    .openHelperFactory(net.zetetic.database.sqlcipher.SupportOpenHelperFactory(copy))
+                    .addMigrations(*upgradePath())
+                    .setJournalMode(androidx.room.RoomDatabase.JournalMode.TRUNCATE)
+                    .build()
+                try {
+                    check(checkDb.openHelper.writableDatabase.version == 9) {
+                        "Versi database hasil migrasi tidak sesuai."
+                    }
+                } finally {
+                    checkDb.close()
+                }
+            } finally {
+                copy.fill(0)
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
-            return INSTANCE ?: synchronized(this) {
+            return synchronized(this) {
+                check(!restoreInProgress) { "Database sedang dipulihkan. Coba lagi setelah aplikasi dimulai ulang." }
+                com.example.util.BackupHelper.recoverPendingRestore(context)
+                INSTANCE?.let { return it }
                 val passphraseBytes = com.example.util.DatabaseKeyManager.getOrCreatePassphrase(context)
                 migratePlaintextToEncryptedIfNeeded(context, passphraseBytes)
 
-                val factory = net.sqlcipher.database.SupportFactory(passphraseBytes)
+                System.loadLibrary("sqlcipher")
+                val factory = net.zetetic.database.sqlcipher.SupportOpenHelperFactory(passphraseBytes)
 
                 val instance = Room.databaseBuilder(
                     context.applicationContext,
@@ -702,16 +737,7 @@ abstract class AppDatabase : RoomDatabase() {
                     "financial_tracker_database"
                 )
                 .openHelperFactory(factory)
-                .addMigrations(
-                    MIGRATION_1_2,
-                    MIGRATION_2_3,
-                    MIGRATION_3_4,
-                    MIGRATION_4_5,
-                    MIGRATION_5_6,
-                    MIGRATION_6_7,
-                    MIGRATION_7_8,
-                    MIGRATION_8_9
-                )
+                .addMigrations(*upgradePath())
                 // Sengaja TIDAK memakai fallbackToDestructiveMigration(): kalau ada
                 // versi DB tanpa migrasi, aplikasi harus error dengan jelas, bukan
                 // diam-diam menghapus seluruh data keuangan pengguna.
@@ -721,9 +747,32 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        private fun migratePlaintextToEncryptedIfNeeded(context: Context, passphraseBytes: ByteArray) {
-            val dbName = "financial_tracker_database"
-            val dbFile = context.getDatabasePath(dbName)
+        fun beginRestore() {
+            synchronized(this) {
+                check(!restoreInProgress) { "Pemulihan database lain sedang berlangsung." }
+                restoreInProgress = true
+                try {
+                    INSTANCE?.close()
+                    INSTANCE = null
+                } catch (e: Exception) {
+                    restoreInProgress = false
+                    throw e
+                }
+            }
+        }
+
+        fun endRestore() {
+            synchronized(this) {
+                restoreInProgress = false
+            }
+        }
+
+        internal fun migratePlaintextToEncryptedIfNeeded(
+            context: Context,
+            passphraseBytes: ByteArray,
+            dbFile: java.io.File = context.getDatabasePath("financial_tracker_database")
+        ) {
+            val dbName = dbFile.name
             if (!dbFile.exists()) return
 
             val bytes = ByteArray(15)
@@ -756,19 +805,19 @@ abstract class AppDatabase : RoomDatabase() {
             if (backupFile.exists()) backupFile.delete()
 
             try {
-                net.sqlcipher.database.SQLiteDatabase.loadLibs(context)
+                System.loadLibrary("sqlcipher")
 
                 // Konversi WAJIB memakai API buka yang sama dengan jalur runtime
                 // (byte[] passphrase). Ekspor lewat ATTACH ... KEY x'<hex>' tidak dipakai:
                 // SQLCipher memperlakukan bentuk itu sebagai raw key tanpa KDF, berbeda
-                // dengan SupportFactory(byte[]) yang melewati PBKDF2, sehingga file hasil
+                // dengan SupportOpenHelperFactory(byte[]) yang melewati PBKDF2, sehingga file hasil
                 // ekspor tidak akan pernah bisa dibuka aplikasi.
-                val encryptedDatabase = net.sqlcipher.database.SQLiteDatabase.openDatabase(
+                val encryptedDatabase = net.zetetic.database.sqlcipher.SQLiteDatabase.openDatabase(
                     tempFile.absolutePath,
                     passphraseBytes,
                     null,
-                    net.sqlcipher.database.SQLiteDatabase.OPEN_READWRITE or
-                        net.sqlcipher.database.SQLiteDatabase.CREATE_IF_NECESSARY,
+                    net.zetetic.database.sqlcipher.SQLiteDatabase.OPEN_READWRITE or
+                        net.zetetic.database.sqlcipher.SQLiteDatabase.CREATE_IF_NECESSARY,
                     null,
                     null
                 )
@@ -823,11 +872,11 @@ abstract class AppDatabase : RoomDatabase() {
                 // Verifikasi file hasil ekspor lewat API yang sama seperti jalur runtime
                 // (byte[] passphrase). Gagal membuka/membaca dianggap verifikasi gagal.
                 val tempTableCount = try {
-                    val verifyDatabase = net.sqlcipher.database.SQLiteDatabase.openDatabase(
+                    val verifyDatabase = net.zetetic.database.sqlcipher.SQLiteDatabase.openDatabase(
                         tempFile.absolutePath,
                         passphraseBytes,
                         null,
-                        net.sqlcipher.database.SQLiteDatabase.OPEN_READONLY,
+                        net.zetetic.database.sqlcipher.SQLiteDatabase.OPEN_READONLY,
                         null,
                         null
                     )
@@ -894,7 +943,7 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        private fun countTables(database: net.sqlcipher.database.SQLiteDatabase): Int {
+        private fun countTables(database: net.zetetic.database.sqlcipher.SQLiteDatabase): Int {
             database.rawQuery("SELECT count(*) FROM sqlite_master WHERE type='table'", null).use { cursor ->
                 return if (cursor.moveToFirst()) cursor.getInt(0) else 0
             }

@@ -377,8 +377,8 @@ internal fun onboardingCopy(step: OnboardingStep): OnboardingStepCopy = when (st
     )
 
     OnboardingStep.CHAT -> OnboardingStepCopy(
-        title = "Chat Nano AI",
-        body = "Setelah masuk dengan Google, kamu bisa mencatat transaksi lewat percakapan dengan Nano AI."
+        title = "Chat Catbit AI",
+        body = "Setelah masuk dengan Google, kamu bisa mencatat transaksi lewat percakapan dengan Catbit AI."
     )
 
     OnboardingStep.CALENDAR -> OnboardingStepCopy(

@@ -29,6 +29,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Source
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
@@ -58,6 +59,7 @@ object SyncManager {
     const val COLLECTION_CATEGORIES = "categories"
     const val COLLECTION_CATEGORY_BUDGETS = "category_budgets"
     const val COLLECTION_SETTINGS = "settings"
+    const val COLLECTION_RECORD_PURGES = "record_purges"
 
     /** Awalan kunci yang pernah dipakai migrasi v6 dan menyisakan dokumen duplikat. */
     const val LEGACY_KEY_PREFIX = "t:legacy:"
@@ -73,6 +75,8 @@ object SyncManager {
 
     /** Serialisasi pemeriksaan ganti akun (K5) supaya tidak ada dua wipe/dua push bersamaan. */
     private val accountChangeMutex = Mutex()
+    private val syncOperationMutex = Mutex()
+    private val accountDeletionInProgress = AtomicBoolean(false)
 
     /** Id dokumen yang terakhir terlihat di listener realtime, per koleksi (M4). */
     private val knownDocIds = ConcurrentHashMap<String, Set<String>>()
@@ -104,17 +108,72 @@ object SyncManager {
      * Sebelum push, dipastikan dulu tidak terjadi ganti akun (K5): data akun lama
      * tidak boleh terkirim ke uid baru.
      */
-    suspend fun pushPending(context: Context) = withContext(Dispatchers.IO) {
+    suspend fun pushPending(context: Context) = syncOperationMutex.withLock {
+        if (accountDeletionInProgress.get() || !SyncCursors.isSyncEnabled(context)) return@withLock
+        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return@withLock
+        if (!SyncCursors.isAccountAllowed(context, uid)) return@withLock
+        runCatching { purgePendingRecordsSerialized(context, uid) }
+            .onFailure { Log.w(TAG, "Purge transaksi permanen tertunda: ${it.message}") }
+        pushPendingSerialized(context)
+    }
+
+    /** Permanently removes queued records and clears their local rows only after commit. */
+    suspend fun purgePendingRecords(context: Context) = syncOperationMutex.withLock {
+        val uid = FirebaseAuth.getInstance().currentUser?.uid
+            ?: throw IllegalStateException("Masuk ke akun Google untuk menyelesaikan penghapusan cloud.")
+        check(SyncCursors.isAccountAllowed(context, uid)) {
+            "Buku lokal terikat ke akun Google lain. Masuk kembali ke akun tersebut untuk menyelesaikan penghapusan."
+        }
+        purgePendingRecordsSerialized(context, uid)
+    }
+
+    private suspend fun purgePendingRecordsSerialized(context: Context, uid: String): Int {
+        val dao = AppDatabase.getDatabase(context).financialRecordDao()
+        val pending = dao.getPurgePending()
+        if (pending.isEmpty()) return 0
+        val db = FirebaseFirestore.getInstance()
+        val collection = db.collection("users").document(uid).collection(COLLECTION_RECORDS)
+        var purged = 0
+        pending.chunked(CollectionSync.BATCH_LIMIT / 2).forEach { chunk ->
+            check(FirebaseAuth.getInstance().currentUser?.uid == uid) { "Akun berubah; purge dibatalkan dan akan dicoba lagi." }
+            val batch = db.batch()
+            chunk.forEach { record ->
+                val docId = record.syncKey.ifBlank { record.id.toString() }
+                require(!docId.contains('/')) { "Kunci transaksi tidak valid; purge dibatalkan." }
+                batch.set(
+                    db.collection("users").document(uid).collection(COLLECTION_RECORD_PURGES).document(docId),
+                    mapOf("deletedAt" to FieldValue.serverTimestamp())
+                )
+                batch.delete(collection.document(docId))
+            }
+            withTimeout(CollectionSync.OP_TIMEOUT_MS) { batch.commit().await() }
+            dao.deletePurged(chunk.map { it.id })
+            purged += chunk.size
+        }
+        return purged
+    }
+
+    private suspend fun reconcileRemoteRecordPurges(context: Context, uid: String) {
+        val marks = withTimeout(CollectionSync.OP_TIMEOUT_MS) {
+            userCollection(COLLECTION_RECORD_PURGES, uid).get(Source.SERVER).await()
+        }
+        check(FirebaseAuth.getInstance().currentUser?.uid == uid) { "Akun sinkron berubah." }
+        val dao = AppDatabase.getDatabase(context).financialRecordDao()
+        marks.documents.map { it.id }.chunked(CollectionSync.BATCH_LIMIT).forEach { dao.deleteBySyncKeys(it) }
+    }
+
+    private suspend fun pushPendingSerialized(context: Context) = withContext(Dispatchers.IO) {
         // Toggle default MATI: tanpa izin eksplisit, tidak ada data ke cloud.
         if (!SyncCursors.isSyncEnabled(context)) return@withContext
-        if (handleAccountChangeIfNeeded(context)) {
-            Log.i(TAG, "Ganti akun terdeteksi: data lokal lama dibersihkan sebelum push.")
-        }
+        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return@withContext
+        if (!SyncCursors.isAccountAllowed(context, uid)) return@withContext
+        if (SyncCursors.getLastUid(context) == null) SyncCursors.setLastUid(context, uid)
+        if (runCatching { reconcileRemoteRecordPurges(context, uid) }.isFailure) return@withContext
         val db = AppDatabase.getDatabase(context)
         val prefs = trackerPrefs(context)
         val syncs = allSyncs(
             context,
-            db,
+            uid,
             FinancialRecordRepository(db.financialRecordDao()),
             RecurringTransactionRepository(db.recurringTransactionDao()),
             CategoryRepository(db.categoryDao(), prefs),
@@ -129,10 +188,8 @@ object SyncManager {
     }
 
     /**
-     * K5: bila uid Firebase berbeda dari uid terakhir yang tersinkron di perangkat ini,
-     * seluruh isi tabel Room (hanya isinya — skema, enkripsi DB, dan PIN tidak disentuh),
-     * kursor sync, flag adopsi, serta tombstone dibersihkan lebih dulu; uid baru dicatat
-     * sebelum push pertama.
+     * A local book is bound to its first synced UID. A different UID is refused so
+     * offline data cannot be erased or silently reassigned to another account.
      *
      * Mengembalikan true bila pembersihan benar-benar terjadi. Aman dipanggil berulang
      * dan dari beberapa korut sekaligus (dilindungi mutex).
@@ -142,46 +199,14 @@ object SyncManager {
         accountChangeMutex.withLock {
             val storedUid = SyncCursors.getLastUid(context)
             if (storedUid == null) {
-                // Belum pernah sync di perangkat ini: adopsi uid sekarang, jangan wipe.
+                // First-time sync binds this local book to the signed-in account.
                 SyncCursors.setLastUid(context, currentUid)
                 return@withLock false
             }
             if (storedUid == currentUid) return@withLock false
-
-            Log.i(TAG, "Akun berganti ($storedUid -> $currentUid); data lokal akun lama dibersihkan.")
-            wipeLocalDataForAccountChange(context)
-            SyncCursors.resetForAccountChange(context)
-            knownDocIds.clear()
-            SyncCursors.setLastUid(context, currentUid)
+            Log.w(TAG, "Akun berbeda dari buku lokal ($storedUid != $currentUid); sync diblokir.")
             true
         }
-    }
-
-    private suspend fun wipeLocalDataForAccountChange(context: Context) {
-        val db = AppDatabase.getDatabase(context)
-        db.withTransaction {
-            db.financialRecordDao().deleteAllHard()
-            db.recurringTransactionDao().deleteAllHard()
-            db.categoryDao().deleteAllHard()
-            db.categoryBudgetDao().deleteAllHard()
-            db.appSettingDao().deleteAllHard()
-        }
-
-        // Preferensi lawas (daftar kategori & anggaran) harus ikut dibersihkan.
-        // Kalau hanya isi Room yang dibuang sementara CSV-nya tetap ada, migrasi
-        // berikutnya akan membangkitkan kembali kategori milik akun lama (dan bila
-        // flag migrasinya dibiarkan true, tabel justru kosong permanen).
-        val prefs = trackerPrefs(context)
-        val editor = prefs.edit()
-        editor.remove(CategoryMigration.PREF_INCOME_LIST)
-        editor.remove(CategoryMigration.PREF_EXPENSE_LIST)
-        editor.remove(CategoryMigration.PREF_MIGRATED_FLAG)
-        editor.remove(AppSettingsRepository.PREF_MIGRATED_FLAG)
-        editor.remove(SyncableSettings.MONTHLY_BUDGET_LIMIT)
-        prefs.all.keys
-            .filter { it.startsWith(CategoryMigration.PREF_BUDGET_PREFIX) }
-            .forEach { editor.remove(it) }
-        editor.commit()
     }
 
     /**
@@ -207,9 +232,19 @@ object SyncManager {
      * Unggahan sebenarnya dijalankan lewat syncAll oleh pemanggil.
      */
     suspend fun enableSync(context: Context) {
-        SyncCursors.setSyncEnabled(context, true)
-        markAllLocalPending(context)
-        startRealtime(context)
+        if (accountDeletionInProgress.get()) return
+        syncOperationMutex.withLock {
+            if (accountDeletionInProgress.get()) return@withLock
+            val uid = FirebaseAuth.getInstance().currentUser?.uid
+                ?: throw IllegalStateException("Masuk ke akun Google sebelum menyalakan sinkronisasi.")
+            check(SyncCursors.isAccountAllowed(context, uid)) {
+                "Buku lokal terikat ke akun Google lain. Data tetap tersimpan di perangkat; masuk kembali ke akun tersebut untuk menyinkronkan."
+            }
+            if (SyncCursors.getLastUid(context) == null) SyncCursors.setLastUid(context, uid)
+            SyncCursors.setSyncEnabled(context, true)
+            markAllLocalPending(context)
+            startRealtime(context)
+        }
     }
 
     /**
@@ -224,6 +259,22 @@ object SyncManager {
         }.onFailure { Log.w(TAG, "Gagal membatalkan sync periodik: ${it.message}") }
     }
 
+    /** Runs account deletion after current sync work drains and blocks new sync work. */
+    suspend fun <T> withAccountDeletionLock(context: Context, action: suspend () -> T): T =
+        withContext(Dispatchers.IO) {
+            check(accountDeletionInProgress.compareAndSet(false, true)) {
+                "Penghapusan akun sedang berlangsung."
+            }
+            try {
+                syncOperationMutex.withLock {
+                    disableSync(context)
+                    action()
+                }
+            } finally {
+                accountDeletionInProgress.set(false)
+            }
+        }
+
     /**
      * Menghapus SELURUH dokumen cloud milik akun yang sedang login (5 koleksi).
      *
@@ -234,9 +285,19 @@ object SyncManager {
      * tombstone saat dokumen dihapus massal, dan agar dokumen tidak langsung
      * terunggah ulang oleh pekerja periodik berikutnya.
      */
-    suspend fun deleteAllCloudData(context: Context): Report = withContext(Dispatchers.IO) {
+    suspend fun deleteAllCloudData(context: Context): Report = syncOperationMutex.withLock {
+        if (accountDeletionInProgress.get()) {
+            return@withLock Report(errors = listOf("Penghapusan akun sedang berlangsung."))
+        }
+        deleteAllCloudDataSerialized(context)
+    }
+
+    private suspend fun deleteAllCloudDataSerialized(context: Context): Report = withContext(Dispatchers.IO) {
         val uid = FirebaseAuth.getInstance().currentUser?.uid
             ?: return@withContext Report(errors = listOf("Belum terhubung akun Google."))
+        if (!SyncCursors.isAccountAllowed(context, uid)) {
+            return@withContext Report(errors = listOf("Buku lokal terikat ke akun Google lain. Hapus data cloud dibatalkan."))
+        }
 
         disableSync(context)
 
@@ -246,14 +307,17 @@ object SyncManager {
             COLLECTION_RECURRING,
             COLLECTION_CATEGORIES,
             COLLECTION_CATEGORY_BUDGETS,
-            COLLECTION_SETTINGS
+            COLLECTION_SETTINGS,
+            COLLECTION_RECORD_PURGES
         )
         val db = FirebaseFirestore.getInstance()
         var deleted = 0
         for (name in collections) {
             runCatching {
-                val documents = userCollection(name).get().await().documents
+                check(FirebaseAuth.getInstance().currentUser?.uid == uid) { "Akun berubah; penghapusan dibatalkan." }
+                val documents = userCollection(name, uid).get().await().documents
                 documents.chunked(CollectionSync.BATCH_LIMIT).forEach { chunk ->
+                    check(FirebaseAuth.getInstance().currentUser?.uid == uid) { "Akun berubah; penghapusan dibatalkan." }
                     val batch = db.batch()
                     chunk.forEach { batch.delete(it.reference) }
                     withTimeout(CollectionSync.OP_TIMEOUT_MS) { batch.commit().await() }
@@ -275,15 +339,28 @@ object SyncManager {
     }
 
     /** Sinkron penuh: push + pull tiap koleksi, plus sekali saja adopsi dokumen lama. */
-    suspend fun syncAll(context: Context): Report = withContext(Dispatchers.IO) {
+    suspend fun syncAll(context: Context): Report = syncOperationMutex.withLock {
+        if (accountDeletionInProgress.get()) {
+            return@withLock Report(errors = listOf("Penghapusan akun sedang berlangsung."))
+        }
+        syncAllSerialized(context)
+    }
+
+    private suspend fun syncAllSerialized(context: Context): Report = withContext(Dispatchers.IO) {
         if (!SyncCursors.isSyncEnabled(context)) {
             return@withContext Report(errors = listOf("Sinkronisasi cloud sedang dinonaktifkan."))
         }
-        if (FirebaseAuth.getInstance().currentUser == null) {
-            return@withContext Report(errors = listOf("Belum terhubung akun Google."))
+        val uid = FirebaseAuth.getInstance().currentUser?.uid
+            ?: return@withContext Report(errors = listOf("Belum terhubung akun Google."))
+        if (!SyncCursors.isAccountAllowed(context, uid)) {
+            return@withContext Report(errors = listOf("Buku lokal terikat ke akun Google lain. Data tetap tersimpan; masuk kembali ke akun tersebut untuk menyinkronkan."))
         }
-        if (handleAccountChangeIfNeeded(context)) {
-            Log.i(TAG, "Ganti akun terdeteksi: data lokal lama dibersihkan sebelum sync.")
+        if (SyncCursors.getLastUid(context) == null) SyncCursors.setLastUid(context, uid)
+        try {
+            purgePendingRecordsSerialized(context, uid)
+            reconcileRemoteRecordPurges(context, uid)
+        } catch (error: Exception) {
+            return@withContext Report(errors = listOf("Hapus permanen transaksi tertunda: ${error.localizedMessage ?: error.message}"))
         }
 
         val db = AppDatabase.getDatabase(context)
@@ -304,11 +381,11 @@ object SyncManager {
         if (!SyncCursors.isAdopted(context, CLEANUP_RENAMED_FLAG)) {
             runCatching {
                 val removedRecords = LegacyAdoption.deleteRenamedDuplicates(
-                    collectionRef = userCollection(COLLECTION_RECORDS),
+                    collectionRef = userCollection(COLLECTION_RECORDS, uid),
                     prefix = LEGACY_KEY_PREFIX
                 ) { key -> recordRepo.findBySyncKey(key) != null }
                 val removedRecurring = LegacyAdoption.deleteRenamedDuplicates(
-                    collectionRef = userCollection(COLLECTION_RECURRING),
+                    collectionRef = userCollection(COLLECTION_RECURRING, uid),
                     prefix = LEGACY_KEY_PREFIX
                 ) { key -> recurringRepo.findBySyncKey(key) != null }
                 Log.i(TAG, "Pembersihan duplikat: $removedRecords transaksi, $removedRecurring recurring")
@@ -326,7 +403,7 @@ object SyncManager {
         if (legacyPending) {
             runCatching {
                 legacyRefs += LegacyAdoption.adopt(
-                    collectionRef = userCollection(COLLECTION_RECORDS),
+                    collectionRef = userCollection(COLLECTION_RECORDS, uid),
                     fromLegacyDocument = ::mapLegacyRecord,
                     onAdopt = { entity ->
                         // Id dokumen legacy = syncKey, jadi baris yang sama bisa sudah
@@ -356,7 +433,7 @@ object SyncManager {
         if (legacyRecurringPending) {
             runCatching {
                 legacyRecurringRefs += LegacyAdoption.adopt(
-                    collectionRef = userCollection(COLLECTION_RECURRING),
+                    collectionRef = userCollection(COLLECTION_RECURRING, uid),
                     fromLegacyDocument = ::mapLegacyRecurring,
                     onAdopt = { entity ->
                         val local = recurringRepo.findBySyncKey(entity.syncKey)
@@ -375,11 +452,11 @@ object SyncManager {
         var recordsPushed = 0
         var recordsApplied = 0
         var recordsPushOk = false
-        runCatching { recordsPushed = recordsSync(context, recordRepo).push().pushed }
+        runCatching { recordsPushed = recordsSync(context, recordRepo, uid).push().pushed }
             .onSuccess { recordsPushOk = true }
             .onFailure { errors += "Transaksi: ${it.localizedMessage ?: "gagal push"}" }
         runCatching {
-            val result = recordsSync(context, recordRepo).pull(SyncCursors.get(context, COLLECTION_RECORDS))
+            val result = recordsSync(context, recordRepo, uid).pull(SyncCursors.get(context, COLLECTION_RECORDS))
             SyncCursors.set(context, COLLECTION_RECORDS, result.newestUpdatedAt)
             recordsApplied = result.applied
         }.onFailure { errors += "Transaksi: ${it.localizedMessage ?: "gagal pull"}" }
@@ -387,11 +464,11 @@ object SyncManager {
         var recurringPushed = 0
         var recurringApplied = 0
         var recurringPushOk = false
-        runCatching { recurringPushed = recurringSync(context, recurringRepo).push().pushed }
+        runCatching { recurringPushed = recurringSync(context, recurringRepo, uid).push().pushed }
             .onSuccess { recurringPushOk = true }
             .onFailure { errors += "Transaksi berulang: ${it.localizedMessage ?: "gagal push"}" }
         runCatching {
-            val result = recurringSync(context, recurringRepo).pull(SyncCursors.get(context, COLLECTION_RECURRING))
+            val result = recurringSync(context, recurringRepo, uid).pull(SyncCursors.get(context, COLLECTION_RECURRING))
             SyncCursors.set(context, COLLECTION_RECURRING, result.newestUpdatedAt)
             recurringApplied = result.applied
         }.onFailure { errors += "Transaksi berulang: ${it.localizedMessage ?: "gagal pull"}" }
@@ -409,11 +486,11 @@ object SyncManager {
         var categoriesPushed = 0
         var categoriesApplied = 0
         var categoriesPushOk = false
-        runCatching { categoriesPushed = categoriesSync(context, categoryRepo).push().pushed }
+        runCatching { categoriesPushed = categoriesSync(context, categoryRepo, uid).push().pushed }
             .onSuccess { categoriesPushOk = true }
             .onFailure { errors += "Kategori: ${it.localizedMessage ?: "gagal push"}" }
         runCatching {
-            val result = categoriesSync(context, categoryRepo).pull(SyncCursors.get(context, COLLECTION_CATEGORIES))
+            val result = categoriesSync(context, categoryRepo, uid).pull(SyncCursors.get(context, COLLECTION_CATEGORIES))
             SyncCursors.set(context, COLLECTION_CATEGORIES, result.newestUpdatedAt)
             categoriesApplied = result.applied
         }.onFailure { errors += "Kategori: ${it.localizedMessage ?: "gagal pull"}" }
@@ -421,21 +498,23 @@ object SyncManager {
         var budgetsPushed = 0
         var budgetsApplied = 0
         var budgetsPushOk = false
-        runCatching { budgetsPushed = budgetsSync(context, budgetRepo).push().pushed }
+        runCatching { budgetsPushed = budgetsSync(context, budgetRepo, uid).push().pushed }
             .onSuccess { budgetsPushOk = true }
             .onFailure { errors += "Anggaran: ${it.localizedMessage ?: "gagal push"}" }
         runCatching {
-            val result = budgetsSync(context, budgetRepo).pull(SyncCursors.get(context, COLLECTION_CATEGORY_BUDGETS))
+            val result = budgetsSync(context, budgetRepo, uid).pull(SyncCursors.get(context, COLLECTION_CATEGORY_BUDGETS))
             SyncCursors.set(context, COLLECTION_CATEGORY_BUDGETS, result.newestUpdatedAt)
             budgetsApplied = result.applied
         }.onFailure { errors += "Anggaran: ${it.localizedMessage ?: "gagal pull"}" }
 
         var settingsPushed = 0
         var settingsApplied = 0
-        runCatching { settingsPushed = settingsSync(context, settingsRepo).push().pushed }
+        var settingsPushOk = false
+        runCatching { settingsPushed = settingsSync(context, settingsRepo, uid).push().pushed }
+            .onSuccess { settingsPushOk = true }
             .onFailure { errors += "Pengaturan: ${it.localizedMessage ?: "gagal push"}" }
         runCatching {
-            val result = settingsSync(context, settingsRepo).pull(SyncCursors.get(context, COLLECTION_SETTINGS))
+            val result = settingsSync(context, settingsRepo, uid).pull(SyncCursors.get(context, COLLECTION_SETTINGS))
             SyncCursors.set(context, COLLECTION_SETTINGS, result.newestUpdatedAt)
             settingsApplied = result.applied
         }.onFailure { errors += "Pengaturan: ${it.localizedMessage ?: "gagal pull"}" }
@@ -444,7 +523,7 @@ object SyncManager {
         // cloud. Kalau push gagal, dokumen lama tetap dibiarkan sebagai cadangan.
         if (legacyPending && recordsPushOk) {
             runCatching {
-                LegacyAdoption.deleteVerified(legacyRefs, userCollection(COLLECTION_RECORDS))
+                LegacyAdoption.deleteVerified(legacyRefs, userCollection(COLLECTION_RECORDS, uid))
             }.onFailure { Log.w(TAG, "Bersihkan dokumen legacy gagal: ${it.message}") }
             SyncCursors.markAdopted(context, COLLECTION_RECORDS)
         } else if (legacyPending) {
@@ -453,7 +532,7 @@ object SyncManager {
 
         if (legacyRecurringPending && recurringPushOk) {
             runCatching {
-                LegacyAdoption.deleteVerified(legacyRecurringRefs, userCollection(COLLECTION_RECURRING))
+                LegacyAdoption.deleteVerified(legacyRecurringRefs, userCollection(COLLECTION_RECURRING, uid))
             }.onFailure { Log.w(TAG, "Bersihkan dokumen legacy recurring gagal: ${it.message}") }
             SyncCursors.markAdopted(context, COLLECTION_RECURRING)
         } else if (legacyRecurringPending) {
@@ -465,7 +544,7 @@ object SyncManager {
         // dokumen dibiarkan supaya bisa dicoba lagi pada sync berikutnya.
         val legacyDoc = legacySettingsDoc
         if (legacyDoc != null) {
-            if (categoriesPushOk && budgetsPushOk) {
+            if (categoriesPushOk && budgetsPushOk && settingsPushOk) {
                 runCatching { withTimeout(CollectionSync.OP_TIMEOUT_MS) { legacyDoc.delete().await() } }
                     .onSuccess { SyncCursors.markAdopted(context, LEGACY_SETTINGS_FLAG) }
                     .onFailure { Log.w(TAG, "Hapus dokumen preferensi lama gagal: ${it.message}") }
@@ -492,18 +571,18 @@ object SyncManager {
 
     private fun allSyncs(
         context: Context,
-        db: AppDatabase,
+        uid: String,
         recordRepo: FinancialRecordRepository,
         recurringRepo: RecurringTransactionRepository,
         categoryRepo: CategoryRepository,
         budgetRepo: CategoryBudgetRepository,
         settingsRepo: AppSettingsRepository
     ) = listOf(
-        recordsSync(context, recordRepo),
-        recurringSync(context, recurringRepo),
-        categoriesSync(context, categoryRepo),
-        budgetsSync(context, budgetRepo),
-        settingsSync(context, settingsRepo)
+        recordsSync(context, recordRepo, uid),
+        recurringSync(context, recurringRepo, uid),
+        categoriesSync(context, categoryRepo, uid),
+        budgetsSync(context, budgetRepo, uid),
+        settingsSync(context, settingsRepo, uid)
     )
 
     /** M4: id dokumen yang bertombstone dibaca sekali per operasi, bukan per baris. */
@@ -512,14 +591,14 @@ object SyncManager {
         return { id -> id in tombstones }
     }
 
-    private fun userCollection(name: String) =
+    private fun userCollection(name: String, uid: String) =
         FirebaseFirestore.getInstance()
             .collection("users")
-            .document(FirebaseAuth.getInstance().currentUser?.uid.orEmpty())
+            .document(uid)
             .collection(name)
 
-    private fun recordsSync(context: Context, repo: FinancialRecordRepository): CollectionSync<FinancialRecord> {
-        val ref = userCollection(COLLECTION_RECORDS)
+    private fun recordsSync(context: Context, repo: FinancialRecordRepository, uid: String): CollectionSync<FinancialRecord> {
+        val ref = userCollection(COLLECTION_RECORDS, uid)
 
         return CollectionSync(
             name = COLLECTION_RECORDS,
@@ -544,12 +623,13 @@ object SyncManager {
                 )
             },
             fromDocument = ::mapRemoteRecord,
-            isTombstoned = tombstoneFilter(context, COLLECTION_RECORDS)
+            isTombstoned = tombstoneFilter(context, COLLECTION_RECORDS),
+            writeBatchLimit = 20
         )
     }
 
-    private fun recurringSync(context: Context, repo: RecurringTransactionRepository): CollectionSync<RecurringTransaction> {
-        val ref = userCollection(COLLECTION_RECURRING)
+    private fun recurringSync(context: Context, repo: RecurringTransactionRepository, uid: String): CollectionSync<RecurringTransaction> {
+        val ref = userCollection(COLLECTION_RECURRING, uid)
 
         return CollectionSync(
             name = COLLECTION_RECURRING,
@@ -578,8 +658,8 @@ object SyncManager {
         )
     }
 
-    private fun categoriesSync(context: Context, repo: CategoryRepository): CollectionSync<Category> {
-        val ref = userCollection(COLLECTION_CATEGORIES)
+    private fun categoriesSync(context: Context, repo: CategoryRepository, uid: String): CollectionSync<Category> {
+        val ref = userCollection(COLLECTION_CATEGORIES, uid)
 
         return CollectionSync(
             name = COLLECTION_CATEGORIES,
@@ -613,8 +693,8 @@ object SyncManager {
         )
     }
 
-    private fun budgetsSync(context: Context, repo: CategoryBudgetRepository): CollectionSync<CategoryBudget> {
-        val ref = userCollection(COLLECTION_CATEGORY_BUDGETS)
+    private fun budgetsSync(context: Context, repo: CategoryBudgetRepository, uid: String): CollectionSync<CategoryBudget> {
+        val ref = userCollection(COLLECTION_CATEGORY_BUDGETS, uid)
 
         return CollectionSync(
             name = COLLECTION_CATEGORY_BUDGETS,
@@ -647,8 +727,8 @@ object SyncManager {
     }
 
     /** Satu dokumen per key yang ada di allow-list; kunci keamanan tidak pernah ikut. */
-    private fun settingsSync(context: Context, repo: AppSettingsRepository): CollectionSync<AppSetting> {
-        val ref = userCollection(COLLECTION_SETTINGS)
+    private fun settingsSync(context: Context, repo: AppSettingsRepository, uid: String): CollectionSync<AppSetting> {
+        val ref = userCollection(COLLECTION_SETTINGS, uid)
 
         return CollectionSync(
             name = COLLECTION_SETTINGS,
@@ -779,7 +859,10 @@ object SyncManager {
         budgetRepo: CategoryBudgetRepository,
         settingsRepo: AppSettingsRepository
     ): com.google.firebase.firestore.DocumentReference? {
-        val docRef = userCollection(COLLECTION_SETTINGS).document(LegacySettingsImport.DOC_ID)
+        val uid = FirebaseAuth.getInstance().currentUser?.uid
+            ?: error("Akun Google tidak tersedia untuk impor pengaturan lama.")
+        check(SyncCursors.isAccountAllowed(context, uid)) { "Buku lokal terikat ke akun Google lain." }
+        val docRef = userCollection(COLLECTION_SETTINGS, uid).document(LegacySettingsImport.DOC_ID)
         val snapshot = withTimeout(CollectionSync.OP_TIMEOUT_MS) { docRef.get().await() }
         if (!snapshot.exists()) {
             SyncCursors.markAdopted(context, LEGACY_SETTINGS_FLAG)
@@ -811,7 +894,7 @@ object SyncManager {
         )
 
         // Tidak ada yang perlu dipindahkan: dokumennya tidak berisi data yang kita pakai.
-        if (imported.categories.isEmpty() && imported.budgets.isEmpty()) {
+        if (imported.categories.isEmpty() && imported.budgets.isEmpty() && monthlyBudget == null) {
             withTimeout(CollectionSync.OP_TIMEOUT_MS) { docRef.delete().await() }
             SyncCursors.markAdopted(context, LEGACY_SETTINGS_FLAG)
             return null
@@ -862,7 +945,8 @@ object SyncManager {
      */
     fun startRealtime(context: Context) {
         if (!SyncCursors.isSyncEnabled(context)) return
-        if (FirebaseAuth.getInstance().currentUser == null) return
+        val listenerUid = FirebaseAuth.getInstance().currentUser?.uid ?: return
+        if (!SyncCursors.isAccountAllowed(context, listenerUid)) return
         if (!realtimeOn.compareAndSet(false, true)) return
 
         val appContext = context.applicationContext
@@ -871,21 +955,21 @@ object SyncManager {
                 .onFailure { Log.w(TAG, "Pemeriksaan ganti akun gagal: ${it.message}") }
                 .getOrDefault(false)
             if (switched) Log.i(TAG, "Ganti akun terdeteksi: data lokal lama dibersihkan.")
-            if (FirebaseAuth.getInstance().currentUser == null) {
+            if (FirebaseAuth.getInstance().currentUser?.uid != listenerUid || switched) {
                 realtimeOn.set(false)
                 return@launch
             }
-            attachRealtimeListeners(appContext)
+            attachRealtimeListeners(appContext, listenerUid)
             enqueuePeriodicSync(appContext)
         }
     }
 
-    private fun attachRealtimeListeners(appContext: Context) {
+    private fun attachRealtimeListeners(appContext: Context, listenerUid: String) {
         val db = AppDatabase.getDatabase(appContext)
         val prefs = trackerPrefs(appContext)
         val syncs = allSyncs(
             appContext,
-            db,
+            listenerUid,
             FinancialRecordRepository(db.financialRecordDao()),
             RecurringTransactionRepository(db.recurringTransactionDao()),
             CategoryRepository(db.categoryDao(), prefs),
@@ -895,6 +979,7 @@ object SyncManager {
 
         syncs.forEach { sync ->
             val registration = sync.collection().addSnapshotListener { snapshot, error ->
+                if (FirebaseAuth.getInstance().currentUser?.uid != listenerUid) return@addSnapshotListener
                 if (error != null) {
                     Log.w(TAG, "Realtime ${sync.name} bermasalah: ${error.message}")
                     return@addSnapshotListener
@@ -904,6 +989,7 @@ object SyncManager {
                 // di cloud; dicatat sebagai tombstone supaya tidak dikirim ulang.
                 detectRemoteDeletions(appContext, sync.name, documents)
                 realtimeScope.launch(Dispatchers.IO) {
+                    if (FirebaseAuth.getInstance().currentUser?.uid != listenerUid) return@launch
                     runCatching { sync.applyRemoteDocuments(documents) }
                         .onFailure { Log.w(TAG, "Realtime ${sync.name} gagal apply: ${it.message}") }
                 }

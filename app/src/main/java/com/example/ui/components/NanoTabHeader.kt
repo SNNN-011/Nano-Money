@@ -31,8 +31,8 @@ internal fun NanoTabHeader(title: String, action: (@Composable () -> Unit)? = nu
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     buildAnnotatedString {
-                        append("Nano ")
-                        withStyle(SpanStyle(color = accent)) { append("Money") }
+                        append("Cat")
+                        withStyle(SpanStyle(color = accent)) { append("bit") }
                     },
                     color = Ink,
                     style = Typography.bodySmall,

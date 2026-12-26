@@ -11,15 +11,12 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
@@ -28,15 +25,13 @@ import com.example.R
 import com.example.ui.components.EditorialProgress
 import com.example.ui.theme.Cream
 import com.example.ui.theme.EyebrowTextStyle
-import com.example.ui.theme.HairlineStrong
 import com.example.ui.theme.Ink
 import com.example.ui.theme.InkMuted
 import com.example.ui.theme.SerifFamily
-import com.example.ui.theme.CornerRadius
 import com.example.ui.theme.Spacing
 
 /**
- * Layar muat aplikasi: krem, logo berbingkai, judul serif, dan satu garis
+ * Layar muat aplikasi: krem, logo Catbit, judul serif, dan satu garis
  * progres tipis. Menggantikan latar gelap + spinner cincin versi lama supaya
  * sama dengan palet editorial tab lain.
  */
@@ -77,19 +72,16 @@ fun StartupScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(Spacing.lg)
             ) {
-                val logoShape = RoundedCornerShape(CornerRadius.xl)
                 Image(
                     painter = painterResource(id = R.drawable.logo),
-                    contentDescription = "Logo aplikasi",
+                    contentDescription = "Logo Catbit",
                     modifier = Modifier
                         .size(84.dp)
-                        .clip(logoShape)
-                        .border(1.dp, HairlineStrong, logoShape)
                         .testTag("startup_logo")
                 )
 
                 Text(
-                    text = "Nano Money",
+                    text = "Catbit",
                     style = MaterialTheme.typography.displaySmall,
                     fontFamily = SerifFamily,
                     color = Ink,

@@ -51,6 +51,10 @@ object SyncCursors {
         prefs(context).edit().putString(KEY_LAST_UID, uid).commit()
     }
 
+    /** A local book stays bound to the first account that synced it. */
+    fun isAccountAllowed(context: Context, uid: String): Boolean =
+        getLastUid(context)?.let { it == uid } ?: true
+
     /**
      * Menghapus seluruh state sync lokal (kursor, flag adopsi, tombstone, uid).
      * Dipakai saat ganti akun: tanpa ini, kursor milik akun lama menyembunyikan

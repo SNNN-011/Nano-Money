@@ -17,7 +17,20 @@ local.properties
 .env
 app/.env
 debug.keystore
-app/google-services.json
+# Config Firebase lokal untuk semua flavor dan jenis build.
+**/google-services.json
+*.jks
+*.keystore
+*.p12
+*.pfx
+keystore.properties
+signing.properties
+*.apk
+*.aab
+.dev.vars
+.dev.vars.*
+.env.*
+!.env.example
 
 # Android Studio local config
 .idea/
@@ -34,3 +47,7 @@ replay_pid*.log
 # Keduanya HARUS ada di mesin sebelum `assembleRelease`, tapi tidak ikut git.
 app/src/main/assets/*.cact
 app/src/main/jniLibs/**/*.so
+
+# Local Worker state and tester identity
+.wrangler/
+/cloudflare-worker/wrangler.deepseek-staging.toml

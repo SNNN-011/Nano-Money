@@ -1,0 +1,43 @@
+# Isolated staging gateway. Only verified tester accounts, no public previews.
+name = "nano-money-deepseek-staging"
+main = "src/staging-workflow.js"
+compatibility_date = "2025-10-01"
+workers_dev = true
+preview_urls = false
+send_metrics = false
+
+[vars]
+FIREBASE_PROJECT_ID = "project-9e61ee1c-c3c3-4ade-b9e"
+TESTER_SHA256 = ""
+AI_PRIMARY_PROVIDER = "vikey"
+AI_MODEL = "deepseek/deepseek-v4.1-flash"
+AI_POLICY_REVISION = "1"
+AI_CLOUD_ENABLED = "true"
+RATE_LIMIT_PER_DAY = "50"
+PROVIDER_ATTEMPTS_PER_DAY = "100"
+PREMIUM_QUOTA_ENABLED = "false"
+
+[observability]
+enabled = false
+
+[[workflows]]
+name = "nano-money-deepseek-staging"
+binding = "STAGING_TEST"
+class_name = "DeepSeekStaging"
+
+[[durable_objects.bindings]]
+name = "DAILY_QUOTA"
+class_name = "DailyQuota"
+
+[[durable_objects.bindings]]
+name = "TEST_SLOTS"
+class_name = "TestSlots"
+
+[[migrations]]
+tag = "private-synthetic-v1"
+new_sqlite_classes = ["DailyQuota", "TestSlots"]
+
+[[rules]]
+type = "Data"
+globs = ["**/*.jpg"]
+fallthrough = false
