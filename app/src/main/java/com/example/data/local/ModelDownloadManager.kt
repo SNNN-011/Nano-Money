@@ -21,6 +21,8 @@ sealed class ModelState {
 
 data class ModelUpdate(val version: Int, val bytes: Long, val sha256: String) {
     companion object {
+        const val BUNDLED_VERSION = 2
+
         fun parse(json: JSONObject): ModelUpdate {
             require(json.getString("format") == "catbit-indobert-lite-v1")
             val update = ModelUpdate(json.getInt("version"), json.getLong("bytes"), json.getString("sha256"))
@@ -41,8 +43,8 @@ class ModelDownloadManager(context: Context, private val http: okhttp3.Call.Fact
     private val base = "https://github.com/SNNN-011/nano-money-site/releases/download/"
     private val manifest = base + "indobert-channel-v1/manifest.json"
     private val pattern = Regex("""v([1-9]\d*)-([a-f0-9]{64})\.onnx""")
-    private fun version(file: File?) = file?.name?.let { pattern.matchEntire(it)?.groupValues?.get(1)?.toIntOrNull() } ?: 1
-    @Volatile private var installed = dir.listFiles()?.filter { version(it) > 1 }?.maxByOrNull(::version)
+    private fun version(file: File?) = file?.name?.let { pattern.matchEntire(it)?.groupValues?.get(1)?.toIntOrNull() } ?: ModelUpdate.BUNDLED_VERSION
+    @Volatile private var installed = dir.listFiles()?.filter { version(it) > ModelUpdate.BUNDLED_VERSION }?.maxByOrNull(::version)
     private var verified = false
     private val mutable = MutableStateFlow<ModelState>(ModelState.Ready(version(installed)))
     val state = mutable.asStateFlow()
@@ -67,7 +69,7 @@ class ModelDownloadManager(context: Context, private val http: okhttp3.Call.Fact
         file.delete()
         installed = null
         verified = false
-        mutable.value = ModelState.Ready(1, "Pembaruan rusak. Menggunakan model bawaan.")
+        mutable.value = ModelState.Ready(ModelUpdate.BUNDLED_VERSION, "Pembaruan rusak. Menggunakan model bawaan.")
     }
 
     private fun hash(input: java.io.InputStream): String {

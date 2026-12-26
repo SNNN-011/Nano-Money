@@ -10,8 +10,8 @@ def main():
     parser.add_argument("version", type=int)
     args = parser.parse_args()
     bundled = Path(__file__).resolve().parents[1] / "app/src/main/assets/indobert"
-    if not 2 <= args.version <= 2147483647:
-        parser.error("Use a new version greater than 1")
+    if not 3 <= args.version <= 2147483647:
+        parser.error("Use a new version greater than 2")
     for name in ("tokenizer.json", "labels.json"):
         if json.loads((args.directory / name).read_bytes()) != json.loads((bundled / name).read_bytes()):
             parser.error(f"Incompatible {name}. A new APK is required.")

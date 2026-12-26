@@ -19,7 +19,7 @@ import java.security.MessageDigest
 class IndoBertUpdateTest {
     @Test fun installationAndRollback() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
-        var version = 2
+        var version = ModelUpdate.BUNDLED_VERSION + 1
         var payload = "abc"
         val digest = MessageDigest.getInstance("SHA-256").digest(payload.toByteArray())
             .joinToString("") { "%02x".format(it) }
@@ -36,18 +36,19 @@ class IndoBertUpdateTest {
                 .protocol(Protocol.HTTP_1_1).body(body.toResponseBody()).build()
         }.build()
         val manager = ModelDownloadManager(context, client)
+        assertEquals(ModelUpdate.BUNDLED_VERSION, (manager.state.value as ModelState.Ready).version)
         assertNull(manager.current())
         assertTrue(requests.isEmpty())
         manager.download { fail() }
         assertTrue(manager.state.value is ModelState.Available)
         assertEquals(1, requests.size)
         manager.download { assertEquals(payload, it.readText()) }
-        assertTrue(requests.last().endsWith("indobert-v2/nanomoney.onnx"))
+        assertTrue(requests.last().endsWith("indobert-v$version/nanomoney.onnx"))
         val first = requireNotNull(manager.current())
         assertEquals(first, ModelDownloadManager(context, client).current())
         manager.download { fail() }
-        assertEquals(2, (manager.state.value as ModelState.Ready).version)
-        version = 3
+        assertEquals(version, (manager.state.value as ModelState.Ready).version)
+        version++
         for (bad in listOf("abd", "incomplete", "a")) {
             payload = bad
             manager.download { fail() }

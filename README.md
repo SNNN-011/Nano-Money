@@ -33,7 +33,7 @@ Catbit kini memakai tema visual **Editorial Cream** yang terang, hangat, dan ter
 
 ### AI Lokal · IndoBERT Lite
 
-Catbit menyertakan model ONNX (~44,75 MB), tokenizer WordPiece, dan label kategori di APK. Pesan diproses di perangkat. Contoh: **beli bakso 15k**. Tinjau nama, nominal, tanggal dan kategori sebelum menyimpan. Model membaca satu transaksi per prediksi. Untuk beberapa transaksi, pisahkan dengan titik koma atau kirim satu per pesan.
+Catbit menyertakan model ONNX INT8 v2 (~11,58 MB), tokenizer WordPiece, dan label kategori di APK. Pesan diproses di perangkat. Contoh: **beli bakso 15k**. Tinjau nama, nominal, tanggal dan kategori sebelum menyimpan. Model membaca satu transaksi per prediksi. Untuk beberapa transaksi, pisahkan dengan titik koma atau kirim satu per pesan.
 
 ### 📈 2. Real-Time Dashboard & Batas Anggaran (Budgets)
 * **Glow Metric Cards**: Panel informasi dinamis yang memetakan akumulasi saldo, total pendapatan, dan total pengeluaran secara akurat dalam rupiah.
@@ -143,9 +143,11 @@ Di Chat, buka pemilih AI, pilih AI Lokal dan tekan **Cek pembaruan model**. GitH
 Untuk pengelola repo situs `SNNN-011/nano-money-site`:
 
 1. Pertahankan tokenizer, label, batas 32 token, input int64 `input_ids` dan `attention_mask`, keluaran float `classes` [1,22] dan `spans` [1,N,2]. Uji akurasi model baru sebelum menerbitkan. Perubahan kontrak memerlukan APK baru.
-2. Taruh `nanomoney.onnx`, `tokenizer.json`, dan `labels.json` dalam satu folder. Jalankan `python tools/indobert_manifest.py FOLDER 2`. Gunakan nomor versi yang terus naik mulai dari 2.
-3. Unggah hanya bobot `nanomoney.onnx` sebagai aset GitHub Release bertag `indobert-v2` (sesuaikan angka). Setelah tersedia, perbarui aset `manifest.json` pada tag tetap `indobert-channel-v1`. Kedua rilis harus dapat dibaca pengguna aplikasi. Lindungi akses tulis repo karena manifest dan bobot berasal dari sumber yang sama.
+2. Taruh `nanomoney.onnx`, `tokenizer.json`, dan `labels.json` dalam satu folder. Jalankan `python tools/indobert_manifest.py FOLDER 3`. Gunakan nomor versi yang terus naik mulai dari 3.
+3. Unggah hanya bobot `nanomoney.onnx` sebagai aset GitHub Release bertag `indobert-v3` (sesuaikan angka). Setelah tersedia, perbarui aset `manifest.json` pada tag tetap `indobert-channel-v1`. Kedua rilis harus dapat dibaca pengguna aplikasi. Lindungi akses tulis repo karena manifest dan bobot berasal dari sumber yang sama.
 4. Aplikasi memeriksa panjang, SHA-256 dan hasil uji transaksi sebelum memasang berkas. Untuk menarik versi bermasalah, terbitkan bobot yang telah diuji dengan nomor lebih tinggi.
+
+APK menyertakan v2. Tag kanal v1 menunjukkan format metadata. Untuk reproduksi kuantisasi dari FP32, jalankan `python tools/quantize_indobert.py fp32.onnx nanomoney.onnx` dengan ONNX 1.18 dan ONNX Runtime 1.20.1.
 
 Model berasal dari [IndoBERT Lite Base P2](https://huggingface.co/indobenchmark/indobert-lite-base-p2/tree/e65a8f16078d5e4622e1df53204c2acd12e3074f) yang dilatih lanjut untuk ekstraksi transaksi dan diekspor ke ONNX.
 
