@@ -1,3 +1,4 @@
+import {consentNotice} from './consent.js';
 import {configuredRoute, mobileRoute} from './providers.js';
 import {accountLimit} from './worker.js';
 
@@ -37,6 +38,7 @@ export async function productionPolicy(env) {
       profile[key] = value.trim();
     }
   }
+  profile.consent = consentNotice;
   const privateMode = env.AI_ACCESS_MODE === 'private';
   if (privateMode) {
     profile.processing = 'Uji pribadi untuk satu akun. Gunakan data buatan saja, termasuk kategori. Jangan kirim struk asli. ' + profile.processing;
@@ -46,10 +48,10 @@ export async function productionPolicy(env) {
   if (!daily || !Number.isSafeInteger(global) || global <= 0) return null;
   // A change to any public policy text invalidates the approval and the user's old consent.
   const bytes = encoder.encode(JSON.stringify([env.AI_ACCESS_MODE ?? null,profile]));
-  if (bytes.length > 1250) return null;
+  if (bytes.length > 1650) return null;
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
   const revision = base.revision + '_' + Array.from(hash.slice(0,10),x=>x.toString(16).padStart(2,'0')).join('');
-  const policy = ['prod-v3',provider,model,revision].join(':');
+  const policy = ['prod-v4',provider,model,revision].join(':');
   const info = {provider,model,revision,policy,profile,daily,global};
   if (encoder.encode(JSON.stringify(info)).length > 2000) return null;
   const approved = Boolean(mobileRoute(env) && env.DAILY_QUOTA && env.AI_CONSENT &&

@@ -109,18 +109,18 @@ android {
   productFlavors {
     create("production") {
       dimension = "env"
-      versionCode = 6
+      versionCode = 7
       buildConfigField("String", "PRIVACY_POLICY_URL", groovy.json.JsonOutput.toJson(privacyPage))
       buildConfigField("String", "ACCOUNT_DELETION_URL", groovy.json.JsonOutput.toJson(deletionPage))
       buildConfigField("String", "GEMINI_BASE_URL", groovy.json.JsonOutput.toJson(productionGateway))
-      buildConfigField("String", "AI_POLICY", groovy.json.JsonOutput.toJson("prod-v3"))
+      buildConfigField("String", "AI_POLICY", groovy.json.JsonOutput.toJson("prod-v4"))
       if (signProduction) signingConfig = signingConfigs.getByName("productionKey")
     }
     create("staging") {
       dimension = "env"
       // APK staging bisa berdampingan dengan Nano Money biasa di HP yang sama.
       applicationIdSuffix = ".staging"
-      versionCode = 6
+      versionCode = 7
       versionNameSuffix = "-staging.6"
       buildConfigField("String", "AI_POLICY", groovy.json.JsonOutput.toJson("stage-v1"))
       buildConfigField(

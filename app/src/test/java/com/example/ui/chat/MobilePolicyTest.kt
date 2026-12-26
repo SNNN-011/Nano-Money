@@ -17,7 +17,7 @@ class MobilePolicyTest {
         .put("profile", JSONObject()
             .put("name", if (provider == "vikey") "Vikey → DeepSeek" else "DeepSeek langsung")
             .put("processing","Lokasi").put("retention","Retensi")
-            .put("training","Pelatihan").put("deletion","Penghapusan"))
+            .put("consent","Bukti izin").put("training","Pelatihan").put("deletion","Penghapusan"))
 
     @Test fun withdrawalBlocksImmediatelyAndIsScopedToTheSignedInAccount() {
         val context = org.robolectric.RuntimeEnvironment.getApplication()
@@ -45,7 +45,9 @@ class MobilePolicyTest {
     }
     @Test fun disclosureMustMatchRouteAndBeComplete() {
         val value = policy("deepseek","deepseek-flash")
-        assertEquals(listOf("Lokasi","Retensi","Pelatihan","Penghapusan"), CloudRoute.parse("u",value).notice)
+        val base = listOf("Lokasi","Retensi","Pelatihan","Penghapusan")
+        assertEquals(if (com.example.BuildConfig.FLAVOR == "production") base + "Bukti izin" else base,
+            CloudRoute.parse("u",value).notice)
         val profile = value.getJSONObject("profile")
         profile.put("name","Vikey → DeepSeek")
         assertTrue(runCatching { CloudRoute.parse("u",value) }.isFailure)
@@ -54,6 +56,14 @@ class MobilePolicyTest {
         if (com.example.BuildConfig.FLAVOR == "production") {
             value.remove("profile")
             assertTrue(runCatching { CloudRoute.parse("u",value) }.isFailure)
+        }
+    }
+    @Test fun consentNoticeIsMandatoryInProduction() {
+        if (com.example.BuildConfig.FLAVOR != "production") return
+        for (notice in listOf(null, "  ", "bad\nnotice", 90)) {
+            val data = policy("vikey","deepseek/deepseek-v4.1-flash")
+            data.getJSONObject("profile").put("consent",notice)
+            assertTrue(runCatching { CloudRoute.parse("u",data) }.isFailure)
         }
     }
     @Test fun rejectUnknownOrMismatchedDisclosure() {

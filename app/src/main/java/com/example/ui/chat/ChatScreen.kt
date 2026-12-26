@@ -757,7 +757,7 @@ private fun AiCloudConsentDialog(
                     Text("Staging 18+ · Gunakan contoh buatan saja. Permintaan memakai saldo pengelola. Jangan kirim struk asli atau kategori pribadi.", color = Ink)
                 }
                 if (com.example.BuildConfig.FLAVOR == "production") {
-                    Text("Persetujuan bersifat sukarela dan berlaku maksimal 12 bulan. Server menyimpan bukti per akun berupa versi kebijakan, waktu izin, serta waktu dan alasan berakhirnya izin. Riwayat dihapus setelah 90 hari. Bukti tidak memuat isi chat, foto atau transaksi. Cabut izin dari Chat. Jika offline, buka kembali Chat saat terhubung untuk menyinkronkan pencabutan.", color = InkMuted)
+                    Text("Persetujuan bersifat sukarela. Cabut izin dari Chat. Jika offline, buka kembali Chat saat terhubung untuk menyinkronkan pencabutan.", color = InkMuted)
                 }
                 notice.forEach { paragraph ->
                     Text(paragraph, style = MaterialTheme.typography.bodySmall, color = InkMuted)
