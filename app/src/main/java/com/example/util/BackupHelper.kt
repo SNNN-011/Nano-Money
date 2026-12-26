@@ -460,10 +460,13 @@ object BackupHelper {
             // Prefs terenkripsi: tulis lewat API supaya dienkripsi ulang dengan
             // Keystore perangkat ini (XML mentahnya tidak portabel).
             var prefsRestored = 0
+            jsonPrefs.putIfAbsent("financial_tracker_prefs", byteArrayOf())
             jsonPrefs.forEach { (name, bytes) ->
                 try {
                     val prefs = SecurePrefsHelper.getEncryptedPrefs(context, name)
-                    prefsRestored += PrefsBackupCodec.import(prefs, String(bytes, Charsets.UTF_8))
+                    prefsRestored += PrefsBackupCodec.import(
+                        prefs, String(bytes, Charsets.UTF_8), replaceLocalCategories = name == "financial_tracker_prefs"
+                    )
                 } catch (e: Exception) {
                     SecureLog.e(TAG, "Gagal memulihkan prefs terenkripsi '$name'", e)
                 }

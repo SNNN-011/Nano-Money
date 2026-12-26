@@ -50,10 +50,16 @@ sealed class ChatMessage {
 
 class ChatViewModel(
     private val application: Application,
-    private val repository: FinancialRecordRepository
+    private val repository: FinancialRecordRepository,
+    private val prefs: android.content.SharedPreferences = com.example.util.SecurePrefsHelper.getEncryptedPrefs(application, "financial_tracker_prefs"),
+    private val categoryRepository: CategoryRepository = CategoryRepository(AppDatabase.getDatabase(application).categoryDao(), prefs),
+    private val afterWrite: suspend () -> Unit = {
+        if (com.example.util.FirebaseSyncHelper.isUserSignedIn()) {
+            runCatching { com.example.util.FirebaseSyncHelper.pushPending(application) }
+        }
+    }
 ) : ViewModel() {
 
-    private val prefs = com.example.util.SecurePrefsHelper.getEncryptedPrefs(application, "financial_tracker_prefs")
     private val aiCloudConsentPrefs = com.example.util.SecurePrefsHelper.getEncryptedPrefs(application, "ai_cloud_consent_prefs")
 
     fun aiCloudProviderNames(): List<String> =
@@ -118,18 +124,6 @@ class ChatViewModel(
     )
 
     /**
-     * Kategori dibaca dari tabel Room, bukan dari string CSV di prefs.
-     *
-     * Sebelumnya tiap layar menyimpan daftarnya sendiri-sendiri di prefs, sehingga
-     * kategori yang ditambah lewat chat tidak terkirim ke cloud dan tidak muncul
-     * di perangkat lain. Sekarang semuanya lewat [CategoryRepository].
-     */
-    private val categoryRepository = CategoryRepository(
-        AppDatabase.getDatabase(application).categoryDao(),
-        prefs
-    )
-
-    /**
      * Daftar kategori yang dikirim ke AI dan dipakai untuk pencocokan.
      *
      * WAJIB [SharingStarted.Eagerly], bukan WhileSubscribed. Aliran ini dibaca
@@ -179,6 +173,10 @@ class ChatViewModel(
     private val _clarificationAttempts = MutableStateFlow(0)
     val clarificationAttempts: StateFlow<Int> = _clarificationAttempts.asStateFlow()
 
+    private val personalization = com.example.domain.LocalCategoryPreferences(prefs)
+    private var localQueue = false
+    private var originalSuggestion: ExtractionResult? = null
+
     private val _pendingConfirmation = MutableStateFlow<ExtractionResult?>(null)
     val pendingConfirmation: StateFlow<ExtractionResult?> = _pendingConfirmation.asStateFlow()
 
@@ -188,6 +186,8 @@ class ChatViewModel(
 
     fun confirmPendingTransaction() {
         val pending = _pendingConfirmation.value ?: return
+        val suggestion = originalSuggestion
+        originalSuggestion = null
         _pendingConfirmation.value = null
         
         // Add user-like message to maintain conversational flow history
@@ -196,7 +196,7 @@ class ChatViewModel(
         _messages.value = currentList
 
         viewModelScope.launch {
-            saveAndConfirmTransaction(pending, "ya")
+            saveAndConfirmTransaction(pending, "ya", suggestion)
             advanceQueue()
         }
     }
@@ -211,6 +211,7 @@ class ChatViewModel(
     }
 
     fun cancelPendingTransaction() {
+        originalSuggestion = null
         _pendingConfirmation.value = null
 
         // Konteks klarifikasi ikut dibuang: kalau tidak, pesan berikutnya masih
@@ -460,7 +461,7 @@ class ChatViewModel(
                 _pendingReceiptConfirmation.value = null
                 _messages.value += ChatMessage.UserMessage("Ya, simpan")
                 _messages.value += ChatMessage.ReceiptSaved(pending.title, records.size, pending.total)
-                pushPendingToCloud()
+                afterWrite()
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -473,12 +474,6 @@ class ChatViewModel(
                 savingReceipt = false
             }
         }
-    }
-
-    /** Dorong antrean PENDING ke Firestore setelah tulis lokal (diamkan bila gagal). */
-    private suspend fun pushPendingToCloud() {
-        if (!com.example.util.FirebaseSyncHelper.isUserSignedIn()) return
-        runCatching { com.example.util.FirebaseSyncHelper.pushPending(application) }
     }
 
     fun cancelPendingReceipt() {
@@ -626,6 +621,7 @@ class ChatViewModel(
                             }
                         }
                         else -> {
+                            localQueue = local
                             queueUserText = userText
                             queueTotal = items.size
                             _pendingQueue.value = items.drop(1)
@@ -674,7 +670,9 @@ class ChatViewModel(
     private suspend fun resolveCategory(type: String, aiCategory: String?): String =
         CategoryResolver.finalCategory(aiCategory, activeCategories(type))
 
-    private suspend fun saveAndConfirmTransaction(result: ExtractionResult, userText: String) {
+    private suspend fun saveAndConfirmTransaction(
+        result: ExtractionResult, userText: String, suggestion: ExtractionResult?
+    ) {
         val recordType = TransactionCorrector.normalizeType(result.type)
         val recordCategory = resolveCategory(recordType, result.category)
 
@@ -704,8 +702,15 @@ class ChatViewModel(
 
         // Simpan ke database
         val rowId = repository.insert(record)
+        if (rowId > 0 && suggestion != null && suggestion.category != recordCategory &&
+            TransactionCorrector.normalizeType(suggestion.type) == recordType && result.category == recordCategory) {
+            val active = categoryRepository.getByType(recordType)
+            active.firstOrNull { it.name == recordCategory }?.let { selected ->
+                personalization.learn(active, selected, suggestion.description.orEmpty())
+            }
+        }
         val savedRecord = record.copy(id = rowId.toInt())
-        pushPendingToCloud()
+        afterWrite()
 
         // Format teks konfirmasi
         val displayType = if (recordType == "income") "Pemasukan" else "Pengeluaran"
@@ -742,7 +747,6 @@ class ChatViewModel(
         position: Int = 1,
         total: Int = 1
     ) {
-        _pendingConfirmation.value = result
         
         val dateVal = result.date ?: System.currentTimeMillis()
         val tanggal = java.text.SimpleDateFormat(
@@ -756,7 +760,14 @@ class ChatViewModel(
 
         // Kategori di kartu memakai jalur yang sama dengan penyimpanan: yang
         // ditampilkan ke user harus sama dengan yang nanti tersimpan.
-        val recordCategory = resolveCategory(recordType, result.category)
+        val personal = if (localQueue) {
+            personalization.suggest(categoryRepository.getByType(recordType), recordType,
+                result.description.orEmpty(), result.notes ?: userText)
+        } else null
+        val recordCategory = personal ?: resolveCategory(recordType, result.category)
+        val displayed = result.copy(category = recordCategory)
+        originalSuggestion = if (localQueue) displayed else null
+        _pendingConfirmation.value = displayed
 
         // Model mencatat SATU transaksi per kalimat, jadi kalimat yang memuat
         // beberapa nominal tetap jadi satu catatan. Sisanya bukan urusan model:

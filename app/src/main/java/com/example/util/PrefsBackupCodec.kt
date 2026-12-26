@@ -33,10 +33,16 @@ object PrefsBackupCodec {
      * Tulis balik isi teks ke prefs. Hanya nilai yang berhasil diurai yang
      * ditulis; baris rusak dilewati. Mengembalikan jumlah entri yang ditulis.
      */
-    fun import(prefs: SharedPreferences, data: String): Int {
+    fun import(prefs: SharedPreferences, data: String, replaceLocalCategories: Boolean = false): Int {
         val entries = importMap(data)
-        if (entries.isEmpty()) return 0
+        if (entries.isEmpty() && !replaceLocalCategories) return 0
         val editor = prefs.edit()
+        if (replaceLocalCategories) {
+            // A full restore replaces the current book, even for legacy backups with no rules.
+            prefs.all.keys.filter {
+                it.startsWith("local_category_keywords:") || it.startsWith("local_category_choices:")
+            }.forEach { editor.remove(it) }
+        }
         entries.forEach { (key, value) ->
             when (value) {
                 is String -> editor.putString(key, value)

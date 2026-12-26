@@ -486,17 +486,26 @@ class FinancialTrackerViewModel(
         }
     }
 
+    private val localCategories = com.example.domain.LocalCategoryPreferences(prefs)
+
+    fun categoryKeywords(type: String, name: String): String {
+        val categories = if (type == "income") incomeCategoryEntities else expenseCategoryEntities
+        return categories.value.firstOrNull { it.name == name }?.let { localCategories.keywords(it.id) }.orEmpty()
+    }
+
     /**
      * Menambah kategori. Hasil nyata dikembalikan (bukan selalu `true`) supaya
      * dialog bisa menampilkan kegagalan, mis. duplikat beda huruf besar-kecil.
      */
-    suspend fun addCategory(type: String, category: String): Boolean {
+    suspend fun addCategory(type: String, category: String, keywords: String = ""): Boolean {
         val (_, cleanName) = com.example.ui.util.CategoryIconMapper.extractEmojiAndLabel(category.trim())
         val trimmed = cleanName.ifBlank { category.trim() }.trim()
         if (trimmed.isEmpty()) return false
         return withContext(Dispatchers.IO) {
-            val added = categoryRepository.add(type, trimmed) != null
-            if (added) {
+            val created = categoryRepository.add(type, trimmed)
+            val added = created != null
+            if (created != null) {
+                localCategories.setKeywords(created.id, keywords)
                 pushPendingToCloud()
                 uiEvent.emit(UiEvent.ShowToast("Kategori \"$trimmed\" ditambahkan."))
             }
@@ -512,17 +521,19 @@ class FinancialTrackerViewModel(
     suspend fun deleteCategory(type: String, category: String): Boolean {
         val trimmed = category.trim()
         return try {
-            val ok = appDb.withTransaction {
-                val existing = categoryRepository.findByName(type, trimmed) ?: return@withTransaction false
-                if (!categoryRepository.softDelete(existing.id)) return@withTransaction false
+            val deletedId = appDb.withTransaction {
+                val existing = categoryRepository.findByName(type, trimmed) ?: return@withTransaction null
+                if (!categoryRepository.softDelete(existing.id)) return@withTransaction null
 
                 val fallback = categoryRepository.findByName(type, FALLBACK_CATEGORY_NAME)
                     ?: categoryRepository.add(type, FALLBACK_CATEGORY_NAME)
                 if (fallback != null) categoryCascade.applyMove(existing.id, fallback)
                 categoryBudgetRepository.setLimit(existing.id, 0L)
-                true
+                existing.id
             }
-            if (ok) {
+            val ok = deletedId != null
+            if (deletedId != null) {
+                localCategories.forget(deletedId)
                 if (formCategory.value == trimmed) {
                     val replacement = categoryRepository.getByType(type).firstOrNull()
                     if (replacement != null) formCategory.value = replacement.name
@@ -548,20 +559,24 @@ class FinancialTrackerViewModel(
      * dijalankan dalam satu transaksi Room supaya gagal di tengah tidak
      * meninggalkan nama kategori baru dengan transaksi yang masih nama lama.
      */
-    suspend fun renameCategory(type: String, currentName: String, newName: String): Boolean {
+    suspend fun renameCategory(type: String, currentName: String, newName: String, keywords: String? = null): Boolean {
         val trimmed = newName.trim()
         if (trimmed.isEmpty()) return false
 
         return try {
-            val renamed = appDb.withTransaction {
+            val renamedId = appDb.withTransaction {
                 val existing = categoryRepository.findByName(type, currentName.trim())
-                    ?: return@withTransaction false
-                if (!categoryRepository.rename(existing.id, trimmed)) return@withTransaction false
+                    ?: return@withTransaction null
+                if (existing.name == trimmed) return@withTransaction existing.id
+                if (!categoryRepository.rename(existing.id, trimmed)) return@withTransaction null
 
                 categoryCascade.applyRename(existing, trimmed)
-                true
+                existing.id
             }
-            if (renamed) {
+            val renamed = renamedId != null
+            if (renamedId != null) {
+                if (keywords != null) localCategories.setKeywords(renamedId, keywords)
+                if (currentName == trimmed) return true
                 if (formCategory.value == currentName.trim()) formCategory.value = trimmed
                 pushPendingToCloud()
             }
