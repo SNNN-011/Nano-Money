@@ -237,6 +237,10 @@ class ChatViewModel(
         if (mode == cfg.ENGINE_CLOUD && !isAiCloudAvailable()) return
         if (mode != cfg.ENGINE_CLOUD && mode != cfg.ENGINE_LOCAL) return
         prefs.edit().putString(cfg.PREF_ENGINE, mode).apply()
+        if (mode != _engineMode.value) {
+            _pendingClarificationContext.value = null
+            _clarificationAttempts.value = 0
+        }
         _engineMode.value = mode
         if (mode == cfg.ENGINE_CLOUD) viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { localEngine.close() }
     }
@@ -539,7 +543,13 @@ class ChatViewModel(
 
         aiJob = viewModelScope.launch {
             try {
+            val local = _engineMode.value == com.example.ui.config.LocalAiConfig.ENGINE_LOCAL
             val pendingContext = _pendingClarificationContext.value
+            if (local) {
+                // A pending amount belongs only to the immediately preceding local request.
+                _pendingClarificationContext.value = null
+                _clarificationAttempts.value = 0
+            }
 
             if (_engineMode.value != com.example.ui.config.LocalAiConfig.ENGINE_LOCAL && !hasAiCloudConsent()) {
                 removeTypingIndicator()
@@ -612,7 +622,7 @@ class ChatViewModel(
                                 addAiMessage("Sepertinya aku kesulitan memahami transaksi ini. Coba catat manual lewat tab 'Transaksi Baru'.")
                             } else {
                                 addAiMessage(result.pertanyaan ?: "Bisa tolong jelaskan kembali transaksimu?")
-                                _pendingClarificationContext.value = pendingContext ?: userText
+                                _pendingClarificationContext.value = if (local) userText else pendingContext ?: userText
                             }
                         }
                         else -> {

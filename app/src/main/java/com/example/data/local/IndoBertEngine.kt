@@ -88,18 +88,25 @@ internal class IndoBertEngine(private val context: Context, private val updates:
     suspend fun parse(text: String, pending: String?): RequestResult<List<ExtractionResult>> =
         withContext(Dispatchers.Default) {
             fun reply(result: ExtractionResult) = RequestResult.Success(listOf(result))
-            val message = if (pending != null && Rupiah.parse(text)?.masked?.trim() == "[MASK]") "$pending $text" else text
             try {
+                val message = LocalTransactionIntent.resolve(text, pending)
+                if (LocalTransactionIntent.ignore(message)) {
+                    return@withContext reply(ExtractionResult(error = "bukan_transaksi"))
+                }
                 val transaction = Rupiah.parse(message)
                 val parts = if (transaction != null) listOf(message) else message.split(
                     Regex("""(?i)\s+(?:dan|lalu|terus)\s+|;\s*|,\s+(?!\d)|\n+""")
                 )
-                if (parts.size == 1 && transaction == null && message.none(Char::isDigit)) {
+                if (transaction == null && message.none(Char::isDigit)) {
+                    if (!LocalTransactionIntent.needsAmount(message)) {
+                        return@withContext reply(ExtractionResult(error = "bukan_transaksi"))
+                    }
                     return@withContext reply(ExtractionResult(error = "klarifikasi", pertanyaan = "Berapa nominal transaksinya?"))
                 }
                 if (parts.size > 8) return@withContext reply(ExtractionResult(error = "pisahkan"))
                 val results = mutableListOf<ExtractionResult>()
                 for (part in parts) {
+                    if (LocalTransactionIntent.ignore(part)) return@withContext reply(ExtractionResult(error = "pisahkan"))
                     val money = Rupiah.parse(part) ?: return@withContext reply(ExtractionResult(error = "pisahkan"))
                     val input = codec.encode(money) ?: return@withContext reply(ExtractionResult(error = "pisahkan"))
                     val tx = predict(input) ?: return@withContext reply(ExtractionResult(error = "bukan_transaksi"))
