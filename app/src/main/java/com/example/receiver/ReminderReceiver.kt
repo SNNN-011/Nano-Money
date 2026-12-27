@@ -6,7 +6,6 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import androidx.core.app.NotificationCompat
 import com.example.MainActivity
 import com.example.util.NotificationScheduler
@@ -27,25 +26,19 @@ class ReminderReceiver : BroadcastReceiver() {
         val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val channelId = "daily_financial_reminder"
         
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                channelId,
-                "Pengingat Harian Keuangan",
-                NotificationManager.IMPORTANCE_DEFAULT
-            ).apply {
-                description = "Mengingatkan untuk mencatat pemasukan dan pengeluaran harian Anda."
-            }
-            notificationManager.createNotificationChannel(channel)
+        val channel = NotificationChannel(
+            channelId,
+            "Pengingat Harian Keuangan",
+            NotificationManager.IMPORTANCE_DEFAULT
+        ).apply {
+            description = "Mengingatkan untuk mencatat pemasukan dan pengeluaran harian Anda."
         }
+        notificationManager.createNotificationChannel(channel)
         
         val clickIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
         }
-        val pendingIntentFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        } else {
-            PendingIntent.FLAG_UPDATE_CURRENT
-        }
+        val pendingIntentFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         val pendingIntent = PendingIntent.getActivity(context, 0, clickIntent, pendingIntentFlags)
         
         val notification = NotificationCompat.Builder(context, channelId)

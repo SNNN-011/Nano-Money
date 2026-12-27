@@ -55,6 +55,7 @@ internal fun BerandaTabContent(
     onSetBudgetClick: () -> Unit,
     onDeleteBudgetClick: () -> Unit,
     filteredRecords: List<FinancialRecord>,
+    onLoadMore: (Int) -> Unit = {},
     filterType: String,
     sortByNewest: Boolean,
     searchQuery: String,
@@ -189,6 +190,9 @@ internal fun BerandaTabContent(
                                     key = { _, record -> record.id },
                                     contentType = { _, _ -> "transaction" }
                                 ) { index, record ->
+                                    if (searchQuery.isBlank() && index == filteredRecords.lastIndex) {
+                                        LaunchedEffect(filteredRecords.size) { onLoadMore(filteredRecords.size) }
+                                    }
                                     DashboardTransactionRow(
                                         record = record,
                                         categoryNameById = categoryNameById,
@@ -211,7 +215,7 @@ internal fun BerandaTabContent(
             // bisa tinggal setinggi satu-dua baris. Semua transaksi jadi item dalam satu
             // LazyColumn supaya halaman bisa digulir utuh.
             val listState = rememberLazyListState()
-            LaunchedEffect(filteredRecords) {
+            LaunchedEffect(searchQuery, filterType, sortByNewest, filteredRecords.firstOrNull()?.id) {
                 if (filteredRecords.isNotEmpty()) listState.scrollToItem(0)
             }
 
@@ -354,6 +358,9 @@ internal fun BerandaTabContent(
                         key = { _, record -> record.id },
                         contentType = { _, _ -> "transaction" }
                     ) { index, record ->
+                        if (searchQuery.isBlank() && index == filteredRecords.lastIndex) {
+                            LaunchedEffect(filteredRecords.size) { onLoadMore(filteredRecords.size) }
+                        }
                         val date = FormatUtils.formatDate(record.date)
                         if (index == 0 || date != FormatUtils.formatDate(filteredRecords[index - 1].date)) {
                             Text(date, color = InkMuted, style = MaterialTheme.typography.bodySmall,

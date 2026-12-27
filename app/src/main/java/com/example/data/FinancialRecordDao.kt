@@ -13,6 +13,18 @@ import java.time.ZoneId
 
 @Dao
 interface FinancialRecordDao {
+    @Query("SELECT * FROM financial_records WHERE isDeleted=0 AND date>=:start AND date<:end ORDER BY date, id")
+    suspend fun reportRows(start: Long, end: Long): List<FinancialRecord>
+
+    @Query("SELECT * FROM financial_records WHERE isDeleted=0 AND (:type IS NULL OR type=:type) ORDER BY date DESC, id DESC LIMIT :limit")
+    fun newest(type: String?, limit: Int): Flow<List<FinancialRecord>>
+
+    @Query("SELECT * FROM financial_records WHERE isDeleted=0 AND (:type IS NULL OR type=:type) ORDER BY date ASC, id ASC LIMIT :limit")
+    fun oldest(type: String?, limit: Int): Flow<List<FinancialRecord>>
+
+    @Query("SELECT COUNT(*) FROM financial_records WHERE isDeleted=1 AND syncStatus != 2")
+    fun trashCount(): Flow<Int>
+
     @Query("SELECT * FROM financial_records WHERE isDeleted = 0 ORDER BY date DESC")
     fun getAllRecords(): Flow<List<FinancialRecord>>
 
@@ -24,14 +36,14 @@ interface FinancialRecordDao {
     fun getDeletedRecords(): Flow<List<FinancialRecord>>
 
     // Kembalikan record dari sampah ke daftar utama (perubahan lokal -> PENDING).
-    @Query("UPDATE financial_records SET isDeleted = 0, updatedAt = :now, syncStatus = 1 WHERE syncStatus != 2 AND id IN (:ids)")
+    @Query("UPDATE financial_records SET isDeleted = 0, updatedAt = MAX(:now, updatedAt + 1), syncStatus = 1 WHERE syncStatus != 2 AND id IN (:ids)")
     suspend fun restoreRecords(ids: List<Int>, now: Long)
 
     @Query("DELETE FROM financial_records WHERE isDeleted = 1")
     suspend fun deleteLocalTrash()
 
     // Keep a durable marker until Firestore confirms the permanent delete.
-    @Query("UPDATE financial_records SET syncStatus = 2, updatedAt = :now WHERE isDeleted = 1")
+    @Query("UPDATE financial_records SET syncStatus = 2, updatedAt = MAX(:now, updatedAt + 1) WHERE isDeleted = 1")
     suspend fun markDeletedRecordsForPurge(now: Long)
 
     @Query("SELECT * FROM financial_records WHERE syncStatus = 2")
@@ -73,8 +85,29 @@ interface FinancialRecordDao {
     @Update
     suspend fun updateRecord(record: FinancialRecord)
 
+    // Only change deletion metadata. A stale list item must never overwrite newer content.
+    @Query("""
+        UPDATE financial_records SET isDeleted=1, syncStatus=1,
+            updatedAt=MAX(:now, updatedAt+1),
+            syncKey=CASE WHEN syncKey='' THEN :newKey ELSE syncKey END
+        WHERE id=:id AND isDeleted=0 AND syncStatus!=2 AND (:expectedKey='' OR syncKey=:expectedKey)
+    """)
+    suspend fun moveToTrash(id: Int, expectedKey: String, newKey: String, now: Long): Int
+
+    @Query("""
+        UPDATE financial_records SET description=:description, amount=:amount, type=:type,
+            category=:category, categoryId=:categoryId, date=:date, notes=:notes,
+            updatedAt=MAX(:now, updatedAt+1), syncStatus=1,
+            syncKey=CASE WHEN syncKey='' THEN :newKey ELSE syncKey END
+        WHERE id=:id AND isDeleted=0 AND syncStatus!=2 AND syncKey=:expectedKey AND updatedAt=:expectedRevision
+    """)
+    suspend fun editFields(
+        id: Int, expectedKey: String, expectedRevision: Long, newKey: String, now: Long, description: String,
+        amount: Long, type: String, category: String, categoryId: String, date: Long, notes: String
+    ): Int
+
     // Hapus semua transaksi yang masih aktif (tidak termasuk isi Sampah).
-    @Query("UPDATE financial_records SET isDeleted = 1, updatedAt = :now, syncStatus = 1 WHERE isDeleted = 0")
+    @Query("UPDATE financial_records SET isDeleted = 1, updatedAt = MAX(:now, updatedAt + 1), syncStatus = 1 WHERE isDeleted = 0")
     suspend fun softDeleteAllActiveRecords(now: Long)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -94,7 +127,7 @@ interface FinancialRecordDao {
     @Query("SELECT * FROM financial_records WHERE syncStatus = 1")
     suspend fun getPendingSync(): List<FinancialRecord>
 
-    @Query("UPDATE financial_records SET syncStatus = 0 WHERE syncKey IN (:syncKeys)")
+    @Query("UPDATE financial_records SET syncStatus = 0 WHERE syncStatus = 1 AND syncKey IN (:syncKeys)")
     suspend fun markSynced(syncKeys: List<String>)
 
     /**
@@ -102,7 +135,7 @@ interface FinancialRecordDao {
      * Kalau user mengedit di tengah push, updatedAt sudah bergerak dan baris tetap
      * PENDING supaya edit barunya ikut terkirim di push berikutnya.
      */
-    @Query("UPDATE financial_records SET syncStatus = 0 WHERE syncKey = :syncKey AND updatedAt = :pushedUpdatedAt")
+    @Query("UPDATE financial_records SET syncStatus = 0 WHERE syncStatus = 1 AND syncKey = :syncKey AND updatedAt = :pushedUpdatedAt")
     suspend fun markSyncedIfUnchanged(syncKey: String, pushedUpdatedAt: Long)
 
     /** Ganti akun (K5): kosongkan tabel; hanya isi yang dibuang, bukan skema/DB-nya. */
@@ -110,7 +143,7 @@ interface FinancialRecordDao {
     suspend fun deleteAllHard()
 
     /** Restore backup: seluruh baris dianggap perubahan terbaru (menang atas versi cloud). */
-    @Query("UPDATE financial_records SET syncStatus = 1, updatedAt = :now WHERE syncStatus != 2")
+    @Query("UPDATE financial_records SET syncStatus = 1, updatedAt = MAX(:now, updatedAt + 1) WHERE syncStatus != 2")
     suspend fun markAllPendingForRestore(now: Long)
 
     /**
@@ -121,7 +154,7 @@ interface FinancialRecordDao {
      */
     @Query(
         "UPDATE financial_records SET category = :newName, categoryId = :categoryId, " +
-            "updatedAt = :now, syncStatus = 1 " +
+            "updatedAt = MAX(:now, updatedAt + 1), syncStatus = 1 " +
             "WHERE isDeleted = 0 AND (categoryId = :categoryId OR " +
             "(categoryId = '' AND type = :type AND category = :oldName COLLATE NOCASE))"
     )
@@ -146,8 +179,8 @@ interface FinancialRecordDao {
     @Query(
         "UPDATE financial_records SET " +
             "category = (SELECT c.name FROM categories c WHERE c.id = :legacyId AND c.isDeleted = 0 LIMIT 1), " +
-            "categoryId = :legacyId, updatedAt = :now, syncStatus = 1 " +
-            "WHERE type = :type AND category = :oldName COLLATE NOCASE " +
+            "categoryId = :legacyId, updatedAt = MAX(:now, updatedAt + 1), syncStatus = 1 " +
+            "WHERE syncStatus != 2 AND type = :type AND category = :oldName COLLATE NOCASE " +
             "AND (categoryId = '' OR categoryId = :legacyId) AND EXISTS (" +
             "SELECT 1 FROM categories c WHERE c.id = :legacyId AND c.isDeleted = 0) " +
             "AND (categoryId = '' OR category <> (" +
@@ -163,7 +196,7 @@ interface FinancialRecordDao {
     /** Kategori dihapus: transaksinya pindah ke kategori pengganti (Lainnya). */
     @Query(
         "UPDATE financial_records SET categoryId = :newCategoryId, category = :newName, " +
-            "updatedAt = :now, syncStatus = 1 WHERE categoryId = :oldCategoryId AND isDeleted = 0"
+            "updatedAt = MAX(:now, updatedAt + 1), syncStatus = 1 WHERE categoryId = :oldCategoryId AND isDeleted = 0"
     )
     suspend fun moveRecordsToCategory(
         oldCategoryId: String,

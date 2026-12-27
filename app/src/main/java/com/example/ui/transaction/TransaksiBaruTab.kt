@@ -13,6 +13,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -51,7 +53,7 @@ fun TransaksiBaruTabContent(
     onNotesChanged: (String) -> Unit,
     onSaveSuccess: () -> Unit,
     onReset: () -> Unit,
-    onSaveRecord: () -> Boolean,
+    onSaveRecord: suspend () -> Boolean,
     modifier: Modifier = Modifier
 ) {
     // Skala tipe editorial dipasang untuk tab ini, sama seperti tab Dashboard
@@ -59,10 +61,9 @@ fun TransaksiBaruTabContent(
     // bisa dipindah ke MyApplicationTheme.
     MaterialTheme(typography = EditorialTypography) {
 
-        val saveRecord: () -> Boolean = {
-            val saved = onSaveRecord()
-            if (saved) onSaveSuccess()
-            saved
+        val scope = rememberCoroutineScope()
+        val saveRecord: () -> Unit = {
+            scope.launch { if (onSaveRecord()) onSaveSuccess() }
         }
 
         Column(

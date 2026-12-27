@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -101,10 +102,8 @@ private val YearsMonthsSaver = listSaver<List<java.time.YearMonth>, Int>(
 @Composable
 internal fun FinancialTrackerScreen(
     application: Application,
-    showStartupSplash: Boolean = true,
     viewModel: FinancialTrackerViewModel = viewModel(factory = FinancialTrackerViewModel.provideFactory(application)),
     calendarViewModel: CalendarViewModel = viewModel(factory = CalendarViewModel.provideFactory(application)),
-    chatViewModel: ChatViewModel = viewModel(factory = ChatViewModel.provideFactory(application)),
     analysisViewModel: AnalysisViewModel = viewModel(factory = AnalysisViewModel.provideFactory(application)),
     onboardingController: OnboardingController? = null,
     onOnboardingReplay: (() -> Unit)? = null,
@@ -113,70 +112,58 @@ internal fun FinancialTrackerScreen(
     onOnboardingFinish: (OnboardingOutcome, Boolean) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
+    val activityOwner = checkNotNull(androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner.current)
     val clipboardManager = LocalClipboardManager.current
     val focusManager = LocalFocusManager.current
 
     // Observe flows from ViewModel
-    val totals by viewModel.dashboardTotals.collectAsState()
-    val month by viewModel.monthTotals.collectAsState()
-    val rows by viewModel.dashboardRows.collectAsState()
+    val totals by viewModel.dashboardTotals.collectAsStateWithLifecycle()
+    val month by viewModel.monthTotals.collectAsStateWithLifecycle()
+    val rows by viewModel.dashboardRows.collectAsStateWithLifecycle()
     val loaded = totals != null && month != null && rows != null
+    androidx.activity.compose.ReportDrawnWhen { loaded }
     val started = remember { android.os.SystemClock.elapsedRealtime() }
     LaunchedEffect(loaded) {
         if (loaded) com.example.util.SecureLog.i(
             "Dashboard", "Data siap dalam ${android.os.SystemClock.elapsedRealtime() - started} ms"
         )
     }
-    val allRecords by viewModel.allRecords.collectAsState()
-    val availableMonths = remember(allRecords) {
-        if (allRecords.isEmpty()) {
-            listOf(java.time.YearMonth.now())
-        } else {
-            allRecords.map { record ->
-                val date = java.time.Instant.ofEpochMilli(record.date)
-                    .atZone(java.time.ZoneId.systemDefault())
-                    .toLocalDate()
-                java.time.YearMonth.of(date.year, date.monthValue)
-            }.distinct().sortedDescending()
-        }
-    }
-    val filterType by viewModel.filterType.collectAsState()
-    val sortByNewest by viewModel.sortByNewest.collectAsState()
-    val searchQuery by viewModel.searchQuery.collectAsState()
-    val filterState by viewModel.filterState.collectAsState()
+    val filterType by viewModel.filterType.collectAsStateWithLifecycle()
+    val sortByNewest by viewModel.sortByNewest.collectAsStateWithLifecycle()
+    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val filterState by viewModel.filterState.collectAsStateWithLifecycle()
 
-    val recurringTransactions by viewModel.recurringTransactions.collectAsState()
+    val recurringTransactions by viewModel.recurringTransactions.collectAsStateWithLifecycle()
 
     // Form states
-    val formDescription by viewModel.formDescription.collectAsState()
-    val formAmount by viewModel.formAmount.collectAsState()
-    val formType by viewModel.formType.collectAsState()
-    val formCategory by viewModel.formCategory.collectAsState()
-    val formDate by viewModel.formDate.collectAsState()
-    val formNotes by viewModel.formNotes.collectAsState()
+    val formDescription by viewModel.formDescription.collectAsStateWithLifecycle()
+    val formAmount by viewModel.formAmount.collectAsStateWithLifecycle()
+    val formType by viewModel.formType.collectAsStateWithLifecycle()
+    val formCategory by viewModel.formCategory.collectAsStateWithLifecycle()
+    val formDate by viewModel.formDate.collectAsStateWithLifecycle()
+    val formNotes by viewModel.formNotes.collectAsStateWithLifecycle()
 
     // Errors
-    val descriptionError by viewModel.descriptionError.collectAsState()
-    val amountError by viewModel.amountError.collectAsState()
-    val dateError by viewModel.dateError.collectAsState()
+    val descriptionError by viewModel.descriptionError.collectAsStateWithLifecycle()
+    val amountError by viewModel.amountError.collectAsStateWithLifecycle()
+    val dateError by viewModel.dateError.collectAsStateWithLifecycle()
 
-    val incomeCategoriesState by viewModel.incomeCategories.collectAsState()
-    val expenseCategoriesState by viewModel.expenseCategories.collectAsState()
-    val expenseCategoryEntitiesState by viewModel.expenseCategoryEntities.collectAsState()
-    val categoryNameByIdState by viewModel.categoryNameById.collectAsState()
-    val isBalanceVisible by viewModel.isBalanceVisible.collectAsState()
+    val incomeCategoriesState by viewModel.incomeCategories.collectAsStateWithLifecycle()
+    val expenseCategoriesState by viewModel.expenseCategories.collectAsStateWithLifecycle()
+    val expenseCategoryEntitiesState by viewModel.expenseCategoryEntities.collectAsStateWithLifecycle()
+    val categoryNameByIdState by viewModel.categoryNameById.collectAsStateWithLifecycle()
+    val isBalanceVisible by viewModel.isBalanceVisible.collectAsStateWithLifecycle()
 
-    val monthlyBudgetLimit by viewModel.monthlyBudgetLimit.collectAsState()
-    val monthlySpendingTotal by viewModel.monthlySpendingTotal.collectAsState()
-    val selectedBudgetOffset by viewModel.selectedBudgetOffset.collectAsState()
-    val categoryBudgets by viewModel.categoryBudgets.collectAsState()
-    val categorySpending by viewModel.categorySpending.collectAsState()
-    val editingRecordId by viewModel.editingRecordId.collectAsState()
-    val categoryRecordCounts by viewModel.categoryRecordCounts.collectAsState()
+    val monthlyBudgetLimit by viewModel.monthlyBudgetLimit.collectAsStateWithLifecycle()
+    val selectedBudgetOffset by viewModel.selectedBudgetOffset.collectAsStateWithLifecycle()
+    val categoryBudgets by viewModel.categoryBudgets.collectAsStateWithLifecycle()
+    val categorySpending = if (categoryBudgets.isNotEmpty())
+        viewModel.categorySpending.collectAsStateWithLifecycle().value else emptyMap()
+    val editingRecordId by viewModel.editingRecordId.collectAsStateWithLifecycle()
 
-    val welcomeMessage by com.example.util.RemoteConfigHelper.welcomeMessage.collectAsState()
-    val welcomeMessageColor by com.example.util.RemoteConfigHelper.welcomeMessageColor.collectAsState()
-    val showNewFeature by com.example.util.RemoteConfigHelper.showNewFeature.collectAsState()
+    val welcomeMessage by com.example.util.RemoteConfigHelper.welcomeMessage.collectAsStateWithLifecycle()
+    val welcomeMessageColor by com.example.util.RemoteConfigHelper.welcomeMessageColor.collectAsStateWithLifecycle()
+    val showNewFeature by com.example.util.RemoteConfigHelper.showNewFeature.collectAsStateWithLifecycle()
 
     var showBudgetDialog by rememberSaveable { mutableStateOf(false) }
     var showDeleteBudgetDialog by rememberSaveable { mutableStateOf(false) }
@@ -210,22 +197,6 @@ internal fun FinancialTrackerScreen(
         }
     }
 
-    // Sync CalendarMonth to AnalysisViewModel
-    LaunchedEffect(calendarViewModel.currentMonthYear) {
-        calendarViewModel.currentMonthYear.collect { ym ->
-            analysisViewModel.setCalendarMonth(ym)
-        }
-    }
-
-    // Startup Screen State
-    var isLaunching by remember { mutableStateOf(showStartupSplash) }
-    LaunchedEffect(Unit) {
-        if (showStartupSplash) {
-            kotlinx.coroutines.delay(2200)
-        }
-        isLaunching = false
-    }
-
     // Interactive Date Picker state
     var showDatePickerDialog by rememberSaveable { mutableStateOf(false) }
 
@@ -243,7 +214,7 @@ internal fun FinancialTrackerScreen(
     val saveAnchor = remember { OnboardingAnchor() }
     val recurringAnchor = remember { OnboardingAnchor() }
     val seedDataAnchor = remember { OnboardingAnchor() }
-    val tourSession = onboardingController?.session?.takeIf { onboardingGateReady() && !isLaunching }
+    val tourSession = onboardingController?.session?.takeIf { onboardingGateReady() }
     val tourActive = tourSession != null
     val skipTour: () -> Unit = { onboardingController?.skip(onOnboardingFinish) }
     val nextTour: () -> Unit = { onboardingController?.next(onOnboardingFinish) }
@@ -259,7 +230,7 @@ internal fun FinancialTrackerScreen(
             showDeleteAllDialog || showDatePickerDialog || recordToDelete != null ||
             pendingImportCsv != null || (alertTitle != null && alertMessage != null) ||
             recurringDialogOpen.value || recurringInfoDialogOpen.value
-        return loaded && latestGateReady() && latestAutoStart() && !isLaunching && !trackerDialogOpen &&
+        return loaded && latestGateReady() && latestAutoStart() && !trackerDialogOpen &&
             onDashboard && windowInfo.isWindowFocused && onboardingController?.autoStartClaimed == false
     }
     val mayStartTour = canStartTour(dashboardReady)
@@ -331,7 +302,7 @@ internal fun FinancialTrackerScreen(
                     // Open, write and close in a single IO scope, even on cancellation.
                     val saved = withContext(Dispatchers.IO) {
                         context.contentResolver.openOutputStream(uri)?.use { stream ->
-                            viewModel.generatePdfReport(context, stream, monthsSnapshot)
+                            viewModel.generatePdfReport(stream, monthsSnapshot)
                             true
                         } ?: false
                     }
@@ -353,15 +324,12 @@ internal fun FinancialTrackerScreen(
         if (uri != null) {
             exportScope.launch {
                 try {
-                    // Susun CSV dan tulis file di IO agar UI tidak freeze.
-                    val csvString = withContext(Dispatchers.IO) {
-                        viewModel.getExportCsvString(monthsToExport)
-                    }
+                    val monthsSnapshot = monthsToExport
                     // openOutputStream bisa null untuk sebagian provider — jangan
                     // tampilkan toast sukses kalau file tidak pernah dibuat.
                     val saved = withContext(Dispatchers.IO) {
                         context.contentResolver.openOutputStream(uri)?.use { outputStream ->
-                            outputStream.write(csvString.toByteArray())
+                            viewModel.writeCsv(outputStream, monthsSnapshot)
                             true
                         } ?: false
                     }
@@ -395,17 +363,7 @@ internal fun FinancialTrackerScreen(
                     pendingImportCsv = withContext(Dispatchers.IO) {
                         val input = requireNotNull(context.contentResolver.openInputStream(uri)) { "File CSV tidak dapat dibaca." }
                         input.use {
-                            val bytes = java.io.ByteArrayOutputStream()
-                            val buffer = ByteArray(8192)
-                            while (true) {
-                                val count = it.read(buffer)
-                                if (count == -1) break
-                                require(bytes.size().toLong() + count <= IMPORT_CSV_MAX_BYTES) {
-                                    "Ukuran file melebihi 20 MB."
-                                }
-                                bytes.write(buffer, 0, count)
-                            }
-                            com.example.domain.CsvImportUseCase().parseCsvString(bytes.toString("UTF-8"))
+                            com.example.domain.CsvImportUseCase().parseStream(it, IMPORT_CSV_MAX_BYTES)
                         }
                     }
                 } catch (e: Exception) {
@@ -451,7 +409,7 @@ internal fun FinancialTrackerScreen(
 
     if (showDeleteAllDialog) {
         com.example.ui.export.DeleteAllRecordsDialog(
-            activeCount = allRecords.size,
+            activeCount = totals?.activeCount ?: 0,
             onConfirm = { viewModel.deleteAllRecords() },
             onDismiss = { showDeleteAllDialog = false }
         )
@@ -462,7 +420,7 @@ internal fun FinancialTrackerScreen(
     if (!tourActive && pendingImportData != null) {
         ImportCsvConfirmDialog(
             rowCount = pendingImportData.size,
-            activeCount = allRecords.size,
+            activeCount = totals?.activeCount ?: 0,
             onMerge = {
                 viewModel.importCsvRecords(pendingImportData, ImportMode.MERGE)
                 pendingImportCsv = null
@@ -486,7 +444,7 @@ internal fun FinancialTrackerScreen(
             onRenameCategory = { oldName, newName, words ->
                 viewModel.renameCategory(formType, oldName, newName, words)
             },
-            categoryRecordCounts = categoryRecordCounts,
+            categoryRecordCounts = viewModel.categoryRecordCounts.collectAsStateWithLifecycle().value,
             onDismissRequest = { showCategoryDialog = false }
         )
     }
@@ -782,7 +740,7 @@ internal fun FinancialTrackerScreen(
                             totalIncome = monthly.income,
                             totalExpense = monthly.expense,
                             currentBalance = balance.balance,
-                            monthlySpendingTotal = monthlySpendingTotal,
+                            monthlySpendingTotal = monthly.expense,
                             monthlyBudgetLimit = monthlyBudgetLimit,
                             categoryBudgets = categoryBudgets,
                             categoryNameById = categoryNameByIdState,
@@ -794,6 +752,7 @@ internal fun FinancialTrackerScreen(
                             onSetBudgetClick = { showBudgetDialog = true },
                             onDeleteBudgetClick = { showDeleteBudgetDialog = true },
                             filteredRecords = records,
+                            onLoadMore = viewModel::loadMore,
                             filterType = filterType,
                             sortByNewest = sortByNewest,
                             searchQuery = searchQuery,
@@ -902,14 +861,18 @@ internal fun FinancialTrackerScreen(
                     }
 
                     composable(TrackerTab.CHAT.name) {
-                        ChatScreen(viewModel = chatViewModel)
+                        // Scope to the activity so messages survive switching tabs.
+                        ChatScreen(viewModel = viewModel<ChatViewModel>(
+                            viewModelStoreOwner = activityOwner,
+                            factory = ChatViewModel.provideFactory(application)
+                        ))
                     }
 
                     composable(TrackerTab.EKSPOR_IMPOR.name) {
                         EksporImporTabContent(
                             page = simpanPage,
                             onPageChanged = { simpanPage = it },
-                            availableMonths = availableMonths,
+                            availableMonths = viewModel.availableMonths.collectAsStateWithLifecycle().value,
                             onImportCsvFile = {
                                 try {
                                     importCsvLauncher.launch(arrayOf("text/comma-separated-values", "text/csv", "application/octet-stream", "text/plain"))
@@ -937,7 +900,9 @@ internal fun FinancialTrackerScreen(
                                     Toast.makeText(context, "Gagal memulai pembuat berkas PDF.", Toast.LENGTH_SHORT).show()
                                 }
                             },
-                            deletedRecords = viewModel.deletedRecords.collectAsState().value,
+                            deletedCount = viewModel.trashCount.collectAsStateWithLifecycle().value,
+                        deletedRecords = if (simpanPage == SimpanPage.TRASH)
+                            viewModel.deletedRecords.collectAsStateWithLifecycle().value else emptyList(),
                             onRestoreRecord = { viewModel.restoreFromTrash(it) },
                             onRestoreAllRecords = { viewModel.restoreAllFromTrash() },
                             onEmptyTrash = { viewModel.emptyTrash() },
@@ -962,8 +927,7 @@ internal fun FinancialTrackerScreen(
             )
         }
 
-        // Startup splash / launcher screen overlay
-        StartupScreen(visible = isLaunching)
+
     }
 
     // Ganti perilaku Back hanya selama tur; NavHost/dialog tetap menangani jalur normal.

@@ -25,7 +25,7 @@ class CategoryBudgetRepository(private val dao: CategoryBudgetDao) {
 
         if (existing == null) {
             if (removed) return
-            dao.upsert(
+            dao.writePending(
                 CategoryBudget(
                     categoryId = categoryId,
                     budgetLimit = limit,
@@ -38,7 +38,7 @@ class CategoryBudgetRepository(private val dao: CategoryBudgetDao) {
             return
         }
 
-        dao.upsert(
+        dao.writePending(
             existing.copy(
                 budgetLimit = if (removed) 0L else limit,
                 isDeleted = removed,

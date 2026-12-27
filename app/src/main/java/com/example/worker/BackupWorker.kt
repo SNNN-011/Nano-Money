@@ -5,12 +5,12 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import com.example.util.SecureLog
 import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.example.MainActivity
+import com.example.util.AutoBackupConsent
 import com.example.util.BackupHelper
 import com.example.util.GoogleDriveHelper
 
@@ -31,8 +31,21 @@ class BackupWorker(
         val context = applicationContext
         val securityPrefs = com.example.util.SecurePrefsHelper.getEncryptedPrefs(context, "app_security_prefs")
         // Check the same opt-in as the UI, including jobs already queued at opt-out.
-        if (!securityPrefs.getBoolean("auto_backup_enabled", false)) return Result.success()
+        val owner = AutoBackupConsent.owner(context, securityPrefs) ?: return Result.success()
         val now = System.currentTimeMillis()
+        // Do not build a full snapshot when no encrypted upload is possible.
+        if (GoogleDriveHelper.getConnectedDriveAccount(context) == null) {
+            securityPrefs.edit()
+                .putString("last_auto_backup_drive_status", "Tidak Aktif (Google Drive belum terhubung)")
+                .putLong("last_auto_backup_drive_time", 0L).apply()
+            return Result.success()
+        }
+        if (com.example.util.DriveBackupEncryption.recoveryPhrase(context) == null) {
+            securityPrefs.edit().putString("last_auto_backup_drive_status", "Gagal")
+                .putLong("last_auto_backup_drive_time", now).apply()
+            showFailureNotification(context)
+            return if (runAttemptCount < 3) Result.retry() else Result.failure()
+        }
         var shouldRetry = false
         var failed = false
         try {
@@ -46,11 +59,11 @@ class BackupWorker(
                             .putLong("last_auto_backup_local_time", now)
                             .apply()
 
-                        val isDriveBackupEnabled = securityPrefs.getBoolean("auto_backup_enabled", false)
+                        val isDriveBackupEnabled = AutoBackupConsent.owner(context, securityPrefs) == owner
                         var driveStatus: String
                         if (isDriveBackupEnabled && GoogleDriveHelper.getConnectedDriveAccount(context) != null) {
                             try {
-                                when (val uploadRes = GoogleDriveHelper.uploadBackupToDrive(context, backupFile)) {
+                                when (val uploadRes = GoogleDriveHelper.uploadBackupToDrive(context, backupFile, automaticOwner = owner)) {
                                     is GoogleDriveHelper.DriveResult.Success -> {
                                         SecureLog.d("BackupWorker", "Unggah otomatis cadangan ke Google Drive sukses: fileId=${uploadRes.data}")
                                         securityPrefs.edit()
@@ -151,25 +164,19 @@ class BackupWorker(
         val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val channelId = "backup_failure_notifications"
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                channelId,
-                "Kegagalan Pencadangan Otomatis",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "Memberitahu jika pencadangan otomatis ke Google Drive gagal dilakukan."
-            }
-            notificationManager.createNotificationChannel(channel)
+        val channel = NotificationChannel(
+            channelId,
+            "Kegagalan Pencadangan Otomatis",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "Memberitahu jika pencadangan otomatis ke Google Drive gagal dilakukan."
         }
+        notificationManager.createNotificationChannel(channel)
 
         val clickIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
         }
-        val pendingIntentFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        } else {
-            PendingIntent.FLAG_UPDATE_CURRENT
-        }
+        val pendingIntentFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         val pendingIntent = PendingIntent.getActivity(context, 1002, clickIntent, pendingIntentFlags)
 
         val notification = NotificationCompat.Builder(context, channelId)
@@ -189,25 +196,19 @@ class BackupWorker(
         val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val channelId = "backup_success_notifications"
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                channelId,
-                "Pencadangan Otomatis Berhasil",
-                NotificationManager.IMPORTANCE_DEFAULT
-            ).apply {
-                description = "Memberitahu jika pencadangan otomatis telah berhasil dilakukan."
-            }
-            notificationManager.createNotificationChannel(channel)
+        val channel = NotificationChannel(
+            channelId,
+            "Pencadangan Otomatis Berhasil",
+            NotificationManager.IMPORTANCE_DEFAULT
+        ).apply {
+            description = "Memberitahu jika pencadangan otomatis telah berhasil dilakukan."
         }
+        notificationManager.createNotificationChannel(channel)
 
         val clickIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
         }
-        val pendingIntentFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        } else {
-            PendingIntent.FLAG_UPDATE_CURRENT
-        }
+        val pendingIntentFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         val pendingIntent = PendingIntent.getActivity(context, 1001, clickIntent, pendingIntentFlags)
 
         val notification = NotificationCompat.Builder(context, channelId)

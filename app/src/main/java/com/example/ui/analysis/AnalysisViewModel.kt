@@ -13,6 +13,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import java.time.Instant
@@ -45,15 +48,18 @@ class AnalysisViewModel(
     private val calendarMonth = MutableStateFlow(YearMonth.now())
 
     // Satu snapshot transaksi untuk grafik dan ringkasan, termasuk sewaktu periode diganti.
-    internal val calendarAnalysis = combine(repository.getAllRecords(), selectedPeriod, calendarMonth) { records, period, visibleMonth ->
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    internal val calendarAnalysis = combine(selectedPeriod, calendarMonth) { period, visible ->
+        visible.takeIf { period == PeriodFilter.THIS_MONTH }
+    }.distinctUntilChanged().flatMapLatest { month ->
         val zone = ZoneId.systemDefault()
-        val month = visibleMonth.takeIf { period == PeriodFilter.THIS_MONTH }
-        val scopedRecords = month?.let {
-            val start = it.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
-            val end = it.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
-            records.filter { record -> record.date >= start && record.date < end }
+        val records = if (month == null) repository.getAllRecords() else {
+            val start = month.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            val end = month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            repository.getRecordsInRange(start, end - 1)
         }
-        buildCalendarAnalysis(scopedRecords ?: records, period, month, zone)
+        val period = if (month == null) PeriodFilter.ALL_TIME else PeriodFilter.THIS_MONTH
+        records.map { buildCalendarAnalysis(it, period, month, zone) }
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CalendarAnalysis(PeriodFilter.THIS_MONTH, calendarMonth.value))
 

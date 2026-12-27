@@ -57,13 +57,13 @@ fun PinScreen(
 ) {
     val context = LocalContext.current
     // step 0 = enter first PIN, step 1 = confirm PIN (SETUP mode only)
-    var step by remember { mutableStateOf(0) }
+    var step by remember { mutableIntStateOf(0) }
     var firstPin by remember { mutableStateOf("") }
     var currentInput by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var isVerifying by remember { mutableStateOf(false) }
     // H3: lockout PIN — sisa waktu terkunci (ms); 5 gagal -> 30 dtk, 10 -> 5 mnt, 15 -> 30 mnt
-    var lockRemainingMs by remember { mutableStateOf(0L) }
+    var lockRemainingMs by remember { mutableLongStateOf(0L) }
     LaunchedEffect(Unit) {
         lockRemainingMs = PinUtils.lockoutRemainingMillis(context)
     }
@@ -115,7 +115,7 @@ fun PinScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 360.dp)
-                .offset(x = shakeOffset.value.dp)
+                .offset { androidx.compose.ui.unit.IntOffset(shakeOffset.value.dp.roundToPx(), 0) }
                 .padding(horizontal = if (embedded) 0.dp else Spacing.xxl)
         ) {
             Eyebrow(text = "Catbit")

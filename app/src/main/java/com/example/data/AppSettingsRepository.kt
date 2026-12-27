@@ -21,7 +21,7 @@ class AppSettingsRepository(private val dao: AppSettingDao) {
 
     suspend fun setLong(key: String, value: Long) {
         require(SyncableSettings.isSyncable(key)) { "Key '$key' tidak boleh disinkronkan." }
-        dao.upsert(
+        dao.writePending(
             AppSetting(
                 key = key,
                 valueLong = value,

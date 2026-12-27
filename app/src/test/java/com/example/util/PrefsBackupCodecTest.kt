@@ -37,7 +37,7 @@ class PrefsBackupCodecTest {
 
     @Test
     fun restore_does_not_transfer_device_controls_or_cloud_opt_in() {
-        val keys = listOf("auto_backup_enabled", "drive_backup_enabled", "pin_enabled",
+        val keys = listOf("auto_backup_enabled", "auto_backup_google_id", "drive_backup_enabled", "pin_enabled",
             "recovery_phrase", "user_prevent_screenshot", "telemetry_enabled", "consent_identity")
         val old = keys.joinToString("\n") { "b\u0002$it\u00021" }
         assertEquals(emptyMap<String, Any>(), PrefsBackupCodec.importMap(old))

@@ -106,8 +106,9 @@ object GoogleDriveHelper {
      * Securely fetches the OAuth2 access token for Google Drive calls.
      * Can trigger UserRecoverableAuthException which needs an activity intent.
      */
-    suspend fun fetchAccessToken(context: Context, forceRefresh: Boolean = false): DriveResult<String> = withContext(Dispatchers.IO) {
+    suspend fun fetchAccessToken(context: Context, forceRefresh: Boolean = false, expectedId: String? = null): DriveResult<String> = withContext(Dispatchers.IO) {
         val account = getConnectedDriveAccount(context) ?: return@withContext DriveResult.Error("Hubungkan Google Drive terlebih dahulu.")
+        if (expectedId != null && account.id != expectedId) return@withContext DriveResult.Error("Akun Drive berubah.")
         try {
             // GoogleAuthUtil.getToken requires a raw android.accounts.Account.
             // On newer Android/Play Services versions, account.account can be null as a privacy measure,
@@ -144,7 +145,7 @@ object GoogleDriveHelper {
     /**
      * Helper to retrieve or create the dedicated "Backup Nano Money" folder in the user's Google Drive.
      */
-    private fun getOrCreateFolderId(token: String): String? {
+    private fun getOrCreateFolderId(token: String, create: Boolean = true): String? {
         try {
             val query = "mimeType = 'application/vnd.google-apps.folder' and (name = '$BACKUP_FOLDER_NAME' or name = '$OLD_FOLDER_NAME') and trashed = false"
             val searchUrl = "https://www.googleapis.com/drive/v3/files?q=${java.net.URLEncoder.encode(query, "UTF-8")}&fields=files(id)"
@@ -154,21 +155,23 @@ object GoogleDriveHelper {
                 .get()
                 .build()
 
-            val response = httpClient.newCall(request).execute()
-            if (response.code == 401) {
-                throw UnauthorizedException("Token expired")
-            }
-            if (response.isSuccessful) {
-                val responseBody = response.body?.string() ?: "{}"
-                val json = JSONObject(responseBody)
-                val filesArr = json.optJSONArray("files")
-                if (filesArr != null && filesArr.length() > 0) {
-                    return filesArr.getJSONObject(0).getString("id")
+            httpClient.newCall(request).execute().use { response ->
+                if (response.code == 401) {
+                    throw UnauthorizedException("Token expired")
                 }
-            } else {
-                SecureLog.w(TAG, "Gagal mencari folder cadangan: HTTP ${response.code}")
+                if (response.isSuccessful) {
+                    val responseBody = response.body?.string() ?: "{}"
+                    val json = JSONObject(responseBody)
+                    val filesArr = json.optJSONArray("files")
+                    if (filesArr != null && filesArr.length() > 0) {
+                        return filesArr.getJSONObject(0).getString("id")
+                    }
+                } else {
+                    SecureLog.w(TAG, "Gagal mencari folder cadangan: HTTP ${response.code}")
+                }
             }
 
+            if (!create) return null
             // Folder does not exist, let's create it
             val folderMetadata = JSONObject().apply {
                 put("name", BACKUP_FOLDER_NAME)
@@ -182,20 +185,21 @@ object GoogleDriveHelper {
                 .post(folderMetadata.toRequestBody("application/json".toMediaType()))
                 .build()
 
-            val createResponse = httpClient.newCall(createRequest).execute()
-            if (createResponse.code == 401) {
-                throw UnauthorizedException("Token expired")
-            }
-            if (createResponse.isSuccessful) {
-                val responseBody = createResponse.body?.string() ?: ""
-                val jsonResponse = JSONObject(responseBody)
-                val newFolderId = jsonResponse.optString("id")
-                if (!newFolderId.isNullOrEmpty()) {
-                    SecureLog.i(TAG, "Berhasil membuat folder baru di Google Drive: $newFolderId")
-                    return newFolderId
+            httpClient.newCall(createRequest).execute().use { createResponse ->
+                if (createResponse.code == 401) {
+                    throw UnauthorizedException("Token expired")
                 }
-            } else {
-                SecureLog.e(TAG, "Gagal membuat folder di Google Drive: HTTP ${createResponse.code}")
+                if (createResponse.isSuccessful) {
+                    val responseBody = createResponse.body?.string() ?: ""
+                    val jsonResponse = JSONObject(responseBody)
+                    val newFolderId = jsonResponse.optString("id")
+                    if (!newFolderId.isNullOrEmpty()) {
+                        SecureLog.i(TAG, "Berhasil membuat folder baru di Google Drive: $newFolderId")
+                        return newFolderId
+                    }
+                } else {
+                    SecureLog.e(TAG, "Gagal membuat folder di Google Drive: HTTP ${createResponse.code}")
+                }
             }
         } catch (unauthorized: UnauthorizedException) {
             throw unauthorized
@@ -222,16 +226,17 @@ object GoogleDriveHelper {
                 .get()
                 .build()
 
-            val response = httpClient.newCall(request).execute()
-            if (response.code == 401) {
-                throw UnauthorizedException("Token expired")
-            }
-            if (response.isSuccessful) {
-                val responseBody = response.body?.string() ?: "{}"
-                val json = JSONObject(responseBody)
-                val filesArr = json.optJSONArray("files")
-                if (filesArr != null && filesArr.length() > 0) {
-                    return filesArr.getJSONObject(0).getString("id")
+            httpClient.newCall(request).execute().use { response ->
+                if (response.code == 401) {
+                    throw UnauthorizedException("Token expired")
+                }
+                if (response.isSuccessful) {
+                    val responseBody = response.body?.string() ?: "{}"
+                    val json = JSONObject(responseBody)
+                    val filesArr = json.optJSONArray("files")
+                    if (filesArr != null && filesArr.length() > 0) {
+                        return filesArr.getJSONObject(0).getString("id")
+                    }
                 }
             }
         } catch (unauthorized: UnauthorizedException) {
@@ -250,7 +255,8 @@ object GoogleDriveHelper {
         token: String,
         sourceFile: File,
         driveFileName: String,
-        folderId: String?
+        folderId: String?,
+        permitted: () -> Boolean
     ): DriveResult<String> {
         // Check if file already exists with same name to overwrite it
         val existingFileId = findExistingFileId(token, driveFileName, folderId)
@@ -276,24 +282,26 @@ object GoogleDriveHelper {
                 .post(metadataJson.toRequestBody("application/json".toMediaType()))
                 .build()
 
-            val metadataResponse = httpClient.newCall(metadataRequest).execute()
-            if (metadataResponse.code == 401) {
-                throw UnauthorizedException("Token expired")
-            }
-            if (!metadataResponse.isSuccessful) {
-                val errorBody = metadataResponse.body?.string() ?: ""
-                SecureLog.e(TAG, "Gagal membuat metadata di Drive: Code=${metadataResponse.code}")
-                val detailedMsg = extractErrorMessage(metadataResponse.code, errorBody)
-                return DriveResult.Error("Gagal membuat metadata berkas Google Drive: $detailedMsg")
-            }
+            check(permitted())
+            httpClient.newCall(metadataRequest).execute().use { metadataResponse ->
+                if (metadataResponse.code == 401) {
+                    throw UnauthorizedException("Token expired")
+                }
+                if (!metadataResponse.isSuccessful) {
+                    val errorBody = metadataResponse.body?.string() ?: ""
+                    SecureLog.e(TAG, "Gagal membuat metadata di Drive: Code=${metadataResponse.code}")
+                    val detailedMsg = extractErrorMessage(metadataResponse.code, errorBody)
+                    return DriveResult.Error("Gagal membuat metadata berkas Google Drive: $detailedMsg")
+                }
 
-            val responseBody = metadataResponse.body?.string() ?: ""
-            val jsonResponse = JSONObject(responseBody)
-            val createdId = jsonResponse.optString("id")
-            if (createdId.isNullOrEmpty()) {
-                return DriveResult.Error("Gagal menarik ID berkas dari respons Google Drive.")
+                val responseBody = metadataResponse.body?.string() ?: ""
+                val jsonResponse = JSONObject(responseBody)
+                val createdId = jsonResponse.optString("id")
+                if (createdId.isNullOrEmpty()) {
+                    return DriveResult.Error("Gagal menarik ID berkas dari respons Google Drive.")
+                }
+                fileIdToUpload = createdId
             }
-            fileIdToUpload = createdId
         }
 
         // Step 2: Upload the raw SQLite binary data as the file's content (media) via PATCH (overwrites)
@@ -304,19 +312,21 @@ object GoogleDriveHelper {
             .patch(sourceFile.asRequestBody("application/octet-stream".toMediaType()))
             .build()
 
-        val mediaResponse = httpClient.newCall(mediaRequest).execute()
-        if (mediaResponse.code == 401) {
-            throw UnauthorizedException("Token expired")
-        }
-        if (!mediaResponse.isSuccessful) {
-            val errorBody = mediaResponse.body?.string() ?: ""
-            SecureLog.e(TAG, "Gagal mengunggah konten berkas ke Drive: Code=${mediaResponse.code}")
-            // Clean up the empty metadata file ONLY if it was brand-newly created
-            if (existingFileId.isNullOrEmpty()) {
-                tryDeleteDriveFile(token, fileIdToUpload)
+        check(permitted())
+        httpClient.newCall(mediaRequest).execute().use { mediaResponse ->
+            if (mediaResponse.code == 401) {
+                throw UnauthorizedException("Token expired")
             }
-            val detailedMsg = extractErrorMessage(mediaResponse.code, errorBody)
-            return DriveResult.Error("Gagal mentransfer data berkas cadangan ke Google Drive: $detailedMsg")
+            if (!mediaResponse.isSuccessful) {
+                val errorBody = mediaResponse.body?.string() ?: ""
+                SecureLog.e(TAG, "Gagal mengunggah konten berkas ke Drive: Code=${mediaResponse.code}")
+                // Clean up the empty metadata file ONLY if it was brand-newly created
+                if (existingFileId.isNullOrEmpty()) {
+                    tryDeleteDriveFile(token, fileIdToUpload)
+                }
+                val detailedMsg = extractErrorMessage(mediaResponse.code, errorBody)
+                return DriveResult.Error("Gagal mentransfer data berkas cadangan ke Google Drive: $detailedMsg")
+            }
         }
 
         SecureLog.d(TAG, "Berkas berhasil diunggah/diperbarui ke Google Drive: $fileIdToUpload")
@@ -326,7 +336,7 @@ object GoogleDriveHelper {
         // berkas yang ditimpa (mode overwrite) mempertahankan createdTime lama,
         // sehingga bisa tampak paling tua di daftar.
         if (!driveFileName.startsWith("NanoMoney_backup_safety_") && !driveFileName.startsWith("Catbit_backup_safety_")) {
-            tryCleanOldDriveBackups(token, fileIdToUpload)
+            if (permitted()) tryCleanOldDriveBackups(token, fileIdToUpload)
         }
 
         return DriveResult.Success(fileIdToUpload)
@@ -353,14 +363,20 @@ object GoogleDriveHelper {
     suspend fun uploadBackupToDrive(
         context: Context,
         backupFile: File,
-        driveFileName: String = backupFile.name
+        driveFileName: String = backupFile.name,
+        automaticOwner: String? = null
     ): DriveResult<String> = withContext(Dispatchers.IO) {
+        val owner = automaticOwner ?: getConnectedDriveAccount(context)?.id
+            ?: return@withContext DriveResult.Error("Hubungkan Google Drive terlebih dahulu.")
         val phrase = DriveBackupEncryption.recoveryPhrase(context)
             ?: return@withContext DriveResult.Error("Atur frasa pemulihan di menu Cadangan Google Drive.")
         val encrypted = File.createTempFile("drive-encrypted-", ".nmbackup", context.cacheDir)
         try {
             DriveBackupEncryption.encrypt(backupFile, encrypted, phrase)
-            uploadArchiveToDrive(context, encrypted, "$driveFileName.nmbackup")
+            uploadArchiveToDrive(context, encrypted, "$driveFileName.nmbackup", owner) {
+                if (automaticOwner == null) getConnectedDriveAccount(context)?.id == owner
+                else AutoBackupConsent.permits(context, owner)
+            }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -373,31 +389,37 @@ object GoogleDriveHelper {
     private suspend fun uploadArchiveToDrive(
         context: Context,
         backupFile: File,
-        driveFileName: String = backupFile.name
+        driveFileName: String,
+        owner: String,
+        permitted: () -> Boolean
     ): DriveResult<String> = withContext(Dispatchers.IO) {
         if (!backupFile.exists()) {
             return@withContext DriveResult.Error("Berkas cadangan tidak ditemukan lokal.")
         }
 
-        var tokenResult = fetchAccessToken(context)
+        check(permitted())
+        var tokenResult = fetchAccessToken(context, expectedId = owner)
         if (tokenResult is DriveResult.Error) {
             return@withContext tokenResult
         }
         var token = (tokenResult as DriveResult.Success).data
 
         try {
+            check(permitted())
             val folderId = getOrCreateFolderId(token)
-            uploadBackupToDriveInternal(token, backupFile, driveFileName, folderId)
+            uploadBackupToDriveInternal(token, backupFile, driveFileName, folderId, permitted)
         } catch (unauthorized: UnauthorizedException) {
             SecureLog.w(TAG, "Koneksi Google Drive unauthorized (token expired). Mencoba menyegarkan token...")
-            tokenResult = fetchAccessToken(context, forceRefresh = true)
+            check(permitted())
+            tokenResult = fetchAccessToken(context, forceRefresh = true, expectedId = owner)
             if (tokenResult is DriveResult.Error) {
                 return@withContext tokenResult
             }
             token = (tokenResult as DriveResult.Success).data
             try {
+                check(permitted())
                 val folderId = getOrCreateFolderId(token)
-                uploadBackupToDriveInternal(token, backupFile, driveFileName, folderId)
+                uploadBackupToDriveInternal(token, backupFile, driveFileName, folderId, permitted)
             } catch (e: Exception) {
                 SecureLog.e(TAG, "Gagal mengunggah cadangan setelah penyeleksian ulang token: ${e.message}", e)
                 DriveResult.Error("Gagal mengunggah berkas ke Google Drive: ${e.localizedMessage ?: "Kesalahan tidak diketahui."}")
@@ -412,7 +434,7 @@ object GoogleDriveHelper {
      * Lists database backup files (.db) that were uploaded from our app on Google Drive.
      */
     private fun listBackupsFromDriveInternal(token: String): List<DriveBackupFile> {
-        val folderId = getOrCreateFolderId(token)
+        val folderId = getOrCreateFolderId(token, create = false)
         
         // Drive 'name contains' matches prefixes only. Filter extensions on-device.
         val nameFilter = "name = '$LEGACY_BACKUP_FILE_NAME' or name contains 'NanoMoney_backup_' or name contains 'Catbit_backup_' or " +
@@ -586,15 +608,16 @@ object GoogleDriveHelper {
             .delete()
             .build()
 
-        val response = httpClient.newCall(request).execute()
-        if (response.code == 401) {
-            throw UnauthorizedException("Token expired")
-        }
-        if (!response.isSuccessful) {
-            val errorBody = response.body?.string() ?: ""
-            SecureLog.e(TAG, "Gagal menghapus berkas di Drive: Code=${response.code}")
-            val detailedMsg = extractErrorMessage(response.code, errorBody)
-            throw Exception("Gagal menghapus berkas di Google Drive: $detailedMsg")
+        httpClient.newCall(request).execute().use { response ->
+            if (response.code == 401) {
+                throw UnauthorizedException("Token expired")
+            }
+            if (!response.isSuccessful) {
+                val errorBody = response.body?.string() ?: ""
+                SecureLog.e(TAG, "Gagal menghapus berkas di Drive: Code=${response.code}")
+                val detailedMsg = extractErrorMessage(response.code, errorBody)
+                throw Exception("Gagal menghapus berkas di Google Drive: $detailedMsg")
+            }
         }
 
         SecureLog.d(TAG, "Berkas di Google Drive berhasil dihapus: $fileId")
@@ -640,7 +663,7 @@ object GoogleDriveHelper {
                 .header("Authorization", "Bearer $token")
                 .delete()
                 .build()
-            httpClient.newCall(request).execute()
+            httpClient.newCall(request).execute().close()
         } catch (e: Exception) {
             SecureLog.w(TAG, "Gagal membersinkan metadata yang terlanjur terbuat: ${e.message}")
         }

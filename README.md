@@ -5,6 +5,10 @@
 [![Compose](https://img.shields.io/badge/UI_Framework-Jetpack_Compose-4285F4?logo=jetpackcompose&logoColor=white&style=for-the-badge)](https://developer.android.com/jetpack/compose)
 [![Database](https://img.shields.io/badge/Database-Room_SQLite-005C84?logo=sqlite&logoColor=white&style=for-the-badge)](https://developer.android.com/training/data-storage/room)
 
+**Kandidat rilis terbaru · Catbit v1.0 build 9** menggantikan build 7. Pengembangan optimasi sudah ditutup. Distribusi APK dan aktivasi AI publik menunggu keputusan terpisah.
+
+[Catatan kandidat dan validasi](docs/review-build-9.md) · [Backlog pemeliharaan](docs/pemeliharaan.md)
+
 **Catbit** adalah asisten pencatat keuangan pintar berbasis Android yang dirancang dengan antarmuka modern, intuitif, dan responsif menggunakan **Jetpack Compose** dan **Material Design 3**.
 
 Aplikasi ini mendisrupsi cara pencatatan keuangan manual konvensional dengan menghadirkan fitur **AI Chat-to-Track**—memungkinkan pengguna mencatat setiap pemasukan dan pengeluaran secara kasual seolah mengirimkan pesan teks kepada asisten pribadi atau melakukan pemotretan struk belanja fisik secara presisi!

@@ -157,7 +157,7 @@ fun TransactionFormCard(
     onCategoryChanged: (String) -> Unit,
     onDateClick: () -> Unit,
     onNotesChanged: (String) -> Unit,
-    onSave: () -> Boolean,
+    onSave: () -> Unit,
     onReset: () -> Unit
 ) {
     val incomeSelected = type == "income"

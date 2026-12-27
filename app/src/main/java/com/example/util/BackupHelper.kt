@@ -130,7 +130,9 @@ object BackupHelper {
 
             val dbSize = dbFile.length()
             val freeSpace = stagingDir.freeSpace
-            val requiredSpace = dbSize + (5 * 1024 * 1024)
+            // VACUUM snapshot and its ZIP coexist. Allow for uncheckpointed pages.
+            val walSize = File(dbFile.path + "-wal").length()
+            val requiredSpace = 2L * (dbSize + walSize) + 5L * 1024 * 1024
             if (freeSpace < requiredSpace) {
                 val dbSizeMb = dbSize.toDouble() / (1024 * 1024)
                 val freeSpaceMb = freeSpace.toDouble() / (1024 * 1024)
@@ -139,14 +141,13 @@ object BackupHelper {
                     String.format(
                         Locale.getDefault(),
                         "Penyimpanan hampir penuh! Membutuhkan %.2f MB, tetapi hanya tersedia %.2f MB.",
-                        dbSizeMb + 5.0,
+                        requiredSpace.toDouble() / (1024 * 1024),
                         freeSpaceMb
                     )
                 )
             }
 
-            // 3. Snapshot konsisten dengan VACUUM INTO. Database memakai journal WAL,
-            // jadi menyalin file .db apa adanya bisa kehilangan transaksi terbaru.
+            // VACUUM INTO keeps the snapshot consistent across journal modes.
             val snapshotFile = File(stagingDir, "snapshot-${java.util.UUID.randomUUID()}.db")
             try {
                 val escaped = snapshotFile.absolutePath.replace("'", "''")
@@ -397,17 +398,12 @@ object BackupHelper {
             }
 
             val currentPassphrase = DatabaseKeyManager.getOrCreatePassphrase(context)
-            val sourcePassphrase = when {
-                isPlaintextDb -> ByteArray(0)
-                probeDatabase(tempDbFile, currentPassphrase) != null -> currentPassphrase
-                zipKeyBytes != null && probeDatabase(tempDbFile, zipKeyBytes) != null -> zipKeyBytes
-                else -> null
-            }
-            if (sourcePassphrase == null) {
-                throw IllegalStateException("Database di dalam cadangan tidak bisa dibuka: berkas rusak atau kunci tidak cocok.")
-            }
-            val candidateProbe = probeDatabase(tempDbFile, sourcePassphrase)
-                ?: throw IllegalStateException("Database di dalam cadangan tidak bisa dibuka.")
+            // Reuse only the initial probe. Migration/rekey still require a new check.
+            val candidates = if (isPlaintextDb) listOf(ByteArray(0))
+                else listOfNotNull(currentPassphrase, zipKeyBytes)
+            val (sourcePassphrase, candidateProbe) = candidates.firstNotNullOfOrNull { key ->
+                probeDatabase(tempDbFile, key)?.let { key to it }
+            } ?: throw IllegalStateException("Database di dalam cadangan tidak bisa dibuka: berkas rusak atau kunci tidak cocok.")
             check(candidateProbe.version in 1..9) {
                 "Versi skema database cadangan tidak didukung (${candidateProbe.version})."
             }
@@ -439,6 +435,8 @@ object BackupHelper {
             check(!installFile.exists() || installFile.delete())
             tempDbFile.copyTo(installFile, overwrite = true)
             FileOutputStream(installFile, true).use { it.fd.sync() }
+            val rollbackJournal = File(dbFile.path + "-journal")
+            check(!rollbackJournal.exists() || rollbackJournal.delete())
             check(!walFile.exists() || walFile.delete())
             check(!shmFile.exists() || shmFile.delete())
             RestoreFileTransaction.moveAtomically(installFile, dbFile)

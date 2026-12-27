@@ -156,7 +156,7 @@ internal fun DatabaseBackupSection(
                         !connectedGoogleDrive -> "Google Drive belum terhubung"
                         driveErrorDetailMessage != null -> "Cadangan perlu diperiksa"
                         isDriveProcessing -> "Memproses cadangan…"
-                        latestBackup == null -> "Belum ada cadangan"
+                        latestBackup == null -> "Lihat riwayat cadangan"
                         else -> "${driveBackupList.size} cadangan · Terbaru " +
                             FormatUtils.formatDriveTimestamp(latestBackup.createdTime)
                     },
@@ -496,16 +496,18 @@ internal fun DatabaseBackupSection(
 
     // ── Dialog penjelasan cadangan Drive ─────────────────────────────────────
     if (showRecoveryPhrase) {
+        var savingPhrase by remember { mutableStateOf(false) }
         var phrase by remember { mutableStateOf("") }
         var error by remember { mutableStateOf<String?>(null) }
         AlertDialog(
-            onDismissRequest = { showRecoveryPhrase = false },
+            onDismissRequest = { if (!savingPhrase) showRecoveryPhrase = false },
             title = { Text("Frasa pemulihan cadangan") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Simpan frasa ini di tempat aman. Masukkan frasa yang sama pada perangkat lain untuk membuka cadangan.")
                     OutlinedTextField(
                         value = phrase,
+                        enabled = !savingPhrase,
                         onValueChange = { phrase = it; error = null },
                         label = { Text("Frasa pemulihan") },
                         singleLine = true,
@@ -516,13 +518,27 @@ internal fun DatabaseBackupSection(
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    runCatching { com.example.util.DriveBackupEncryption.savePhrase(context, phrase) }
-                        .onSuccess { showRecoveryPhrase = false }
-                        .onFailure { error = it.message ?: "Frasa tidak dapat disimpan." }
+                TextButton(enabled = !savingPhrase, onClick = {
+                    if (savingPhrase) return@TextButton
+                    val submitted = phrase
+                    savingPhrase = true
+                    coroutineScope.launch {
+                        try {
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                com.example.util.DriveBackupEncryption.savePhrase(context, submitted)
+                            }
+                            showRecoveryPhrase = false
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            error = failure.message ?: "Frasa tidak dapat disimpan."
+                        } finally {
+                            savingPhrase = false
+                        }
+                    }
                 }) { Text("Simpan") }
             },
-            dismissButton = { TextButton(onClick = { showRecoveryPhrase = false }) { Text("Batal") } }
+            dismissButton = { TextButton(enabled = !savingPhrase, onClick = { showRecoveryPhrase = false }) { Text("Batal") } }
         )
     }
 
@@ -574,6 +590,7 @@ internal fun DatabaseBackupSection(
                         text = "Putuskan",
                         onClick = {
                             showDisconnectConfirmation = false
+                            onAutoBackupEnabledChanged(false)
                             GoogleDriveHelper.signOut(context) {
                                 com.example.util.FirebaseSyncHelper.signOut()
                                 // Sinkronisasi wajib mati saat akun diputus.
@@ -786,7 +803,7 @@ internal fun DatabaseBackupSection(
         EditorialDialog(onDismissRequest = { if (!isRestoring) localRestoreCandidate = null }) {
             EditorialDialogCard(title = "Pulihkan cadangan lokal?") {
                 Text(
-                    "Buku dan pengaturan di HP ini akan digantikan isi cadangan. " +
+                    PURGE_WARNING + "Buku dan pengaturan di HP ini akan digantikan isi cadangan. " +
                         "Simpan salinan data saat ini sebelum melanjutkan. PIN tidak ikut dipulihkan.",
                     style = Typography.bodyMedium,
                     color = InkMuted
@@ -846,7 +863,7 @@ internal fun DatabaseBackupSection(
                     color = InkMuted
                 )
                 Text(
-                    text = "Seluruh data dan pengaturan di HP ini akan digantikan isi cadangan. " +
+                    text = PURGE_WARNING + "Seluruh data dan pengaturan di HP ini akan digantikan isi cadangan. " +
                         "Aplikasi akan menyimpan cadangan pengaman terenkripsi di Drive. " +
                         "Jika gagal, pemulihan dibatalkan. Arsip lama memerlukan frasa aslinya. " +
                         "PIN perangkat tidak ikut dipulihkan. " +
@@ -984,3 +1001,6 @@ private fun DriveBackupRow(
         }
     }
 }
+
+internal const val PURGE_WARNING =
+    "Saat sinkronisasi, transaksi yang sudah dihapus permanen di cloud akan dihapus lagi dari buku yang dipulihkan. "

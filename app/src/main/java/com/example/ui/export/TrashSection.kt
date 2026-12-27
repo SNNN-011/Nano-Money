@@ -50,7 +50,7 @@ fun DeleteAllRecordsDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    var step by remember { mutableStateOf(0) }
+    var step by remember { mutableIntStateOf(0) }
     var confirmText by remember { mutableStateOf("") }
 
     if (step == 0) {

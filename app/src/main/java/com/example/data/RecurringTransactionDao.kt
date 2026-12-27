@@ -30,11 +30,11 @@ interface RecurringTransactionDao {
     @Query("SELECT * FROM recurring_transactions WHERE syncStatus = 1")
     suspend fun getPendingSync(): List<RecurringTransaction>
 
-    @Query("UPDATE recurring_transactions SET syncStatus = 0 WHERE syncKey IN (:syncKeys)")
+    @Query("UPDATE recurring_transactions SET syncStatus = 0 WHERE syncStatus = 1 AND syncKey IN (:syncKeys)")
     suspend fun markSynced(syncKeys: List<String>)
 
     /** H1: tandai SYNCED hanya bila updatedAt baris belum berubah sejak dibaca untuk push. */
-    @Query("UPDATE recurring_transactions SET syncStatus = 0 WHERE syncKey = :syncKey AND updatedAt = :pushedUpdatedAt")
+    @Query("UPDATE recurring_transactions SET syncStatus = 0 WHERE syncStatus = 1 AND syncKey = :syncKey AND updatedAt = :pushedUpdatedAt")
     suspend fun markSyncedIfUnchanged(syncKey: String, pushedUpdatedAt: Long)
 
     /** Ganti akun (K5): kosongkan tabel; hanya isi yang dibuang, bukan skema/DB-nya. */
@@ -42,6 +42,17 @@ interface RecurringTransactionDao {
     suspend fun deleteAllHard()
 
     /** Restore backup: seluruh baris dianggap perubahan terbaru (menang atas versi cloud). */
-    @Query("UPDATE recurring_transactions SET syncStatus = 1, updatedAt = :now")
+    @Query("UPDATE recurring_transactions SET syncStatus = 1, updatedAt = MAX(:now, updatedAt + 1)")
     suspend fun markAllPendingForRestore(now: Long)
+
+    // Read the stored revision inside the write transaction, even for a stale caller.
+    @androidx.room.Transaction
+    suspend fun writePending(item: RecurringTransaction) {
+        val previous = findBySyncKey(item.syncKey)
+        val next = item.copy(
+            updatedAt = maxOf(item.updatedAt, (previous?.updatedAt ?: 0L) + 1),
+            syncStatus = SyncStatus.PENDING
+        )
+        updateRecurring(next)
+    }
 }

@@ -59,7 +59,8 @@ object LegacyAdoption {
      * Pengaman: dokumen hanya dihapus kalau baris lokal dengan kunci tujuan benar-benar
      * ada. Kalau tidak, dokumen itu satu-satunya salinan dan harus tetap disimpan.
      */
-    suspend fun deleteRenamedDuplicates(
+    internal suspend fun deleteRenamedDuplicates(
+        session: SyncSession,
         collectionRef: CollectionReference,
         prefix: String,
         hasLocalKey: suspend (String) -> Boolean
@@ -76,7 +77,7 @@ object LegacyAdoption {
                 Log.w(TAG, "Dokumen '${doc.id}' tidak punya pasangan lokal '$target', disimpan.")
                 return@forEach
             }
-            runCatching { withTimeout(CollectionSync.OP_TIMEOUT_MS) { doc.reference.delete().await() } }
+            runCatching { withTimeout(CollectionSync.OP_TIMEOUT_MS) { session.dispatch { doc.reference.delete() }.await() } }
                 .onSuccess { deleted++ }
                 .onFailure { Log.w(TAG, "Hapus duplikat ${doc.id} gagal: ${it.message}") }
         }
@@ -103,7 +104,7 @@ object LegacyAdoption {
 
         val adopted = mutableListOf<Adopted>()
         legacyDocs.forEach { doc ->
-            val entity = fromLegacyDocument(doc)
+            val entity = decodeDocument { fromLegacyDocument(doc) }
             if (entity == null) {
                 Log.w(TAG, "Dokumen legacy ${doc.id} tidak bisa dipetakan, dilewati.")
                 return@forEach
@@ -123,7 +124,8 @@ object LegacyAdoption {
      * Kalau id dokumen pengganti sama dengan id dokumen legacy, itu berarti dokumen
      * yang sama diperkaya di tempat (identitasnya memang id itu), jadi tidak dihapus.
      */
-    suspend fun deleteVerified(
+    internal suspend fun deleteVerified(
+        session: SyncSession,
         refs: List<Adopted>,
         newCollectionRef: CollectionReference
     ) {
@@ -142,7 +144,7 @@ object LegacyAdoption {
                 Log.w(TAG, "Dokumen '$newDocId' belum ada di cloud, legacy '${legacyRef.id}' disimpan.")
                 return@forEach
             }
-            runCatching { withTimeout(CollectionSync.OP_TIMEOUT_MS) { legacyRef.delete().await() } }
+            runCatching { withTimeout(CollectionSync.OP_TIMEOUT_MS) { session.dispatch { legacyRef.delete() }.await() } }
                 .onFailure { Log.w(TAG, "Hapus legacy ${legacyRef.id} gagal: ${it.message}") }
         }
     }

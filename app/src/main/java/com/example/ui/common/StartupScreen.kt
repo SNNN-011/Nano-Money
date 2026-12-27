@@ -1,14 +1,11 @@
 package com.example.ui.common
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -36,88 +33,66 @@ import com.example.ui.theme.Spacing
  * sama dengan palet editorial tab lain.
  */
 @Composable
-fun StartupScreen(
-    visible: Boolean,
-    onFinished: () -> Unit = {}
-) {
-    var isLaunching by remember { mutableStateOf(visible) }
-
-    LaunchedEffect(visible) {
-        if (visible) {
-            isLaunching = true
-            kotlinx.coroutines.delay(2200)
-            isLaunching = false
-            onFinished()
-        } else {
-            isLaunching = false
-        }
-    }
-
-    AnimatedVisibility(
-        visible = isLaunching,
-        enter = fadeIn(),
-        exit = fadeOut(animationSpec = tween(durationMillis = 650))
+fun StartupScreen() {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Cream)
+            .testTag("startup_screen"),
+        contentAlignment = Alignment.Center
     ) {
-        Box(
+        Column(
             modifier = Modifier
-                .fillMaxSize()
-                .background(Cream)
-                .testTag("startup_screen"),
-            contentAlignment = Alignment.Center
+                .fillMaxWidth()
+                .padding(horizontal = Spacing.xxl),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(Spacing.lg)
         ) {
-            Column(
+            Image(
+                painter = painterResource(id = R.drawable.logo),
+                contentDescription = "Logo Catbit",
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Spacing.xxl),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(Spacing.lg)
-            ) {
-                Image(
-                    painter = painterResource(id = R.drawable.logo),
-                    contentDescription = "Logo Catbit",
-                    modifier = Modifier
-                        .size(84.dp)
-                        .testTag("startup_logo")
-                )
+                    .size(84.dp)
+                    .testTag("startup_logo")
+            )
 
-                Text(
-                    text = "Catbit",
-                    style = MaterialTheme.typography.displaySmall,
-                    fontFamily = SerifFamily,
-                    color = Ink,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.testTag("startup_title")
-                )
+            Text(
+                text = "Catbit",
+                style = MaterialTheme.typography.displaySmall,
+                fontFamily = SerifFamily,
+                color = Ink,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.testTag("startup_title")
+            )
 
-                Text(
-                    text = "Catat keuangan lewat chat",
-                    style = EyebrowTextStyle,
-                    color = InkMuted,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.testTag("startup_tagline")
-                )
+            Text(
+                text = "Catat keuangan lewat chat",
+                style = EyebrowTextStyle,
+                color = InkMuted,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.testTag("startup_tagline")
+            )
 
-                // Bar progres tipis; animasi mengisi dari kiri lalu diulang.
-                val transition = rememberInfiniteTransition(label = "startup_line")
-                val progress by transition.animateFloat(
-                    initialValue = 0f,
-                    targetValue = 1f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(1400, easing = LinearEasing),
-                        repeatMode = RepeatMode.Restart
-                    ),
-                    label = "startup_progress"
-                )
-                EditorialProgress(
-                    progress = progress,
-                    color = Ink,
-                    modifier = Modifier
-                        .width(140.dp)
-                        .padding(top = Spacing.sm),
-                    height = 3.dp,
-                    testTag = "startup_loader"
-                )
-            }
+            // Bar progres tipis; animasi mengisi dari kiri lalu diulang.
+            val transition = rememberInfiniteTransition(label = "startup_line")
+            val progress by transition.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(1400, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart
+                ),
+                label = "startup_progress"
+            )
+            EditorialProgress(
+                progress = progress,
+                color = Ink,
+                modifier = Modifier
+                    .width(140.dp)
+                    .padding(top = Spacing.sm),
+                height = 3.dp,
+                testTag = "startup_loader"
+            )
         }
     }
 }

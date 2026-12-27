@@ -1,6 +1,9 @@
 package com.example.util
 
 import android.content.Context
+import androidx.room.withTransaction
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import com.example.data.AppDatabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -33,22 +36,38 @@ object RestoreSyncMarker {
             .getBoolean(KEY_RESTORE_PENDING, false)
 
     /** Dipanggil sekali saat app start. Tidak melakukan apa-apa kalau tak ada restore. */
-    suspend fun consumeIfPresent(context: Context) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        if (!prefs.getBoolean(KEY_RESTORE_PENDING, false)) return
+    private val preparation = Mutex()
 
-        withContext(Dispatchers.IO) {
-            try {
-                val now = System.currentTimeMillis()
-                val db = AppDatabase.getDatabase(context)
-                db.financialRecordDao().markAllPendingForRestore(now)
-                db.recurringTransactionDao().markAllPendingForRestore(now)
-                db.categoryDao().markAllPendingForRestore(now)
-                db.categoryBudgetDao().markAllPendingForRestore(now)
-                db.appSettingDao().markAllPendingForRestore(now)
-            } finally {
-                prefs.edit().remove(KEY_RESTORE_PENDING).apply()
+    suspend fun consumeIfPresent(context: Context): Boolean =
+        prepare(context) { AppDatabase.getDatabase(context) }
+
+    internal suspend fun prepare(context: Context, database: () -> AppDatabase): Boolean =
+        preparation.withLock {
+            if (!isPending(context)) return@withLock true
+            withContext(Dispatchers.IO) {
+                try {
+                    markPendingRows(database())
+                    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    val cleared = prefs.edit().remove(KEY_RESTORE_PENDING).commit()
+                    // commit can modify the in-memory value even when the disk write fails.
+                    if (!cleared) markPending(context)
+                    cleared
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    false
+                }
             }
+        }
+
+    internal suspend fun markPendingRows(db: AppDatabase) {
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            db.financialRecordDao().markAllPendingForRestore(now)
+            db.recurringTransactionDao().markAllPendingForRestore(now)
+            db.categoryDao().markAllPendingForRestore(now)
+            db.categoryBudgetDao().markAllPendingForRestore(now)
+            db.appSettingDao().markAllPendingForRestore(now)
         }
     }
 }
