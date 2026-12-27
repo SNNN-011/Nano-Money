@@ -1,7 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Mode gelap sistem: latar jendela sebelum Compose menggambar memakai
-         warna yang sama dengan palet gelap, supaya tidak ada kilatan krem.
-         Mode Terang/Gelap pilihan pengguna ditimpa lagi di MainActivity. -->
-    <color name="cream">#FF101114</color>
+    <color name="cream">#FFFFF4DF</color>
 </resources>

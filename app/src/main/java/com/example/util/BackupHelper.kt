@@ -23,8 +23,7 @@ import java.util.zip.ZipOutputStream
 
 /**
  * Internal archive only. Contains the database key and selected settings.
- * The Drive uploader must encrypt this ZIP using the recovery phrase before
- * transmission. PIN, consent and recovery phrase stay on the device.
+ * Device-specific archive for local recovery only. Never upload it to Drive.
  */
 object BackupHelper {
 
@@ -620,7 +619,7 @@ object BackupHelper {
         return total
     }
 
-    private fun restartApplication(context: Context) {
+    internal fun restartApplication(context: Context) {
         val packageManager = context.packageManager
         val intent = packageManager.getLaunchIntentForPackage(context.packageName)
         if (intent != null) {

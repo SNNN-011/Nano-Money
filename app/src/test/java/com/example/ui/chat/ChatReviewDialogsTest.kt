@@ -34,7 +34,7 @@ class ChatReviewDialogsTest {
     val compose = createComposeRule()
 
     @Test
-    fun sapaan_tetap_ada_setelah_pengguna_mengirim_pesan() {
+    fun contoh_hilang_setelah_pengguna_mengirim_pesan() {
         val messages = mutableStateOf<List<ChatMessage>>(emptyList())
         compose.setContent {
             MyApplicationTheme(darkTheme = false) {
@@ -50,14 +50,15 @@ class ChatReviewDialogsTest {
             }
         }
 
-        val greeting = compose.onNodeWithText("Halo!", substring = true)
+        val greeting = compose.onNodeWithText("Ada yang mau dicatat?")
         greeting.assertIsDisplayed()
         compose.runOnIdle {
             messages.value = List(10) { ChatMessage.UserMessage("Transaksi ${it + 1}") }
         }
         compose.onNodeWithText("Transaksi 10").assertIsDisplayed()
         compose.onNodeWithTag("chat_messages_list").performScrollToIndex(0)
-        greeting.assertIsDisplayed()
+        greeting.assertDoesNotExist()
+        compose.onNodeWithText("Beli bakso 15k", substring = true).assertDoesNotExist()
     }
 
     @Test
@@ -97,46 +98,19 @@ class ChatReviewDialogsTest {
     }
 
     @Test
-    fun tanpa_cloud_hanya_mode_lokal_yang_ditawarkan_dan_model_tidak_diunduh_otomatis() {
+    fun pembaruan_perlu_tindakan_pengguna_dan_tidak_meminta_pilihan_mesin() {
         val actions = mutableListOf<String>()
         compose.setContent {
             MyApplicationTheme(darkTheme = false) {
-                NanoAiModeDialog(
-                    engineMode = LocalAiConfig.ENGINE_LOCAL,
-                    modelState = ModelState.Ready(1),
-                    cloudAvailable = false,
-                    onSelect = { actions.add(it) },
-                    onDownload = { actions.add("unduh") },
-                    onCancelDownload = {},
-                    onDismiss = {}
-                )
+                ChatUpdateDialog(ModelState.Ready(1), { actions.add("periksa") }, {}, { actions.add("tutup") })
             }
         }
         compose.onNodeWithText("AI Cloud").assertDoesNotExist()
-        compose.onNodeWithText("AI Lokal").assertIsSelected()
+        compose.onNodeWithText("AI Lokal").assertDoesNotExist()
         compose.runOnIdle { assertEquals(emptyList<String>(), actions) }
-    }
-
-    @Test
-    fun tombol_info_memisahkan_pemilihan_mode_dari_unduhan() {
-        val actions = mutableListOf<String>()
-        compose.setContent {
-            MyApplicationTheme(darkTheme = false) {
-                NanoAiModeDialog(
-                    engineMode = LocalAiConfig.ENGINE_CLOUD,
-                    modelState = ModelState.Ready(1),
-                    onSelect = { actions.add(it) },
-                    onDownload = { actions.add("unduh") },
-                    onCancelDownload = {},
-                    onDismiss = { actions.add("tutup") }
-                )
-            }
-        }
-
-        compose.onNodeWithText("AI Cloud").assertIsSelected()
-        compose.onNodeWithText("AI Lokal").performClick()
-        compose.onNodeWithTag("model_info_understand_button").performClick()
-        compose.runOnIdle { assertEquals(listOf(LocalAiConfig.ENGINE_LOCAL, "tutup"), actions) }
+        compose.onNodeWithText("Cek pembaruan Chat").performClick()
+        compose.onNodeWithText("Tutup").performClick()
+        compose.runOnIdle { assertEquals(listOf("periksa", "tutup"), actions) }
     }
 
     @Test

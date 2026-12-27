@@ -94,14 +94,14 @@ class OnboardingPolicyTest {
 
     @Test
     fun `setiap_langkah_menunjuk_tab_yang_benar`() {
-        assertEquals(TrackerTab.TRANSAKSI_BARU, ADD_TRANSACTION.requiredTab())
+        assertEquals(TrackerTab.BERANDA, ADD_TRANSACTION.requiredTab())
         assertEquals(TrackerTab.BERANDA, DASHBOARD.requiredTab())
         assertEquals(TrackerTab.BERANDA, MONTHLY_BUDGET.requiredTab())
         assertEquals(TrackerTab.BERANDA, CATEGORY_BUDGET.requiredTab())
         assertEquals(TrackerTab.BERANDA, RECURRING.requiredTab())
         assertEquals(TrackerTab.CHAT, CHAT.requiredTab())
         assertEquals(TrackerTab.KALENDER, CALENDAR.requiredTab())
-        assertEquals(TrackerTab.EKSPOR_IMPOR, SAVE.requiredTab())
+        assertEquals(TrackerTab.LAPORAN, SAVE.requiredTab())
         assertEquals(TrackerTab.BERANDA, SEED_DATA.requiredTab())
     }
 

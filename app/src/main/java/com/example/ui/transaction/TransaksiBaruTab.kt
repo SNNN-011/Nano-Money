@@ -12,7 +12,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import com.example.ui.components.SheetTitle
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
@@ -53,6 +54,8 @@ fun TransaksiBaruTabContent(
     onNotesChanged: (String) -> Unit,
     onSaveSuccess: () -> Unit,
     onReset: () -> Unit,
+    onClose: () -> Unit = onReset,
+    onChat: (() -> Unit)? = null,
     onSaveRecord: suspend () -> Boolean,
     modifier: Modifier = Modifier
 ) {
@@ -68,7 +71,7 @@ fun TransaksiBaruTabContent(
 
         Column(
             modifier = modifier
-                .fillMaxSize()
+                .fillMaxWidth()
                 .imePadding()
                 .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -79,9 +82,7 @@ fun TransaksiBaruTabContent(
                     .fillMaxWidth()
                     .padding(horizontal = if (isWideScreen) Spacing.xl else Spacing.lg)
             ) {
-                Box(modifier = Modifier.padding(top = Spacing.lg, bottom = Spacing.lg)) {
-                    NanoTabHeader(title = if (isEditing) "Ubah transaksi" else "Tambah transaksi")
-                }
+                SheetTitle(if (isEditing) "Ubah transaksi" else "Catat transaksi", onClose)
                 TransactionFormCard(
                     description = formDescription,
                     amount = formAmount,
@@ -104,6 +105,9 @@ fun TransaksiBaruTabContent(
                     onSave = saveRecord,
                     onReset = onReset
                 )
+                if (!isEditing && onChat != null) androidx.compose.material3.TextButton(onChat, Modifier.fillMaxWidth()) {
+                    androidx.compose.material3.Text("Catat lewat Chat")
+                }
                 Spacer(modifier = Modifier.height(Spacing.xxl))
             }
         }

@@ -9,24 +9,17 @@ import org.junit.rules.TemporaryFolder
 class BackupCompatibilityTest {
     @get:Rule val dir = TemporaryFolder()
 
+    private fun book(kind: String = "book") = "Catbit_1_${kind}_${java.util.UUID.randomUUID()}.book"
+
     @Test fun filtersExtensionsAfterPrefixSearchAndSkipsEmptyUploads() {
-        assertTrue(BackupCompatibility.listable("Cadangan_Data_NanoMoney.db", 100))
-        assertTrue(BackupCompatibility.listable("NanoMoney_backup_safety_synthetic.zip.nmbackup", 123))
-        assertTrue(BackupCompatibility.listable("DataNanoMoney_1.zip", 23))
-        assertFalse(BackupCompatibility.listable("backup_unknown.zip.tmp", 20))
-        assertFalse(BackupCompatibility.listable("NanoMoney_backup_1.zip.nmbackup", 0))
+        assertFalse(BackupCompatibility.listable("Cadangan_Data_NanoMoney.db", 100))
+        assertFalse(BackupCompatibility.listable(book(), 0))
+        assertTrue(BackupCompatibility.listable(book(), 123))
+        assertTrue(BackupCompatibility.listable(book("safety"), 123))
     }
 
-    @Test fun bothGenerationsRemainDiscoverable() {
-        assertTrue(BackupHelper.newBackupFileName().startsWith("Catbit_backup_"))
-        val files = (1..7).map {
-            val prefix = if (it % 2 == 0) "NanoMoney" else "Catbit"
-            "$it" to ("$prefix" + "_backup_20261225_12000$it.zip.nmbackup")
-        }
-        assertTrue(files.all { BackupCompatibility.listable(it.second, 123) })
-        val safety = "safe" to "Catbit_backup_safety_abc.zip.nmbackup"
-        assertTrue(BackupCompatibility.listable(safety.second, 123))
-        assertEquals(listOf("6"), BackupCompatibility.rotationCandidates(files + safety, "7"))
+    @Test fun ignoresOtherVersions() {
+        assertFalse(BackupCompatibility.listable(book().replace("_1_", "_2_"), 100))
     }
 
     @Test fun checksLegacyHeaderIndependentlyOfFileExtension() {
@@ -40,9 +33,9 @@ class BackupCompatibilityTest {
     }
 
     @Test fun keepsFiveRegularBackupsAndAllLegacyAndSafetyCopies() {
-        val ordinary = (1..7).map { "$it" to "NanoMoney_backup_20261214_12000$it.zip.nmbackup" }
+        val ordinary = (1..7).map { "$it" to book() }
         val excluded = listOf("old" to "Cadangan_Data_NanoMoney.db",
-            "safety" to "NanoMoney_backup_safety_abc.zip.nmbackup",
+            "safety" to book("safety"),
             "manual" to "backup_other.zip", "zip" to "NanoMoney_backup_20261214_120000.zip")
         assertEquals(listOf("6"), BackupCompatibility.rotationCandidates(excluded + ordinary, "7"))
         assertEquals(listOf("6", "7"), BackupCompatibility.rotationCandidates(ordinary + excluded, "1"))

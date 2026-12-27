@@ -94,4 +94,12 @@ class FormatUtilsTest {
             FormatUtils.formatAmountInput(TextFieldValue(tigaBelas, TextRange(tigaBelas.length)))
         )
     }
+
+    @Test fun rejectAmbiguousAmountsEvenOverPreviousValue() {
+        for (bad in listOf("15k", "15.000,00", "-150", "1.50", "1 000", "3e4", "9999999999999")) {
+            assertNull(FormatUtils.formatAmountInput(TextFieldValue(bad), previous = TextFieldValue("5.000")))
+        }
+        assertEquals("15.000", FormatUtils.formatAmountInput(TextFieldValue("Rp 15.000"))?.text)
+        assertEquals("50.000", FormatUtils.formatAmountInput(TextFieldValue("5.0000"), previous = TextFieldValue("5.000"))?.text)
+    }
 }

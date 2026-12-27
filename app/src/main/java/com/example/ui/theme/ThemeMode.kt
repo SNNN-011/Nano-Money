@@ -20,15 +20,15 @@ object ThemeController {
     private const val PREFS_NAME = "app_display_prefs"
     private const val KEY_MODE = "theme_mode"
 
-    // Default Gelap: sama dengan tampilan aplikasi sebelum mode ini ada.
-    var mode: ThemeMode by mutableStateOf(ThemeMode.DARK)
+    // Instalasi baru selalu mulai terang. Pilihan tersimpan tetap menang.
+    var mode: ThemeMode by mutableStateOf(ThemeMode.LIGHT)
         private set
 
     /** Baca preferensi sekali saat aplikasi dibuat, sebelum frame pertama. */
     fun load(context: Context) {
         val saved = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getString(KEY_MODE, null)
-        mode = ThemeMode.entries.firstOrNull { it.name == saved } ?: ThemeMode.DARK
+        mode = ThemeMode.entries.firstOrNull { it.name == saved } ?: ThemeMode.LIGHT
     }
 
     fun set(context: Context, newMode: ThemeMode) {

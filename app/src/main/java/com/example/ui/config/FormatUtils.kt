@@ -84,11 +84,23 @@ object FormatUtils {
      */
     fun formatAmountInput(
         fieldValue: TextFieldValue,
-        maxDigits: Int = MAX_AMOUNT_DIGITS
+        maxDigits: Int = MAX_AMOUNT_DIGITS,
+        previous: TextFieldValue? = null
     ): TextFieldValue? {
+        val raw = fieldValue.text.trim()
+        val amount = raw.removePrefix("Rp").trimStart()
+        if (raw.isNotEmpty() && !rupiahInput.matches(amount)) {
+            val old = previous?.text ?: return null
+            if (!rupiahInput.matches(old) || raw.any { it !in '0'..'9' && it != '.' }) return null
+            val start = old.commonPrefixWith(raw).length
+            val end = old.drop(start).commonSuffixWith(raw.drop(start)).length
+            if (raw.substring(start, raw.length - end).contains('.')) return null
+        }
         val next = formatInputNumberPreserveCursor(fieldValue)
         return if (next.text.count { it.isDigit() } <= maxDigits) next else null
     }
+
+    private val rupiahInput = Regex("""(?:[0-9]+|[0-9]{1,3}(?:\.[0-9]{3})+)""")
 
     /** Digit mentah dari isian nominal, tanpa pemisah ribuan. */
     fun amountDigits(text: String): String = text.filter { it.isDigit() }

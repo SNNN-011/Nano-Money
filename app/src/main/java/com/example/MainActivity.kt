@@ -68,6 +68,12 @@ class MainActivity : FragmentActivity() {
   // H4b: true = PIN wajib dimasukkan lagi (dipicu lifecycle/process death).
   // Dibuat state Compose supaya langsung terlihat sebelum frame pertama.
   private val requirePinNow = androidx.compose.runtime.mutableStateOf(false)
+  private val launchAction = androidx.compose.runtime.mutableStateOf<String?>(null)
+  override fun onNewIntent(intent: android.content.Intent) {
+    super.onNewIntent(intent)
+    launchAction.value = intent.action
+  }
+
   private var stoppedAtMillis = 0L
 
   override fun onStart() {
@@ -97,6 +103,7 @@ class MainActivity : FragmentActivity() {
 
   override fun onSaveInstanceState(outState: Bundle) {
     super.onSaveInstanceState(outState)
+    outState.putString("pending_action", launchAction.value)
     // H4b: simpan penanda proses supaya restore bisa dibedakan rotasi vs process death
     outState.putString(STATE_PROCESS_TOKEN, PROCESS_TOKEN)
     outState.putBoolean(STATE_PIN_RELOCK, requirePinNow.value)
@@ -104,6 +111,7 @@ class MainActivity : FragmentActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    launchAction.value = if (savedInstanceState == null) intent?.action else savedInstanceState.getString("pending_action")
 
     // H4b: restore setelah process death (proses baru) = PIN wajib lagi. Rotasi biasa
     // memakai proses yang sama sehingga status unlock tidak ikut terkunci.
@@ -192,7 +200,9 @@ class MainActivity : FragmentActivity() {
               onboarding.await()
               value = kotlinx.coroutines.withContext(Dispatchers.IO) {
                   try {
-                      com.example.data.AppDatabase.getDatabase(appContext).openHelper.writableDatabase.isOpen
+                      com.example.data.AppDatabase.getDatabase(appContext).openHelper.writableDatabase.also {
+                          com.example.util.AccountArchive.finish(appContext, it)
+                      }.isOpen
                   } catch (cancelled: kotlinx.coroutines.CancellationException) {
                       throw cancelled
                   } catch (_: Exception) {
@@ -221,6 +231,7 @@ class MainActivity : FragmentActivity() {
           LaunchedEffect(databaseReady) {
             if (databaseReady != true) return@LaunchedEffect
             onboarding.await() // snapshot marker lebih dulu, tanpa mengubah jalur sync lama
+            launch(Dispatchers.IO) { com.example.util.GoogleDriveHelper.cleanInterruptedFiles(appContext) }
             val isAutoBackup = com.example.util.AutoBackupConsent.owner(context, securityPrefs) != null
             val autoBackupInterval = securityPrefs.getString("auto_backup_interval", "daily") ?: "daily"
             val autoBackupHour = securityPrefs.getInt("auto_backup_hour", 2)
@@ -230,9 +241,7 @@ class MainActivity : FragmentActivity() {
                 context, isAutoBackup, autoBackupInterval, autoBackupHour, autoBackupMinute, autoBackupDayOfWeek, forceUpdate = false
             )
 
-            com.example.util.NotificationScheduler.scheduleDailyReminder(
-                context, true, 20, 0
-            )
+            com.example.util.NotificationScheduler.scheduleDailyAlarm(context)
 
             // Hasil restore backup harus menang atas versi cloud: tandai PENDING dulu.
             if (!com.example.util.RestoreSyncMarker.consumeIfPresent(context)) {
@@ -259,21 +268,6 @@ class MainActivity : FragmentActivity() {
           // null = belum dicek, true = sudah unlock/PIN tidak aktif, false = perlu PIN
           var pinUnlocked by rememberSaveable { mutableStateOf<Boolean?>(null) }
 
-          // Flag launch mempertahankan kebijakan izin; permintaan dalam proses
-          // yang sama dituntaskan oleh callback, termasuk setelah rotasi.
-          var permissionRequestToken by rememberSaveable { mutableStateOf<String?>(null) }
-          var permissionResolved by remember {
-              mutableStateOf(permissionRequestToken != PROCESS_TOKEN &&
-                  securityPrefs.getBoolean("permission_dialog_shown", false))
-          }
-          val permissionLauncher = rememberLauncherForActivityResult(
-              contract = ActivityResultContracts.RequestMultiplePermissions()
-          ) { _ ->
-              securityPrefs.edit().putBoolean("permission_dialog_shown", true).apply()
-              permissionRequestToken = null
-              permissionResolved = true
-          }
-
           // Cek PIN segera di background, parallel dengan splash
           LaunchedEffect(Unit) {
               if (pinUnlocked == null) {
@@ -282,27 +276,12 @@ class MainActivity : FragmentActivity() {
                   }
                   pinUnlocked = !needsPin
               }
-              // Permission check — setelah PIN dicek
-              if (!permissionResolved && permissionRequestToken != PROCESS_TOKEN) {
-                  val permissions = mutableListOf<String>()
-                  if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-                      permissions.add(android.Manifest.permission.POST_NOTIFICATIONS)
-                  }
-                  if (BuildConfig.FLAVOR == "staging") permissions.add(android.Manifest.permission.CAMERA)
-                  if (permissions.isEmpty()) {
-                      permissionResolved = true
-                  } else {
-                      permissionRequestToken = PROCESS_TOKEN
-                      permissionLauncher.launch(permissions.toTypedArray())
-                  }
-                  securityPrefs.edit().putBoolean("permission_dialog_shown", true).apply()
-              }
           }
 
           val warningStatus = securityStatus
           fun currentOnboardingGate() = OnboardingGate(
               splashFinished = databaseReady == true && pinUnlocked != null,
-              permissionResolved = permissionResolved,
+              permissionResolved = true,
               pinUnlocked = pinUnlocked == true && !requirePinNow.value,
               warningResolved = securityStatus?.let {
                   it == com.example.util.SecurityUtil.SecurityStatus.SAFE || securityWarningDismissed
@@ -336,8 +315,18 @@ class MainActivity : FragmentActivity() {
               }
               else -> {
                   val startup = checkNotNull(onboardingInit)
-                  FinancialTrackerScreen(
+                  var welcome by rememberSaveable {
+                      mutableStateOf(startup.durable && startup.store.shouldAutoStart())
+                  }
+                  if (welcome) {
+                      com.example.ui.common.PawWelcome {
+                          startup.store.finish(com.example.ui.onboarding.OnboardingOutcome.COMPLETED, false)
+                          welcome = false
+                      }
+                  } else FinancialTrackerScreen(
                       application = application,
+                      launchAction = launchAction.value,
+                      consumeLaunchAction = { launchAction.value = null },
                       onboardingController = tour,
                       onOnboardingReplay = {
                           tour.viewModelScope.launch {
@@ -347,12 +336,7 @@ class MainActivity : FragmentActivity() {
                           }
                       },
                       onboardingGateReady = { currentOnboardingGate().ready },
-                      onboardingAutoStart = {
-                          currentOnboardingGate().canAutoStart(
-                              durable = startup.durable,
-                              eligible = startup.durable && startup.store.shouldAutoStart()
-                          )
-                      },
+                      onboardingAutoStart = { false },
                       onOnboardingFinish = startup.store::finish
                   )
               }
@@ -360,7 +344,7 @@ class MainActivity : FragmentActivity() {
 
           // L3: peringatan root/emulator — tanpa blokir total, tanpa exitProcess;
           // app tetap jalan (fail-open terkendali) setelah user menutup dialog.
-          if (warningStatus != null &&
+          if (pinUnlocked == true && !requirePinNow.value && databaseReady == true && warningStatus != null &&
               warningStatus != com.example.util.SecurityUtil.SecurityStatus.SAFE &&
               !securityWarningDismissed
           ) {
@@ -381,13 +365,13 @@ private fun SecurityWarningDialog(
   val isRooted = status == com.example.util.SecurityUtil.SecurityStatus.ROOTED
   AlertDialog(
     onDismissRequest = onContinue,
-    title = { Text(if (isRooted) "Perangkat Root Terdeteksi" else "Lingkungan Emulator Terdeteksi") },
+    title = { Text(if (isRooted) "Perlindungan HP ini berkurang" else "Catbit berjalan di perangkat virtual") },
     text = {
       Text(
         if (isRooted) {
           "Aplikasi tetap bisa dipakai, tetapi perangkat root menurunkan jaminan keamanan data keuangan Anda. Hindari fitur sensitif di perangkat ini."
         } else {
-          "Aplikasi tetap bisa dipakai di emulator, tetapi data di sini tidak terlindungi seperti di perangkat asli."
+          "Gunakan data contoh untuk mencoba. Perlindungan data di sini berbeda dari HP asli."
         }
       )
     },

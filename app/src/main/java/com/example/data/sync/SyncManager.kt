@@ -234,6 +234,12 @@ object SyncManager {
      * untuk diunggah penuh, lalu nyalakan realtime + pekerjaan periodik.
      * Unggahan sebenarnya dijalankan lewat syncAll oleh pemanggil.
      */
+    internal suspend fun <T> withBookRestore(block: suspend () -> T): T =
+        syncOperationMutex.withLock {
+            check(!accountDeletionInProgress.get())
+            block()
+        }
+
     suspend fun enableSync(context: Context) {
         if (accountDeletionInProgress.get()) return
         syncOperationMutex.withLock {

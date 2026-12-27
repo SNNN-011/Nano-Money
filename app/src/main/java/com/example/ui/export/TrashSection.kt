@@ -93,7 +93,7 @@ fun DeleteAllRecordsDialog(
                         testTag = "delete_all_step2_cancel"
                     )
                     EditorialButton(
-                        text = "Hapus semua",
+                        text = "Pindahkan semua",
                         onClick = {
                             onDismiss()
                             onConfirm()

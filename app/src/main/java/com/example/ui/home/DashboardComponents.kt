@@ -500,7 +500,7 @@ internal fun monthLabel(offset: Int): String {
 
 /** Dialog penjelasan transaksi rutin. */
 @Composable
-private fun RutinInfoDialog(onDismiss: () -> Unit) {
+internal fun RutinInfoDialog(onDismiss: () -> Unit) {
     EditorialDialog(onDismissRequest = onDismiss) {
         Box(
             modifier = Modifier
@@ -521,7 +521,7 @@ private fun RutinInfoDialog(onDismiss: () -> Unit) {
                     color = Ink
                 )
                 Text(
-                    text = "Transaksi Rutin memungkinkan Anda membuat transaksi yang otomatis tercatat setiap bulan tanpa perlu input manual.\n\nContoh penggunaan:\n• Gaji masuk setiap tanggal 1\n• Cicilan atau tagihan rutin setiap bulan\n• Uang jajan mingguan\n\nTransaksi akan otomatis ditambahkan ke catatan sesuai tanggal dan frekuensi yang Anda tentukan.",
+                    text = "Catbit membuat catatan setiap bulan sesuai jadwal. Tidak ada uang yang ditransfer. Jika tanggalnya tidak ada, Catbit memakai hari terakhir bulan itu.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = InkMuted
                 )

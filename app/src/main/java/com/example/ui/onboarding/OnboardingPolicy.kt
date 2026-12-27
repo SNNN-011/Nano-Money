@@ -27,7 +27,7 @@ enum class OnboardingOutcome {
 
 /** Tab yang wajib aktif sebelum anchor langkah ini dicari. */
 internal fun OnboardingStep.requiredTab(): TrackerTab = when (this) {
-    OnboardingStep.ADD_TRANSACTION -> TrackerTab.TRANSAKSI_BARU
+    OnboardingStep.ADD_TRANSACTION -> TrackerTab.BERANDA
     OnboardingStep.DASHBOARD,
     OnboardingStep.MONTHLY_BUDGET,
     OnboardingStep.CATEGORY_BUDGET,
@@ -35,7 +35,7 @@ internal fun OnboardingStep.requiredTab(): TrackerTab = when (this) {
     OnboardingStep.SEED_DATA -> TrackerTab.BERANDA
     OnboardingStep.CHAT -> TrackerTab.CHAT
     OnboardingStep.CALENDAR -> TrackerTab.KALENDER
-    OnboardingStep.SAVE -> TrackerTab.EKSPOR_IMPOR
+    OnboardingStep.SAVE -> TrackerTab.LAPORAN
 }
 
 /**

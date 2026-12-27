@@ -25,23 +25,31 @@ internal val DarkColorScheme = darkColorScheme(
     onTertiary = DarkEditorialPalette.bg,
     onBackground = DarkEditorialPalette.fg,
     onSurface = DarkEditorialPalette.fg,
-    surfaceVariant = DarkEditorialPalette.bgRaised,
+    surfaceVariant = Color(0xFF2C2521),
+    primaryContainer = Mango, onPrimaryContainer = Cocoa,
+    secondaryContainer = Color(0xFF51433B), onSecondaryContainer = DarkEditorialPalette.fg,
+    surfaceContainerHigh = DarkEditorialPalette.bgRaised,
+    surfaceContainer = DarkEditorialPalette.bgRaised,
     onSurfaceVariant = DarkEditorialPalette.fgMuted,
     outline = DarkEditorialPalette.lineStrong,
-    error = DarkEditorialPalette.accent,
+    error = Color(0xFFFFAB98),
     onError = DarkEditorialPalette.onAccent
 )
 
 private val LightColorScheme = lightColorScheme(
-    primary = NeonViolet,
+    primary = Cocoa,
     secondary = LightEditorialPalette.fg,
     tertiary = LightEditorialPalette.accent2,
     background = LightEditorialPalette.bg,
     surface = LightEditorialPalette.bgRaised,
-    onPrimary = GhostWhite,
+    onPrimary = LightEditorialPalette.bg,
     onBackground = LightEditorialPalette.fg,
     onSurface = LightEditorialPalette.fg,
-    surfaceVariant = LightEditorialPalette.bgRaised,
+    surfaceVariant = Color(0xFFF8E9CF),
+    primaryContainer = Mango, onPrimaryContainer = Cocoa,
+    secondaryContainer = Color(0xFFF8E9CF), onSecondaryContainer = Cocoa,
+    surfaceContainerHigh = LightEditorialPalette.bgRaised,
+    surfaceContainer = LightEditorialPalette.bgRaised,
     onSurfaceVariant = LightEditorialPalette.fgMuted,
     outline = LightEditorialPalette.lineStrong,
     error = Color(0xFFB3261E),
@@ -55,7 +63,7 @@ private val LightColorScheme = lightColorScheme(
  */
 @Composable
 fun MyApplicationTheme(
-    darkTheme: Boolean = androidx.compose.foundation.isSystemInDarkTheme(),
+    darkTheme: Boolean = false,
     dynamicColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {

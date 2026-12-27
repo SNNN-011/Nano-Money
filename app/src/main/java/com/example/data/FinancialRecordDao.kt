@@ -19,6 +19,12 @@ interface FinancialRecordDao {
     @Query("SELECT * FROM financial_records WHERE isDeleted=0 AND (:type IS NULL OR type=:type) ORDER BY date DESC, id DESC LIMIT :limit")
     fun newest(type: String?, limit: Int): Flow<List<FinancialRecord>>
 
+    @Query("SELECT * FROM financial_records WHERE isDeleted=0 AND (:type IS NULL OR type=:type) ORDER BY amount DESC, date DESC, id DESC LIMIT :limit")
+    fun largest(type: String?, limit: Int): Flow<List<FinancialRecord>>
+
+    @Query("SELECT * FROM financial_records WHERE isDeleted=0 AND (:type IS NULL OR type=:type) ORDER BY amount ASC, date DESC, id DESC LIMIT :limit")
+    fun smallest(type: String?, limit: Int): Flow<List<FinancialRecord>>
+
     @Query("SELECT * FROM financial_records WHERE isDeleted=0 AND (:type IS NULL OR type=:type) ORDER BY date ASC, id ASC LIMIT :limit")
     fun oldest(type: String?, limit: Int): Flow<List<FinancialRecord>>
 

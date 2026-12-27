@@ -12,6 +12,7 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -46,30 +47,22 @@ class SimpanScreenTest {
         val december = YearMonth.of(2026, 12)
         val exports = mutableListOf<List<YearMonth>>()
         compose.setContent {
-            var page by remember { mutableStateOf(SimpanPage.OVERVIEW) }
+            var visible by remember { mutableStateOf(true) }
             MyApplicationTheme(darkTheme = false) {
-                EksporImporTabContent(
-                    page = page,
-                    onPageChanged = { page = it },
-                    availableMonths = listOf(october, december),
-                    onImportCsvFile = {},
-                    onExportCsvFile = {},
-                    onExportPdfFile = { exports.add(it) }
-                )
+                if (visible) com.example.ui.analysis.ExportPanel(
+                    listOf(october, YearMonth.of(2026, 11), december), december,
+                    { visible = false }, save = { dates, _ -> exports.add(dates) }
+                ) else androidx.compose.material3.TextButton({ visible = true }) { androidx.compose.material3.Text("Buka") }
             }
         }
-
-        compose.onNodeWithTag("month_picker_field").performClick()
-        compose.onNodeWithTag("month_chip_2026_10").assertIsOn().performClick().assertIsOff()
-        compose.onNodeWithText("Simpan").performClick()
-        compose.onNodeWithTag("export_pdf_button").performClick()
-
-        compose.onNodeWithTag("month_picker_field").performClick()
-        compose.onNodeWithTag("month_chip_2026_10").assertIsOn().performClick()
-        compose.onNodeWithTag("month_picker_done").performScrollTo().performClick()
-        compose.onNodeWithTag("export_pdf_button").performClick()
+        compose.onNodeWithText("Oktober 2026").performClick()
+        compose.onNodeWithContentDescription("Tutup").performClick()
+        compose.onNodeWithText("Buka").performClick()
+        compose.onNodeWithText("Simpan PDF").performClick()
+        compose.onNodeWithText("Oktober 2026").performClick()
+        compose.onNodeWithText("Simpan PDF").performClick()
         compose.runOnIdle {
-            assertEquals(listOf(listOf(october, december), listOf(december)), exports)
+            assertEquals(listOf(listOf(december), listOf(october, december)), exports)
         }
     }
 
@@ -107,7 +100,7 @@ class SimpanScreenTest {
 
         compose.onNodeWithTag("drive_section_toggle").performScrollTo().performClick()
         compose.onNodeWithText("Hubungkan akun Google").assertExists()
-        compose.onNodeWithText("Simpan").performClick()
+        compose.onNodeWithText("Pengaturan").performClick()
         compose.onNodeWithTag("trash_detail_row").performScrollTo().performClick()
         compose.onNodeWithTag("restore_record_button_5").performClick()
         compose.runOnIdle { assertEquals(listOf(record), restored) }

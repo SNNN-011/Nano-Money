@@ -40,7 +40,8 @@ import com.example.data.FinancialRecord
 import com.example.ui.components.EditorialButton
 import com.example.ui.components.EditorialDialog
 import com.example.ui.components.EditorialDialogCard
-import com.example.ui.components.NanoTabHeader
+import com.example.ui.components.*
+import androidx.compose.material.icons.outlined.*
 import com.example.ui.theme.*
 import com.example.data.sync.SyncCursors
 import com.example.util.AppAccountDeletion
@@ -70,8 +71,18 @@ internal fun EksporImporTabContent(
     onRestoreAllRecords: () -> Unit = {},
     onEmptyTrash: () -> Unit = {},
     modifier: Modifier = Modifier,
+    close: () -> Unit = {},
+    onManageCategories: () -> Unit = {},
+    onPrivacyChat: () -> Unit = {},
+    chatModel: (@Composable () -> com.example.ui.chat.ChatViewModel)? = null,
+    onClearBook: () -> Unit = {},
+    onSeed: () -> Unit = {},
+    emptyBook: Boolean = false,
+    onRoutines: () -> Unit = {},
     onReplayOnboarding: (() -> Unit)? = null
 ) {
+    var chatUpdate by remember { mutableStateOf(false) }
+    var confirmSeed by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
@@ -83,16 +94,20 @@ internal fun EksporImporTabContent(
 
     // Backup & Cloud sync states
     var isAutoBackupEnabled by remember { mutableStateOf(AutoBackupConsent.owner(context, securityPrefs) != null) }
-    val autoBackupInterval = remember { securityPrefs.getString("auto_backup_interval", "daily") ?: "daily" }
-    val autoBackupHour = remember { securityPrefs.getInt("auto_backup_hour", 2) }
-    val autoBackupMinute = remember { securityPrefs.getInt("auto_backup_minute", 0) }
-    val autoBackupDayOfWeek = remember { securityPrefs.getInt("auto_backup_day_of_week", java.util.Calendar.SUNDAY) }
+    var autoBackupInterval by remember { mutableStateOf(securityPrefs.getString("auto_backup_interval", "daily") ?: "daily") }
+    var autoBackupHour by remember { mutableStateOf(securityPrefs.getInt("auto_backup_hour", 2)) }
+    var autoBackupMinute by remember { mutableStateOf(securityPrefs.getInt("auto_backup_minute", 0)) }
+    var autoBackupDayOfWeek by remember { mutableStateOf(securityPrefs.getInt("auto_backup_day_of_week", java.util.Calendar.SUNDAY)) }
 
     val auth = remember(context) { FirebaseSyncHelper.authIfConfigured(context) }
     var firebaseUser by remember { mutableStateOf(auth?.currentUser) }
     var connectedDriveAccount by remember { mutableStateOf(GoogleDriveHelper.getConnectedDriveAccount(context)) }
     DisposableEffect(auth, context) {
         val listener = FirebaseAuth.AuthStateListener {
+            if (firebaseUser?.uid != null && firebaseUser?.uid != it.currentUser?.uid) {
+                GoogleDriveHelper.invalidate(context)
+                AutoBackupConsent.set(securityPrefs, null)
+            }
             firebaseUser = it.currentUser
             connectedDriveAccount = GoogleDriveHelper.getConnectedDriveAccount(context)
             isAutoBackupEnabled = AutoBackupConsent.active(securityPrefs, connectedDriveAccount?.id) != null
@@ -106,8 +121,8 @@ internal fun EksporImporTabContent(
     var accountDeletionError by rememberSaveable { mutableStateOf<String?>(null) }
     var isDriveProcessing by remember { mutableStateOf(false) }
     var driveReloadRequest by remember { mutableIntStateOf(0) }
-    var driveBackupList by remember(connectedDriveAccount?.email) { mutableStateOf<List<GoogleDriveHelper.DriveBackupFile>>(emptyList()) }
-    var selectedDriveBackupToRestore by remember { mutableStateOf<GoogleDriveHelper.DriveBackupFile?>(null) }
+    var driveBackupList by remember(connectedDriveAccount?.id) { mutableStateOf<List<GoogleDriveHelper.DriveBackupFile>>(emptyList()) }
+    var selectedDriveBackupToRestore by remember(connectedDriveAccount?.id) { mutableStateOf<GoogleDriveHelper.DriveBackupFile?>(null) }
     var driveErrorDetailMessage by remember { mutableStateOf<String?>(null) }
 
     // State PIN
@@ -185,6 +200,7 @@ internal fun EksporImporTabContent(
                     onSuccess = {
                         if (auth?.currentUser?.uid.let { it == null || it == requestedUid }) {
                             FirebaseSyncHelper.signOut()
+                            GoogleDriveHelper.invalidate(context)
                             GoogleDriveHelper.getGoogleSignInClient(context).signOut()
                         }
                         showDeleteAccount = false
@@ -238,16 +254,18 @@ internal fun EksporImporTabContent(
                 verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
                 if (page == SimpanPage.OVERVIEW) {
-                    NanoTabHeader("Simpan")
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SimpanHeading("Laporan")
-                        UnifiedExportCard(
-                            selectedMonths = selectedMonths,
-                            onPickMonths = { onPageChanged(SimpanPage.PERIOD) },
-                            onExportPdfFile = onExportPdfFile,
-                            onExportCsvFile = onExportCsvFile,
-                            onImportCsvFile = onImportCsvFile
-                        )
+                    SheetTitle("Pengaturan", close)
+                    SimpanPanel {
+                        ActionRow(firebaseUser?.displayName ?: "Akun Google", firebaseUser?.email ?: "Masuk dengan Google",
+                            Icons.Outlined.Person) {
+                            if (firebaseUser == null) signInWithGoogle() else onPageChanged(SimpanPage.CLOUD)
+                        }
+                    }
+                    SimpanThemePicker(onSelect = { ThemeController.set(context, it) })
+                    SimpanPanel {
+                        ActionRow("Kategori", null, Icons.Outlined.Category, onClick = onManageCategories)
+                        ActionRow("Transaksi rutin", null, Icons.Outlined.Schedule, onClick = onRoutines)
+                        ReminderSetting()
                     }
                 } else {
                     SimpanDetailHeader(page.title) { onPageChanged(SimpanPage.OVERVIEW) }
@@ -269,6 +287,17 @@ internal fun EksporImporTabContent(
                     autoBackupHour = autoBackupHour,
                     autoBackupMinute = autoBackupMinute,
                     autoBackupDayOfWeek = autoBackupDayOfWeek,
+                    changeSchedule = { frequency, hour, minute, day ->
+                        autoBackupInterval = frequency
+                        autoBackupHour = hour
+                        autoBackupMinute = minute
+                        autoBackupDayOfWeek = day
+                        securityPrefs.edit().putString("auto_backup_interval", frequency)
+                            .putInt("auto_backup_hour", hour).putInt("auto_backup_minute", minute)
+                            .putInt("auto_backup_day_of_week", day).apply()
+                        if (isAutoBackupEnabled) com.example.util.BackupScheduler.schedulePeriodicBackup(
+                            context, true, frequency, hour, minute, day, forceUpdate = true)
+                    },
                     googleAccountUid = firebaseUser?.uid,
                     googleAccountEmail = firebaseUser?.email,
                     connectedGoogleDrive = connectedDriveAccount != null,
@@ -289,9 +318,12 @@ internal fun EksporImporTabContent(
                 when (page) {
                     SimpanPage.OVERVIEW -> {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SimpanHeading("Pengaturan")
+                            SimpanHeading("Privasi dan bantuan")
                             SimpanPanel {
-                                SimpanThemePicker(onSelect = { ThemeController.set(context, it) })
+                                ActionRow("Privasi Chat", null, Icons.Outlined.Chat, onClick = onPrivacyChat)
+                                ActionRow("Pembaruan Chat", null, Icons.Outlined.Download) { chatUpdate = true }
+                                ActionRow("Impor CSV", "Pilih file dari HP", Icons.Outlined.FileUpload, onClick = onImportCsvFile)
+                                ActionRow("Pindahkan semua transaksi ke Sampah", null, Icons.Outlined.DeleteOutline, onClick = onClearBook)
                                 HorizontalDivider(color = Hairline, modifier = Modifier.padding(start = 56.dp, end = 12.dp))
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     SimpanToggleRow(
@@ -347,7 +379,8 @@ internal fun EksporImporTabContent(
                                         modifier = Modifier.testTag("delete_nano_money_account")
                                     )
                                 }
-                                if (onReplayOnboarding != null) {
+                                if (emptyBook) ActionRow("Tambahkan data contoh", null, Icons.Outlined.Book) { confirmSeed = true }
+                            if (onReplayOnboarding != null) {
                                     HorizontalDivider(color = Hairline, modifier = Modifier.padding(start = 56.dp, end = 12.dp))
                                     SimpanRow(
                                         title = "Ulangi panduan",
@@ -375,9 +408,21 @@ internal fun EksporImporTabContent(
             }
         }
 
+        if (chatUpdate && chatModel != null) {
+            val chat = chatModel()
+            val modelState by chat.modelState.collectAsState()
+            com.example.ui.chat.ChatUpdateDialog(modelState, chat::downloadModel, chat::cancelDownload) { chatUpdate = false }
+        }
+        if (confirmSeed) EditorialDialog({ confirmSeed = false }) {
+            EditorialDialogCard("Tambahkan transaksi contoh?") {
+                Text("Saldo dan laporanmu akan berubah.")
+                EditorialButton("Tambahkan contoh", { confirmSeed = false; onSeed() }, Modifier.fillMaxWidth())
+                TextButton({ confirmSeed = false }) { Text("Batal") }
+            }
+        }
         if (showDeleteAccount) {
             val deletionBusy = deletingAccount || deleteAccountUid != null
-            EditorialDialog(onDismissRequest = { if (!deletionBusy) showDeleteAccount = false }) {
+            EditorialDialog(onDismissRequest = { if (!deletionBusy) showDeleteAccount = false }, dismissible = !deletionBusy) {
                 EditorialDialogCard(title = "Hapus akun Catbit?") {
                     Column(
                         Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
@@ -385,7 +430,7 @@ internal fun EksporImporTabContent(
                     ) {
                         firebaseUser?.email?.let { Text(it, style = Typography.titleSmall, color = Ink) }
                         Text(
-                            "Akun Catbit dan data sinkronisasi Firestore akan dihapus. " +
+                            "Akun Catbit dan data sinkronisasi di server akan dihapus. " +
                                 "Catatan di HP, akun Google, dan file cadangan Drive tetap ada. " +
                                 "File cadangan bisa dihapus lewat menu Cadangan Google Drive.",
                             style = MaterialTheme.typography.bodyMedium,
@@ -548,7 +593,7 @@ private fun SimpanThemeOptions(onSelect: (ThemeMode) -> Unit, modifier: Modifier
                 contentAlignment = Alignment.Center
             ) {
                 Surface(
-                    color = if (selected) CreamRaised else LocalEditorial.cardCore,
+                    color = if (selected) com.example.ui.theme.Mango else LocalEditorial.cardCore,
                     shape = RoundedCornerShape(7.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -556,7 +601,7 @@ private fun SimpanThemeOptions(onSelect: (ThemeMode) -> Unit, modifier: Modifier
                         contentAlignment = Alignment.Center) {
                         Text(
                             text = mode.label(),
-                            color = if (selected) Ink else InkMuted,
+                            color = if (selected) com.example.ui.theme.Cocoa else InkMuted,
                             style = Typography.labelSmall,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
                         )
@@ -569,7 +614,7 @@ private fun SimpanThemeOptions(onSelect: (ThemeMode) -> Unit, modifier: Modifier
 
 /** Label Indonesia untuk pilihan mode tampilan. */
 private fun ThemeMode.label(): String = when (this) {
-    ThemeMode.SYSTEM -> "Sistem"
+    ThemeMode.SYSTEM -> "Ikuti Sistem"
     ThemeMode.LIGHT -> "Terang"
     ThemeMode.DARK -> "Gelap"
 }

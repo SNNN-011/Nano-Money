@@ -1,5 +1,7 @@
 package com.example.ui.common
 
+import androidx.compose.foundation.layout.safeDrawingPadding
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -83,19 +85,21 @@ fun PinScreen(
     val resolvedTitle = title ?: when {
         isUnlock -> "Buka kunci"
         isChange -> "Masukkan PIN lama"
-        step == 0 && mode == PinMode.SETUP -> "Buat PIN baru"
-        step == 1 && mode == PinMode.SETUP -> "Konfirmasi PIN"
+        step == 0 && mode == PinMode.SETUP -> "Buat PIN 4–6 angka"
+        step == 1 && mode == PinMode.SETUP -> "Masukkan PIN baru sekali lagi"
         else -> "Masukkan PIN"
     }
     val resolvedSubtitle = if (isVerifying && mode == PinMode.SETUP && step == 1) "Menyimpan PIN" else if (isVerifying) "Memeriksa PIN" else (subtitle ?: when {
-        isUnlock -> "Masukkan PIN untuk membuka aplikasi"
+        isUnlock -> ""
         isChange -> "Verifikasi PIN lama sebelum mengganti"
-        step == 0 -> "PIN 4-6 digit"
-        step == 1 -> "Masukkan ulang PIN baru"
+        step == 0 -> "PIN hanya mengunci Catbit di HP ini."
+        step == 1 -> ""
         else -> ""
     })
 
+    val motionAllowed = com.example.ui.components.motionEnabled()
     suspend fun triggerShake() {
+        if (!motionAllowed) return
         val shake = listOf(12f, -12f, 8f, -8f, 4f, -4f, 0f)
         for (v in shake) {
             shakeOffset.snapTo(v)
@@ -118,7 +122,7 @@ fun PinScreen(
                 .offset { androidx.compose.ui.unit.IntOffset(shakeOffset.value.dp.roundToPx(), 0) }
                 .padding(horizontal = if (embedded) 0.dp else Spacing.xxl)
         ) {
-            Eyebrow(text = "Catbit")
+            com.example.ui.components.Pillow(100.dp)
 
             Text(
                 text = resolvedTitle,
@@ -197,7 +201,8 @@ fun PinScreen(
 
             EditorialButton(
                 text = when {
-                    isUnlock || isChange -> "Konfirmasi"
+                    isUnlock -> "Buka Catbit"
+                    isChange -> "Lanjut"
                     step == 0 && mode == PinMode.SETUP -> "Lanjut"
                     step == 1 -> "Simpan PIN"
                     else -> "Konfirmasi"
@@ -217,7 +222,7 @@ fun PinScreen(
                                 if (ok) {
                                     onSuccess(input)
                                 } else {
-                                    error = "PIN salah"
+                                    error = "PIN salah. Coba lagi."
                                     currentInput = ""
                                     // H3: refresh sisa waktu lockout setelah gagal
                                     lockRemainingMs = PinUtils.lockoutRemainingMillis(context)
@@ -236,7 +241,7 @@ fun PinScreen(
                                 isVerifying = true
                                 onSuccess(firstPin)
                             } else {
-                                error = "PIN tidak cocok. Ulangi dari awal."
+                                error = "Kedua PIN berbeda. Buat PIN lagi."
                                 firstPin = ""
                                 currentInput = ""
                                 step = 0
@@ -452,15 +457,10 @@ fun PinUnlockScreen(
     onUnlocked: () -> Unit,
     onExit: () -> Unit
 ) {
-    // Samakan dengan dialog PIN di tab Simpan: bingkai kartu yang sama,
-    // isi embedded. Dismiss dialog (back/tap luar) = keluar, seperti Batal.
-    PinDialogFrame(onDismiss = onExit) {
-        PinScreen(
-            mode = PinMode.UNLOCK,
-            onSuccess = { onUnlocked() },
-            onBack = onExit,
-            embedded = true
-        )
+    androidx.activity.compose.BackHandler(onBack = onExit)
+    Box(Modifier.fillMaxSize().safeDrawingPadding(),
+        contentAlignment = Alignment.Center) {
+        PinScreen(mode = PinMode.UNLOCK, onSuccess = { onUnlocked() }, onBack = onExit, embedded = false)
     }
 }
 
