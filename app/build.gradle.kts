@@ -109,7 +109,7 @@ android {
   productFlavors {
     create("production") {
       dimension = "env"
-      versionCode = 7
+      versionCode = 9
       buildConfigField("String", "PRIVACY_POLICY_URL", groovy.json.JsonOutput.toJson(privacyPage))
       buildConfigField("String", "ACCOUNT_DELETION_URL", groovy.json.JsonOutput.toJson(deletionPage))
       buildConfigField("String", "GEMINI_BASE_URL", groovy.json.JsonOutput.toJson(productionGateway))

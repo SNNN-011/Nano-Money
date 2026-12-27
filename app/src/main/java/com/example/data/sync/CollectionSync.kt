@@ -1,5 +1,8 @@
 package com.example.data.sync
 
+import androidx.room.RoomDatabase
+import androidx.room.withTransaction
+import com.google.firebase.firestore.Source
 import com.example.data.SyncEntity
 import com.example.data.SyncStatus
 import com.google.firebase.Timestamp
@@ -40,75 +43,56 @@ class CollectionSync<T : SyncEntity>(
     data class PushResult(val pushed: Int)
     data class PullResult(val applied: Int, val newestUpdatedAt: Long)
 
-    suspend fun push(): PushResult {
+    internal suspend fun push(session: SyncSession): PushResult {
+        session.dispatch { Unit }
         val items = pendingItems().filterNot { isTombstoned(it.syncKey) }
         if (items.isEmpty()) return PushResult(0)
 
-        var pushed = 0
-        items.chunked(writeBatchLimit).forEach { chunk ->
+        return PushResult(sendPendingBatches(items, writeBatchLimit, session, { chunk ->
             val batch: WriteBatch = FirebaseFirestore.getInstance().batch()
             chunk.forEach { item ->
                 batch.set(collectionRef.document(item.syncKey), toDocument(item))
             }
-            withTimeout(OP_TIMEOUT_MS) { batch.commit().await() }
-
-            markSynced(chunk)
-            pushed += chunk.size
-        }
-        return PushResult(pushed)
+            batch::commit
+        }, markSynced))
     }
 
-    suspend fun pull(lastSync: Long): PullResult {
+    internal suspend fun pull(lastSync: Long, db: RoomDatabase, session: SyncSession): PullResult {
         // updatedAt ditulis sebagai serverTimestamp (Timestamp), jadi batas query juga
         // harus Timestamp; Long lama tetap terbaca lewat fromDocument masing-masing.
         val snapshot = withTimeout(OP_TIMEOUT_MS) {
-            collectionRef
-                .whereGreaterThan(FIELD_UPDATED_AT, Timestamp(Date(lastSync)))
-                .orderBy(FIELD_UPDATED_AT)
-                .get()
+            // A Timestamp lower bound excludes numeric timestamps on first import.
+            val query = if (lastSync == 0L) collectionRef.orderBy(FIELD_UPDATED_AT)
+                else collectionRef.whereGreaterThan(FIELD_UPDATED_AT, Timestamp(Date(lastSync)))
+                    .orderBy(FIELD_UPDATED_AT)
+            session.dispatch { query.get(Source.SERVER) }
                 .await()
         }
 
         var applied = 0
         var newest = lastSync
-        for (doc in snapshot.documents) {
-            // Echo tulisan lokal belum punya updatedAt server; jangan diproses.
-            if (doc.metadata.hasPendingWrites()) continue
-            if (isTombstoned(doc.id)) continue
-            val remote = fromDocument(doc) ?: continue
-            // Kursor memakai updatedAt yang ditulis serverTimestamp sehingga jam
-            // perangkat yang meleset tidak membuat dokumen lain terlewat (H12).
-            if (remote.updatedAt > newest) newest = remote.updatedAt
-
-            val local = findLocal(remote.syncKey)
-            if (local?.syncStatus == SyncStatus.PENDING || local?.syncStatus == SyncStatus.PURGE_PENDING) continue
-            if (ConflictResolver.shouldApplyRemote(local?.updatedAt, remote.updatedAt)) {
-                applyRemote(remote)
-                applied++
+        // Keep network waits outside Room. Commit bounded units so local writers
+        // can run between batches. A failed pull leaves the old cursor for replay.
+        for (batch in snapshot.documents.chunked(100)) {
+            session.dispatch { Unit }
+            val remote = batch.mapNotNull { doc ->
+                val item = decode(doc) ?: return@mapNotNull null
+                // Device clocks in legacy documents cannot advance a server cursor.
+                if (doc.get(FIELD_UPDATED_AT) is Timestamp) newest = maxOf(newest, item.updatedAt)
+                item
             }
+            if (remote.isEmpty()) continue
+            applied += mergeRemoteBatch(db, remote, findLocal, applyRemote)
         }
         return PullResult(applied, newest)
     }
 
-    /**
-     * Menerapkan dokumen dari snapshot listener memakai aturan konflik yang sama dengan
-     * pull(), sehingga jalur realtime dan manual tidak bisa berbeda aturan.
-     */
-    suspend fun applyRemoteDocuments(documents: List<DocumentSnapshot>): Int {
-        var applied = 0
-        for (doc in documents) {
-            if (doc.metadata.hasPendingWrites()) continue
-            if (isTombstoned(doc.id)) continue
-            val remote = fromDocument(doc) ?: continue
-            val local = findLocal(remote.syncKey)
-            if (local?.syncStatus == SyncStatus.PENDING || local?.syncStatus == SyncStatus.PURGE_PENDING) continue
-            if (ConflictResolver.shouldApplyRemote(local?.updatedAt, remote.updatedAt)) {
-                applyRemote(remote)
-                applied++
-            }
-        }
-        return applied
-    }
+    private fun decode(doc: DocumentSnapshot): T? =
+        if (doc.metadata.hasPendingWrites() || isTombstoned(doc.id)) null
+        else decodeDocument { fromDocument(doc) }
+
+    suspend fun applyRemoteDocuments(db: RoomDatabase, documents: List<DocumentSnapshot>): Int =
+        mergeRemoteBatch(db, documents.mapNotNull(::decode), findLocal, applyRemote)
 
     fun collection(): CollectionReference = collectionRef
 
@@ -121,4 +105,23 @@ class CollectionSync<T : SyncEntity>(
         /** Batas tunggu satu operasi jaringan, supaya sync tidak menggantung selamanya. */
         const val OP_TIMEOUT_MS = 30_000L
     }
+}
+
+/** The revision check and write must share a transaction, even during manual sync. */
+internal suspend fun <T : SyncEntity> mergeRemoteBatch(
+    db: RoomDatabase,
+    items: List<T>,
+    findLocal: suspend (String) -> T?,
+    applyRemote: suspend (T) -> Unit
+): Int = db.withTransaction {
+    var applied = 0
+    for (remote in items) {
+        val local = findLocal(remote.syncKey)
+        if (local != null && local.syncStatus != SyncStatus.SYNCED) continue
+        if (ConflictResolver.shouldApplyRemote(local?.updatedAt, remote.updatedAt)) {
+            applyRemote(remote)
+            applied++
+        }
+    }
+    applied
 }

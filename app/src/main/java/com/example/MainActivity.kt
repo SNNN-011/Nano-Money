@@ -221,7 +221,7 @@ class MainActivity : FragmentActivity() {
           LaunchedEffect(databaseReady) {
             if (databaseReady != true) return@LaunchedEffect
             onboarding.await() // snapshot marker lebih dulu, tanpa mengubah jalur sync lama
-            val isAutoBackup = securityPrefs.getBoolean("auto_backup_enabled", false)
+            val isAutoBackup = com.example.util.AutoBackupConsent.owner(context, securityPrefs) != null
             val autoBackupInterval = securityPrefs.getString("auto_backup_interval", "daily") ?: "daily"
             val autoBackupHour = securityPrefs.getInt("auto_backup_hour", 2)
             val autoBackupMinute = securityPrefs.getInt("auto_backup_minute", 0)
@@ -235,7 +235,12 @@ class MainActivity : FragmentActivity() {
             )
 
             // Hasil restore backup harus menang atas versi cloud: tandai PENDING dulu.
-            com.example.util.RestoreSyncMarker.consumeIfPresent(context)
+            if (!com.example.util.RestoreSyncMarker.consumeIfPresent(context)) {
+                android.widget.Toast.makeText(context,
+                    "Persiapan sinkronisasi gagal. Data tetap lokal. Buka ulang Catbit untuk mencoba lagi.",
+                    android.widget.Toast.LENGTH_LONG).show()
+                return@LaunchedEffect
+            }
 
             // Sinkronisasi hanya berjalan kalau pengguna menyalakan toggle-nya
             // (default MATI): tanpa ini tidak ada data yang menyentuh cloud.
@@ -251,7 +256,6 @@ class MainActivity : FragmentActivity() {
         }
 
           // M8a: state sesi harus selamat rotasi/process death
-          var isLaunching by rememberSaveable { mutableStateOf(true) }
           // null = belum dicek, true = sudah unlock/PIN tidak aktif, false = perlu PIN
           var pinUnlocked by rememberSaveable { mutableStateOf<Boolean?>(null) }
 
@@ -297,7 +301,7 @@ class MainActivity : FragmentActivity() {
 
           val warningStatus = securityStatus
           fun currentOnboardingGate() = OnboardingGate(
-              splashFinished = !isLaunching,
+              splashFinished = databaseReady == true && pinUnlocked != null,
               permissionResolved = permissionResolved,
               pinUnlocked = pinUnlocked == true && !requirePinNow.value,
               warningResolved = securityStatus?.let {
@@ -308,11 +312,8 @@ class MainActivity : FragmentActivity() {
           // H4b: lifecycle (onStart) menandai app lama di background → PIN wajib lagi.
           // Hanya menyentuh flag unlock; alur verifikasi/ganti/lupa PIN tidak diubah.
           when {
-            isLaunching || pinUnlocked == null || onboardingInit == null -> {
-                  com.example.ui.common.StartupScreen(
-                      visible = true,
-                      onFinished = { isLaunching = false }
-                  )
+              pinUnlocked == null || onboardingInit == null -> {
+                  com.example.ui.common.StartupScreen()
               }
               pinUnlocked == false || requirePinNow.value -> {
                   com.example.ui.common.PinUnlockScreen(
@@ -323,11 +324,7 @@ class MainActivity : FragmentActivity() {
                       onExit = { finish() }
                   )
               }
-              databaseReady == null -> {
-                  Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                      Text("Membuka catatan…")
-                  }
-              }
+              databaseReady == null -> com.example.ui.common.StartupScreen()
               databaseReady != true -> {
                   AlertDialog(
                       onDismissRequest = { finish() },
@@ -341,7 +338,6 @@ class MainActivity : FragmentActivity() {
                   val startup = checkNotNull(onboardingInit)
                   FinancialTrackerScreen(
                       application = application,
-                      showStartupSplash = false,
                       onboardingController = tour,
                       onOnboardingReplay = {
                           tour.viewModelScope.launch {

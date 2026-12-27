@@ -45,6 +45,7 @@ import com.example.ui.theme.*
 import com.example.data.sync.SyncCursors
 import com.example.util.AppAccountDeletion
 import com.example.util.FirebaseSyncHelper
+import com.example.util.AutoBackupConsent
 import com.example.util.GoogleDriveHelper
 import com.example.util.ReleasePrivacy
 import com.example.util.SecureLog
@@ -64,6 +65,7 @@ internal fun EksporImporTabContent(
     onExportCsvFile: (List<YearMonth>) -> Unit,
     onExportPdfFile: (List<YearMonth>) -> Unit,
     deletedRecords: List<FinancialRecord> = emptyList(),
+    deletedCount: Int = deletedRecords.size,
     onRestoreRecord: (FinancialRecord) -> Unit = {},
     onRestoreAllRecords: () -> Unit = {},
     onEmptyTrash: () -> Unit = {},
@@ -80,7 +82,7 @@ internal fun EksporImporTabContent(
     val securityPrefs = remember { com.example.util.SecurePrefsHelper.getEncryptedPrefs(context, "app_security_prefs") }
 
     // Backup & Cloud sync states
-    var isAutoBackupEnabled by remember { mutableStateOf(securityPrefs.getBoolean("auto_backup_enabled", false)) }
+    var isAutoBackupEnabled by remember { mutableStateOf(AutoBackupConsent.owner(context, securityPrefs) != null) }
     val autoBackupInterval = remember { securityPrefs.getString("auto_backup_interval", "daily") ?: "daily" }
     val autoBackupHour = remember { securityPrefs.getInt("auto_backup_hour", 2) }
     val autoBackupMinute = remember { securityPrefs.getInt("auto_backup_minute", 0) }
@@ -93,6 +95,7 @@ internal fun EksporImporTabContent(
         val listener = FirebaseAuth.AuthStateListener {
             firebaseUser = it.currentUser
             connectedDriveAccount = GoogleDriveHelper.getConnectedDriveAccount(context)
+            isAutoBackupEnabled = AutoBackupConsent.active(securityPrefs, connectedDriveAccount?.id) != null
         }
         auth?.addAuthStateListener(listener)
         onDispose { auth?.removeAuthStateListener(listener) }
@@ -103,7 +106,7 @@ internal fun EksporImporTabContent(
     var accountDeletionError by rememberSaveable { mutableStateOf<String?>(null) }
     var isDriveProcessing by remember { mutableStateOf(false) }
     var driveReloadRequest by remember { mutableIntStateOf(0) }
-    var driveBackupList by remember { mutableStateOf<List<GoogleDriveHelper.DriveBackupFile>>(emptyList()) }
+    var driveBackupList by remember(connectedDriveAccount?.email) { mutableStateOf<List<GoogleDriveHelper.DriveBackupFile>>(emptyList()) }
     var selectedDriveBackupToRestore by remember { mutableStateOf<GoogleDriveHelper.DriveBackupFile?>(null) }
     var driveErrorDetailMessage by remember { mutableStateOf<String?>(null) }
 
@@ -198,24 +201,16 @@ internal fun EksporImporTabContent(
     }
 
     // Google Drive Sync effects
-    LaunchedEffect(connectedDriveAccount, driveReloadRequest) {
-        if (connectedDriveAccount != null) {
-            isDriveProcessing = true
-            driveBackupList = emptyList()
-            driveErrorDetailMessage = null
+    LaunchedEffect(page, connectedDriveAccount, driveReloadRequest) {
+        if (page != SimpanPage.DRIVE || connectedDriveAccount == null) return@LaunchedEffect
+        driveErrorDetailMessage = null
+        isDriveProcessing = true
+        try {
             when (val result = GoogleDriveHelper.listBackupsFromDrive(context)) {
-                is GoogleDriveHelper.DriveResult.Success -> {
-                    driveBackupList = result.data
-                }
-                is GoogleDriveHelper.DriveResult.Error -> {
-                    com.example.util.SecureLog.e("GoogleDrive", "Gagal memuat daftar Drive: ${result.message}")
-                    driveErrorDetailMessage = result.message
-                }
+                is GoogleDriveHelper.DriveResult.Success -> driveBackupList = result.data
+                is GoogleDriveHelper.DriveResult.Error -> driveErrorDetailMessage = result.message
             }
-            isDriveProcessing = false
-        } else {
-            driveBackupList = emptyList()
-            driveErrorDetailMessage = null
+        } finally {
             isDriveProcessing = false
         }
     }
@@ -261,11 +256,14 @@ internal fun EksporImporTabContent(
                 DatabaseBackupSection(
                     page = page,
                     onPageChanged = onPageChanged,
-                    deletedCount = deletedRecords.size,
+                    deletedCount = deletedCount,
                     isAutoBackupEnabled = isAutoBackupEnabled,
                     onAutoBackupEnabledChanged = { enabled ->
-                        isAutoBackupEnabled = enabled
-                        securityPrefs.edit().putBoolean("auto_backup_enabled", enabled).commit()
+                        val id = connectedDriveAccount?.id?.takeIf {
+                            enabled && it == GoogleDriveHelper.getConnectedDriveAccount(context)?.id
+                        }
+                        AutoBackupConsent.set(securityPrefs, id)
+                        isAutoBackupEnabled = id != null
                     },
                     autoBackupInterval = autoBackupInterval,
                     autoBackupHour = autoBackupHour,

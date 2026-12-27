@@ -32,9 +32,9 @@ fun CustomDatePickerDialog(
     onDismissRequest: () -> Unit
 ) {
     val calendar = remember { Calendar.getInstance().apply { timeInMillis = initialTimeMs } }
-    var selectedDay by remember { mutableStateOf(calendar.get(Calendar.DAY_OF_MONTH)) }
-    var selectedMonth by remember { mutableStateOf(calendar.get(Calendar.MONTH)) }
-    var selectedYear by remember { mutableStateOf(calendar.get(Calendar.YEAR)) }
+    var selectedDay by remember { mutableIntStateOf(calendar.get(Calendar.DAY_OF_MONTH)) }
+    var selectedMonth by remember { mutableIntStateOf(calendar.get(Calendar.MONTH)) }
+    var selectedYear by remember { mutableIntStateOf(calendar.get(Calendar.YEAR)) }
 
     val months = remember {
         listOf("Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember")

@@ -61,6 +61,7 @@ fun CalendarTabContent(
     var showMonthPicker by remember { mutableStateOf(false) }
 
     // Prepare calendar grid
+    val today = LocalDate.now()
     val firstOfMonth = currentYm.atDay(1)
     val dayOfWeekValue = firstOfMonth.dayOfWeek.value // 1 (Monday) to 7 (Sunday)
     val totalDaysInMonth = currentYm.lengthOfMonth()
@@ -185,7 +186,7 @@ fun CalendarTabContent(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         if (dayDate != null) {
-                                            val isToday = dayDate == LocalDate.now()
+                                            val isToday = dayDate == today
                                             val isSelected = dayDate == selectedDate
                                             val dateRecords = transactionsByDate[dayDate] ?: emptyList()
                                             val hasIncome = dateRecords.any { it.type == "income" }

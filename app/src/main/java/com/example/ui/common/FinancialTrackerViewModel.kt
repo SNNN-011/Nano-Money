@@ -21,10 +21,10 @@ import androidx.room.withTransaction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
@@ -36,7 +36,7 @@ import java.time.YearMonth
 import com.example.ui.config.FormatUtils
 
 /** Saldo kumulatif sepanjang riwayat; tidak dibatasi bulan. */
-data class DashboardTotals(val income: Long, val expense: Long) {
+data class DashboardTotals(val income: Long, val expense: Long, val activeCount: Int = 0) {
     val balance: Long get() = income - expense
 }
 
@@ -141,11 +141,13 @@ class FinancialTrackerViewModel(
         _filterState.value = _filterState.value.copy(searchQuery = query)
     }
 
-    // null = first Room query pending. An empty list is a real, loaded book.
-    private val recordRows: StateFlow<List<FinancialRecord>?> = repository.allRecords
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
-    val allRecords: StateFlow<List<FinancialRecord>> = recordRows.filterNotNull()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    private val appDb = AppDatabase.getDatabase(application)
+    private val pageSize = 75
+    private val pageLimit = MutableStateFlow(pageSize)
+    fun loadMore(displayed: Int) {
+        // Ignore stale requests after a filter change or the last partial page.
+        if (displayed == pageLimit.value) pageLimit.compareAndSet(displayed, displayed + pageSize)
+    }
 
     private val recurringRepository =
         com.example.data.RecurringTransactionRepository(AppDatabase.getDatabase(application).recurringTransactionDao())
@@ -153,39 +155,48 @@ class FinancialTrackerViewModel(
     val recurringTransactions: StateFlow<List<RecurringTransaction>> = recurringRepository.allRecurring
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    // Combined filtered & sorted records
-    internal val dashboardRows: StateFlow<List<FinancialRecord>?> = combine(
-        recordRows.filterNotNull(), _filterState
-    ) { records, f ->
-        val queryLower = f.searchQuery.trim().lowercase()
-        val searched = if (queryLower.isEmpty()) records else records.filter {
-            it.description.lowercase().contains(queryLower) ||
-            it.category.lowercase().contains(queryLower) ||
-            it.notes.lowercase().contains(queryLower)
-        }
-        val byType = when (f.type) {
-            "Pemasukan" -> searched.filter { it.type == "income" }
-            "Pengeluaran" -> searched.filter { it.type == "expense" }
-            else -> searched
-        }
-        // Tanggal dari date picker dinormalkan ke jam 12:00:00, jadi semua transaksi
-        // di hari yang sama punya timestamp identik. Tanpa pemutus seri, sortedBy
-        // hanya membalik urutan asli dan toggle Latest/Terlama kelihatan tidak
-        // mengubah apa pun. Tie-break lewat id membuat urutannya benar-benar berubah.
-        if (f.sortByNewest) {
-            byType.sortedWith(compareByDescending<FinancialRecord> { it.date }.thenByDescending { it.id })
-        } else {
-            byType.sortedWith(compareBy<FinancialRecord> { it.date }.thenBy { it.id })
-        }
-    }.flowOn(Dispatchers.Default)
+    // Observe a growing, consistently ordered prefix. Inserts/deletes cannot
+    // create gaps between pages. Kotlin preserves Unicode substring matching.
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    internal val dashboardRows: StateFlow<List<FinancialRecord>?> = _filterState
+        .flatMapLatest { f ->
+            pageLimit.value = pageSize
+            val needle = f.searchQuery.trim().lowercase()
+            val type = when (f.type) {
+                "Pemasukan" -> "income"
+                "Pengeluaran" -> "expense"
+                else -> null
+            }
+            val dao = appDb.financialRecordDao()
+            fun query(limit: Int) = if (f.sortByNewest) dao.newest(type, limit) else dao.oldest(type, limit)
+            if (needle.isEmpty()) pageLimit.flatMapLatest { query(it) }
+            else flow {
+                kotlinx.coroutines.delay(180)
+                emitAll(query(-1).mapLatest { records ->
+                    records.filter {
+                        it.description.lowercase().contains(needle) ||
+                            it.category.lowercase().contains(needle) ||
+                            it.notes.lowercase().contains(needle)
+                    }
+                })
+            }
+        }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
-    val filteredRecords: StateFlow<List<FinancialRecord>> = dashboardRows.filterNotNull()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val availableMonths = appDb.analysisDao().reportDates().map { dates ->
+        val zone = ZoneId.systemDefault()
+        dates.mapTo(linkedSetOf()) { YearMonth.from(Instant.ofEpochMilli(it).atZone(zone)) }
+            .toList().ifEmpty { listOf(YearMonth.now()) }
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val trashCount = appDb.financialRecordDao().trashCount()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
     // Form inputs state
     // L11: satu sumber kebenaran sebagai StateFlow supaya header "EDIT TRANSAKSI"
     // dan tombol simpan ikut recompose saat mode edit berubah.
+    private var editingSyncKey = ""
+    private var editingRevision = 0L
     private val _editingRecordId = MutableStateFlow<Int?>(null)
     val editingRecordId: StateFlow<Int?> = _editingRecordId.asStateFlow()
 
@@ -211,7 +222,7 @@ class FinancialTrackerViewModel(
 
     private val prefs = com.example.util.SecurePrefsHelper.getEncryptedPrefs(application, "financial_tracker_prefs")
 
-    private val appDb = AppDatabase.getDatabase(application)
+
 
     /** Sumber tunggal kategori, anggaran, dan pengaturan (tabel Room, bukan prefs lagi). */
     private val categoryRepository = CategoryRepository(appDb.categoryDao(), prefs)
@@ -244,8 +255,9 @@ class FinancialTrackerViewModel(
      * Jumlah transaksi aktif per nama kategori. Dipakai dialog hapus kategori (H7)
      * untuk menyebut berapa transaksi yang akan dipindah ke "Lainnya".
      */
-    val categoryRecordCounts: StateFlow<Map<String, Int>> = allRecords
-        .map { records -> records.groupingBy { it.category }.eachCount() }
+    val categoryRecordCounts = appDb.analysisDao().categoryCounts()
+        .map { counts -> counts.associate { it.category to it.total } }
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     /**
@@ -307,12 +319,13 @@ class FinancialTrackerViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     // Map of category name to current month's expenses for that category
-    val categorySpending: StateFlow<Map<String, Long>> = combine(allRecords, selectedBudgetOffset) { records, offset ->
-        val (rangeStart, rangeEnd) = getMonthRange(offset)
-        records.filter { it.type == "expense" && it.date in rangeStart..rangeEnd }
-            .groupBy { it.category }
-            .mapValues { entry -> entry.value.sumOf { it.amount } }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val categorySpending = selectedBudgetOffset.flatMapLatest { offset ->
+        val (start, end) = getMonthRange(offset)
+        appDb.analysisDao().getExpenseAggregation(start, end)
+    }.map { list -> list.associate { it.category to it.totalAmount } }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     fun updateCategoryBudget(categoryId: String, limit: Long) {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
@@ -333,23 +346,8 @@ class FinancialTrackerViewModel(
         }
     }
 
-    val monthlySpendingTotal: StateFlow<Long> = selectedBudgetOffset
-        .flatMapLatest { offset ->
-            val (rangeStart, rangeEnd) = getMonthRange(offset)
-            appDb.analysisDao().getTotalExpense(rangeStart, rangeEnd)
-        }
-        .map { it ?: 0L }
-        .distinctUntilChanged()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
-
-    // SALDO TOTAL: kumulatif sepanjang riwayat, tidak berubah saat bulan diputar.
-    // Ini yang menjelaskan berapa uang yang benar-benar ada sekarang, bukan berapa
-    // yang keluar bulan ini saja.
-    internal val dashboardTotals: StateFlow<DashboardTotals?> = combine(
-        appDb.analysisDao().getAllTimeTotalIncome(),
-        appDb.analysisDao().getAllTimeTotalExpense()
-    ) { income, expense -> DashboardTotals(income ?: 0L, expense ?: 0L) }
-        .distinctUntilChanged()
+    internal val dashboardTotals = appDb.analysisDao().bookTotals()
+        .map { DashboardTotals(it.income, it.expense, it.activeCount) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     val currentBalance: StateFlow<Long> = dashboardTotals.filterNotNull()
@@ -360,13 +358,12 @@ class FinancialTrackerViewModel(
     // bagian anggaran. Jadi memutar bulan ikut mengubah kedua angka ini, sedangkan
     // SALDO TOTAL di atasnya tetap.
     // M2: agregat bulanan dihitung SQL (AnalysisDao) dan berhenti memuat seluruh tabel.
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     internal val monthTotals: StateFlow<MonthTotals?> = selectedBudgetOffset
         .flatMapLatest { offset ->
             val (rangeStart, rangeEnd) = getMonthRange(offset)
-            combine(
-                appDb.analysisDao().getTotalIncome(rangeStart, rangeEnd),
-                appDb.analysisDao().getTotalExpense(rangeStart, rangeEnd)
-            ) { income, expense -> MonthTotals(income ?: 0L, expense ?: 0L) }
+            appDb.analysisDao().monthTotals(rangeStart, rangeEnd)
+                .map { MonthTotals(it.income, it.expense) }
         }
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
@@ -594,6 +591,8 @@ class FinancialTrackerViewModel(
 
     fun setEditingRecord(record: FinancialRecord?) {
         if (record != null) {
+            editingSyncKey = record.syncKey
+            editingRevision = record.updatedAt
             _editingRecordId.value = record.id
             formDescription.value = record.description
             val rawAmt = record.amount.toString()
@@ -611,6 +610,8 @@ class FinancialTrackerViewModel(
     }
 
     fun resetForm() {
+        editingSyncKey = ""
+        editingRevision = 0L
         _editingRecordId.value = null
         formDescription.value = ""
         formAmount.value = ""
@@ -627,7 +628,13 @@ class FinancialTrackerViewModel(
         dateError.value = null
     }
 
-    fun validateAndSave(): Boolean {
+    private var saving = false
+
+    private fun draft() = listOf(_editingRecordId.value, editingSyncKey, editingRevision, formDescription.value, formAmount.value,
+        formType.value, formCategory.value, formDate.value, formNotes.value)
+
+    suspend fun validateAndSave(): Boolean {
+        if (saving) return false
         var isValid = true
 
         val desc = formDescription.value.trim()
@@ -668,6 +675,8 @@ class FinancialTrackerViewModel(
         val editingId = _editingRecordId.value
         val record = FinancialRecord(
             id = editingId ?: 0,
+            syncKey = editingSyncKey,
+            updatedAt = editingRevision,
             description = desc,
             amount = amt ?: 0L,
             type = formType.value,
@@ -676,37 +685,41 @@ class FinancialTrackerViewModel(
             notes = formNotes.value.trim()
         )
 
-        viewModelScope.launch {
+        val submitted = draft()
+        saving = true
+        // The write belongs to the VM. Returning to another screen cancels only navigation.
+        return viewModelScope.async {
             try {
-                if (editingId != null) {
-                    repository.update(record)
-                    pushPendingToCloud()
-                    com.example.util.TelemetryHelper.trackTransactionAction("edit", record.type, record.category, record.amount)
-                    uiEvent.emit(UiEvent.ShowToast("Transaksi berhasil diperbarui!"))
-                } else {
-                    repository.insert(record)
-                    pushPendingToCloud()
-                    com.example.util.TelemetryHelper.trackTransactionAction("add", record.type, record.category, record.amount)
-                    uiEvent.emit(UiEvent.ShowToast("Transaksi baru berhasil disimpan!"))
-                }
-                resetForm()
+                if (editingId != null) repository.update(record) else repository.insert(record)
+                pushPendingToCloud()
+                com.example.util.TelemetryHelper.trackTransactionAction(
+                    if (editingId != null) "edit" else "add", record.type, record.category, record.amount
+                )
+                uiEvent.emit(UiEvent.ShowToast(if (editingId != null)
+                    "Transaksi berhasil diperbarui!" else "Transaksi baru berhasil disimpan!"))
+                submitted == draft()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 uiEvent.emit(UiEvent.ShowAlert("Gagal Menyimpan", "Gagal menyimpan transaksi: ${e.localizedMessage ?: "kesalahan database"}"))
+                false
+            } finally {
+                saving = false
             }
-        }
-        return true
+        }.await()
     }
 
-    /** Dorong antrean PENDING ke Firestore setelah tulis lokal (diamkan bila gagal). */
-    private suspend fun pushPendingToCloud() {
-        if (!com.example.util.FirebaseSyncHelper.isUserSignedIn()) return
-        runCatching { com.example.util.FirebaseSyncHelper.pushPending(getApplication()) }
+    private fun pushPendingToCloud() {
+        com.example.util.FirebaseSyncHelper.requestPush(getApplication())
     }
 
     fun deleteRecord(record: FinancialRecord) {
         viewModelScope.launch {
             try {
-                repository.delete(record)
+                if (!repository.delete(record)) {
+                    uiEvent.emit(UiEvent.ShowToast("Transaksi sudah tidak tersedia."))
+                    return@launch
+                }
                 pushPendingToCloud()
                 com.example.util.TelemetryHelper.trackTransactionAction("delete", record.type, record.category, record.amount)
                 uiEvent.emit(UiEvent.ShowToast("Transaksi berhasil dihapus!"))
@@ -789,15 +802,15 @@ class FinancialTrackerViewModel(
     fun deleteAllRecords() {
         viewModelScope.launch {
             try {
-                val items = repository.allRecords.first()
-                if (items.isEmpty()) {
+                val count = repository.getRecordCount()
+                if (count == 0) {
                     uiEvent.emit(UiEvent.ShowToast("Belum ada transaksi untuk dihapus."))
                     return@launch
                 }
                 repository.moveAllActiveToTrash()
                 pushPendingToCloud()
-                com.example.util.TelemetryHelper.trackBackupAction("delete_all", true, "${items.size} transaksi dipindahkan ke Sampah")
-                uiEvent.emit(UiEvent.ShowToast("${items.size} transaksi dipindahkan ke Sampah."))
+                com.example.util.TelemetryHelper.trackBackupAction("delete_all", true, "$count transaksi dipindahkan ke Sampah")
+                uiEvent.emit(UiEvent.ShowToast("$count transaksi dipindahkan ke Sampah."))
             } catch (e: Exception) {
                 uiEvent.emit(UiEvent.ShowAlert("Gagal Menghapus", "Gagal menghapus transaksi: ${e.localizedMessage ?: "kesalahan database"}"))
             }
@@ -839,25 +852,27 @@ class FinancialTrackerViewModel(
         return "\"" + neutralized.replace("\"", "\"\"") + "\""
     }
 
-    // Export Excel/CSV logic
-    fun getExportCsvString(selectedMonths: List<YearMonth>): String {
-        val sb = java.lang.StringBuilder()
+    private suspend fun reportRows(month: YearMonth, zone: ZoneId) =
+        appDb.financialRecordDao().reportRows(
+            month.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli(),
+            month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        )
+
+    suspend fun writeCsv(output: OutputStream, selectedMonths: List<YearMonth>) {
+        val zone = ZoneId.systemDefault()
+        val rows = appDb.withTransaction {
+            selectedMonths.distinct().sorted().flatMap { reportRows(it, zone) }
+        }
+        val sb = output.bufferedWriter(Charsets.UTF_8)
         // BOM UTF-8 supaya Excel membaca file sebagai UTF-8, diikuti baris header.
         sb.append('\uFEFF')
         sb.append("Deskripsi,Jumlah,Tipe,Kategori,Tanggal,Catatan\n")
         val sdf = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US)
         
-        val filtered = allRecords.value.filter { record ->
-            val date = java.time.Instant.ofEpochMilli(record.date)
-                .atZone(java.time.ZoneId.systemDefault())
-                .toLocalDate()
-            val recordYM = YearMonth.of(date.year, date.monthValue)
-            selectedMonths.contains(recordYM)
-        }.sortedBy { it.date }
-
-        filtered.forEach { record ->
+        sdf.timeZone = java.util.TimeZone.getTimeZone(zone)
+        rows.forEach { record ->
             sb.append(escapeCsvField(record.description)).append(",")
-            sb.append(record.amount).append(",")
+            sb.append(record.amount.toString()).append(",")
             val typeLabel = if (record.type == "income") "Pemasukan" else "Pengeluaran"
             sb.append(escapeCsvField(typeLabel)).append(",")
             sb.append(escapeCsvField(record.category)).append(",")
@@ -865,7 +880,7 @@ class FinancialTrackerViewModel(
             sb.append(escapeCsvField(formattedDate)).append(",")
             sb.append(escapeCsvField(record.notes)).append("\n")
         }
-        return sb.toString()
+        sb.flush()
     }
 
     /**
@@ -909,8 +924,23 @@ class FinancialTrackerViewModel(
     }
 
     // Generate Monthly PDF Report
-    fun generatePdfReport(context: Context, outputStream: OutputStream, selectedMonths: List<YearMonth>) {
-        val pdfDocument = PdfDocument()
+    suspend fun generatePdfReport(outputStream: OutputStream, selectedMonths: List<YearMonth>) {
+        val document = PdfDocument()
+        try {
+            renderPdf(document, outputStream, selectedMonths)
+        } finally {
+            document.close()
+        }
+    }
+
+    private data class ReportSnapshot(
+        val rows: Map<YearMonth, List<FinancialRecord>>,
+        val limits: Map<String, Long>,
+        val names: Map<String, String>,
+        val monthlyLimit: Long
+    )
+
+    private suspend fun renderPdf(pdfDocument: PdfDocument, outputStream: OutputStream, selectedMonths: List<YearMonth>) {
         var pageNumber = 1
 
         val sortedMonths = if (selectedMonths.isEmpty()) {
@@ -937,19 +967,29 @@ class FinancialTrackerViewModel(
             }
         }
 
-        for (ym in sortedMonths) {
-            // Filter and compute records for this specific month
-            val monthRecords = allRecords.value.filter { record ->
-                val date = Instant.ofEpochMilli(record.date)
-                    .atZone(ZoneId.systemDefault())
-                    .toLocalDate()
-                date.year == ym.year && date.monthValue == ym.monthValue
-            }.sortedBy { it.date }
-
+        val zone = ZoneId.systemDefault()
+        // Get one consistent snapshot. Do not hold a Room transaction while drawing.
+        val (reports, limits, names, budgetLimitSnapshot) = appDb.withTransaction {
+            ReportSnapshot(
+                sortedMonths.associateWith { reportRows(it, zone) },
+                appDb.categoryBudgetDao().reportBudgets().associate { it.categoryId to it.budgetLimit },
+                appDb.categoryDao().getByType("expense").associate { it.id to it.name },
+                appDb.appSettingDao().find(SyncableSettings.MONTHLY_BUDGET_LIMIT)?.valueLong ?: 0L
+            )
+        }
+        val stripe = Paint().apply { color = android.graphics.Color.parseColor("#F8FAFC") }
+        for ((ym, monthRecords) in reports) {
             var pageInfo = PdfDocument.PageInfo.Builder(595, 842, pageNumber).create()
             var currentPage = pdfDocument.startPage(pageInfo)
             var canvas = currentPage.canvas
             var y = 60f
+
+            fun fit(text: String, width: Float, style: Paint): String {
+                if (style.measureText(text) <= width) return text
+                val suffix = "..."
+                val count = style.breakText(text, true, width - style.measureText(suffix), null)
+                return text.take(count).trimEnd { it.isHighSurrogate() } + suffix
+            }
 
             fun drawPageHeader(canvas: Canvas, page: Int) {
                 val hPaint = Paint().apply {
@@ -1124,7 +1164,7 @@ class FinancialTrackerViewModel(
             canvas.drawText(expRatioLabel, 275f - expRatioWidth, barY + 16f, paint)
 
             // Budget limits underneath
-            val activeLimit = monthlyBudgetLimit.value
+            val activeLimit = budgetLimitSnapshot
             paint.color = android.graphics.Color.parseColor("#1E293B")
             paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             paint.textSize = 8f
@@ -1238,15 +1278,9 @@ class FinancialTrackerViewModel(
                     paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                     paint.textSize = 6.5f
 
-                    var catLabel = slice.first
                     val pctStr = String.format(java.util.Locale.forLanguageTag("id-ID"), "%.0f%%", ratio * 100)
-                    var fullLabel = "$catLabel ($pctStr)"
-                    if (paint.measureText(fullLabel) > 115f) {
-                        while (paint.measureText("$catLabel.. ($pctStr)") > 110f && catLabel.length > 1) {
-                            catLabel = catLabel.dropLast(1)
-                        }
-                        fullLabel = "$catLabel.. ($pctStr)"
-                    }
+                    val suffix = " ($pctStr)"
+                    val fullLabel = fit(slice.first, 115f - paint.measureText(suffix), paint) + suffix
                     canvas.drawText(fullLabel, 416f, legendY, paint)
 
                     paint.color = android.graphics.Color.parseColor("#64748B")
@@ -1277,31 +1311,37 @@ class FinancialTrackerViewModel(
 
             y += 155f
 
-            val activeCatBudgets = categoryBudgets.value.filter { it.value > 0L }
+            val activeCatBudgets = reportBudgetLines(monthRecords, limits, names)
             if (activeCatBudgets.isNotEmpty()) {
-                checkPageBreak(30f + activeCatBudgets.size * 14f)
-                paint.color = android.graphics.Color.parseColor("#0F172A")
-                paint.textSize = 10f
-                paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                canvas.drawText("ANGGARAN KATEGORI DETAIL", 40f, y, paint)
-                
-                y += 10f
-                
-                paint.color = android.graphics.Color.parseColor("#475569")
-                canvas.drawRect(40f, y, 555f, y + 16f, paint)
-                
-                paint.color = android.graphics.Color.WHITE
-                paint.textSize = 8f
-                paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                canvas.drawText("Kategori", 45f, y + 11f, paint)
-                canvas.drawText("Terpakai", 200f, y + 11f, paint)
-                canvas.drawText("Limit Anggaran", 310f, y + 11f, paint)
-                canvas.drawText("Status / Sisa", 430f, y + 11f, paint)
-                
-                y += 16f
-                
-                activeCatBudgets.forEach { (cat, limit) ->
-                    val spent = categorySpending.value[cat] ?: 0L
+                fun drawBudgetHeader() {
+                    paint.color = android.graphics.Color.parseColor("#0F172A")
+                    paint.textSize = 10f
+                    paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                    canvas.drawText("ANGGARAN KATEGORI DETAIL", 40f, y, paint)
+
+                    y += 10f
+
+                    paint.color = android.graphics.Color.parseColor("#475569")
+                    canvas.drawRect(40f, y, 555f, y + 16f, paint)
+
+                    paint.color = android.graphics.Color.WHITE
+                    paint.textSize = 8f
+                    paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                    canvas.drawText("Kategori", 45f, y + 11f, paint)
+                    canvas.drawText("Terpakai", 200f, y + 11f, paint)
+                    canvas.drawText("Limit Anggaran", 310f, y + 11f, paint)
+                    canvas.drawText("Status / Sisa", 430f, y + 11f, paint)
+
+                    y += 16f
+                }
+                checkPageBreak(50f)
+                drawBudgetHeader()
+
+                activeCatBudgets.forEach { (cat, limit, spent) ->
+                    if (y + 16f > 780f) {
+                        checkPageBreak(16f)
+                        drawBudgetHeader()
+                    }
                     val isOver = spent > limit
                     val remaining = limit - spent
                     
@@ -1312,7 +1352,7 @@ class FinancialTrackerViewModel(
                     paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
                     
                     paint.color = android.graphics.Color.parseColor("#0F172A")
-                    canvas.drawText(cat, 45f, y + 10f, paint)
+                    canvas.drawText(fit(cat, 145f, paint), 45f, y + 10f, paint)
                     canvas.drawText(FormatUtils.formatRupiah(spent), 200f, y + 10f, paint)
                     canvas.drawText(FormatUtils.formatRupiah(limit), 310f, y + 10f, paint)
                     
@@ -1333,31 +1373,34 @@ class FinancialTrackerViewModel(
                 y += 20f
             }
 
-            // Table title
-            checkPageBreak(40f)
-            paint.color = android.graphics.Color.parseColor("#0F172A")
-            paint.textSize = 10f
-            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            canvas.drawText("DAFTAR TRANSAKSI DETAIL", 40f, y, paint)
+            fun drawTableHeader() {
+                // Table title
+                paint.color = android.graphics.Color.parseColor("#0F172A")
+                paint.textSize = 10f
+                paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                canvas.drawText("DAFTAR TRANSAKSI DETAIL", 40f, y, paint)
 
-            y += 10f
+                y += 10f
 
-            // Drawing Table Headers
-            paint.color = android.graphics.Color.parseColor("#334155")
-            canvas.drawRect(40f, y, 555f, y + 18f, paint)
+                // Drawing Table Headers
+                paint.color = android.graphics.Color.parseColor("#334155")
+                canvas.drawRect(40f, y, 555f, y + 18f, paint)
 
-            paint.color = android.graphics.Color.WHITE
-            paint.textSize = 8.5f
-            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            canvas.drawText("No", 45f, y + 12f, paint)
-            canvas.drawText("Tanggal", 75f, y + 12f, paint)
-            canvas.drawText("Deskripsi", 145f, y + 12f, paint)
-            canvas.drawText("Kategori", 300f, y + 12f, paint)
-            canvas.drawText("Tipe", 390f, y + 12f, paint)
-            val amountTitleWidth = paint.measureText("Jumlah")
-            canvas.drawText("Jumlah", 550f - amountTitleWidth, y + 12f, paint)
+                paint.color = android.graphics.Color.WHITE
+                paint.textSize = 8.5f
+                paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                canvas.drawText("No", 45f, y + 12f, paint)
+                canvas.drawText("Tanggal", 75f, y + 12f, paint)
+                canvas.drawText("Deskripsi", 145f, y + 12f, paint)
+                canvas.drawText("Kategori", 300f, y + 12f, paint)
+                canvas.drawText("Tipe", 390f, y + 12f, paint)
+                val amountTitleWidth = paint.measureText("Jumlah")
+                canvas.drawText("Jumlah", 550f - amountTitleWidth, y + 12f, paint)
 
-            y += 18f
+                y += 18f
+            }
+            checkPageBreak(58f)
+            drawTableHeader()
 
             if (monthRecords.isEmpty()) {
                 checkPageBreak(30f)
@@ -1367,12 +1410,14 @@ class FinancialTrackerViewModel(
                 canvas.drawText("Tidak ada transaksi untuk bulan yang dipilih.", 45f, y + 14f, paint)
             } else {
                 monthRecords.forEachIndexed { idx, rec ->
-                    checkPageBreak(22f)
+                    if (y + 22f > 780f) {
+                        checkPageBreak(22f)
+                        drawTableHeader()
+                    }
 
                     // Alternating rows bg
                     if (idx % 2 == 1) {
-                        val bgPaint = Paint().apply { color = android.graphics.Color.parseColor("#F8FAFC") }
-                        canvas.drawRect(40f, y, 555f, y + 18f, bgPaint)
+                        canvas.drawRect(40f, y, 555f, y + 18f, stripe)
                     }
 
                     paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
@@ -1385,25 +1430,8 @@ class FinancialTrackerViewModel(
                     // Date
                     canvas.drawText(FormatUtils.formatDate(rec.date), 75f, y + 12f, paint)
 
-                    // Description
-                    var desc = rec.description
-                    if (paint.measureText(desc) > 145f) {
-                        while (paint.measureText("$desc...") > 140f && desc.length > 1) {
-                            desc = desc.dropLast(1)
-                        }
-                        desc = "$desc..."
-                    }
-                    canvas.drawText(desc, 145f, y + 12f, paint)
-
-                    // Category
-                    var cat = rec.category
-                    if (paint.measureText(cat) > 85f) {
-                        while (paint.measureText("$cat...") > 80f && cat.length > 1) {
-                            cat = cat.dropLast(1)
-                        }
-                        cat = "$cat..."
-                    }
-                    canvas.drawText(cat, 300f, y + 12f, paint)
+                    canvas.drawText(fit(rec.description, 145f, paint), 145f, y + 12f, paint)
+                    canvas.drawText(fit(rec.category, 85f, paint), 300f, y + 12f, paint)
 
                     // Type
                     val typeLabel = if (rec.type == "income") "Pemasukan" else "Pengeluaran"
@@ -1429,7 +1457,6 @@ class FinancialTrackerViewModel(
         }
 
         pdfDocument.writeTo(outputStream)
-        pdfDocument.close()
     }
 
     fun addRecurringTransaction(

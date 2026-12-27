@@ -55,6 +55,17 @@ class CalendarAnalysisPeriodTest {
                 syncKey = "$ym-$day-$category"
             )
 
+        // Switching periods now subscribes to a different Room query. Deliver
+        // the IO result to viewModelScope on Robolectric's paused main looper.
+        fun awaitPeriod(period: AnalysisViewModel.PeriodFilter, count: Int) {
+            compose.waitUntil(5_000) {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                val state = viewModel.calendarAnalysis.value
+                state.period == period && state.transactionCount == count
+            }
+            compose.waitForIdle()
+        }
+
         try {
             runBlocking {
                 db.financialRecordDao().insertAll(
@@ -82,14 +93,14 @@ class CalendarAnalysisPeriodTest {
                 }
             }
 
-            compose.waitUntil(5_000) { viewModel.calendarAnalysis.value.transactionCount == 2 }
+            awaitPeriod(AnalysisViewModel.PeriodFilter.THIS_MONTH, 2)
             assertEquals(listOf(CalendarTrendBucket(0L, 18_000L), CalendarTrendBucket(100_000L, 0L)),
                 viewModel.calendarAnalysis.value.trends)
             compose.onNodeWithText("Kategori terbesar · Makan").assertIsDisplayed()
 
             compose.onNodeWithText("Semua bulan").performClick()
             compose.runOnIdle { assertEquals(AnalysisViewModel.PeriodFilter.ALL_TIME, requested) }
-            compose.waitUntil(5_000) { viewModel.calendarAnalysis.value.transactionCount == 4 }
+            awaitPeriod(AnalysisViewModel.PeriodFilter.ALL_TIME, 4)
             val all = viewModel.calendarAnalysis.value
             assertEquals(listOf(CalendarTrendBucket(20_000L, 50_000L), CalendarTrendBucket(100_000L, 18_000L)), all.trends)
             assertEquals(listOf("Motor", "Makan"), all.categories.map { it.category })
@@ -98,7 +109,7 @@ class CalendarAnalysisPeriodTest {
             compose.onNodeWithText("4 transaksi").assertIsDisplayed()
 
             compose.onNodeWithText("Bulan ini").performClick()
-            compose.waitUntil(5_000) { viewModel.calendarAnalysis.value.transactionCount == 2 }
+            awaitPeriod(AnalysisViewModel.PeriodFilter.THIS_MONTH, 2)
             assertEquals(month, viewModel.calendarAnalysis.value.month)
             compose.onNodeWithText("Kategori terbesar · Makan").assertIsDisplayed()
         } finally {

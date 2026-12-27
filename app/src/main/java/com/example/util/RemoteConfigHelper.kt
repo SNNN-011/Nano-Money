@@ -28,7 +28,11 @@ object RemoteConfigHelper {
     private val _preventScreenshot = MutableStateFlow(true)
     val preventScreenshot: StateFlow<Boolean> = _preventScreenshot.asStateFlow()
 
+    private var initialized = false
+
+    @Synchronized
     fun initAndFetchConfig() {
+        if (initialized) return
         val remoteConfig = FirebaseRemoteConfig.getInstance()
         
         val cacheExpiration = if (com.example.BuildConfig.DEBUG) 0L else 3600L
@@ -66,6 +70,7 @@ object RemoteConfigHelper {
                 SecureLog.w(TAG, "Gagal mendengarkan update konfigurasi.", error)
             }
         })
+        initialized = true
     }
 
     private fun fetchConfig(remoteConfig: FirebaseRemoteConfig) {

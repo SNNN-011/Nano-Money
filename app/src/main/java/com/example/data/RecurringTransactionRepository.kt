@@ -27,7 +27,7 @@ class RecurringTransactionRepository(private val dao: RecurringTransactionDao) {
         )
 
     suspend fun update(recurring: RecurringTransaction) {
-        dao.updateRecurring(
+        dao.writePending(
             recurring.copy(
                 updatedAt = System.currentTimeMillis(),
                 syncStatus = SyncStatus.PENDING,
@@ -38,7 +38,7 @@ class RecurringTransactionRepository(private val dao: RecurringTransactionDao) {
 
     /** Soft delete. */
     suspend fun softDelete(recurring: RecurringTransaction) {
-        dao.updateRecurring(
+        dao.writePending(
             recurring.copy(
                 isDeleted = true,
                 updatedAt = System.currentTimeMillis(),

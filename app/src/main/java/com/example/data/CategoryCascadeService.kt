@@ -52,7 +52,7 @@ class CategoryCascadeService(private val recordDao: FinancialRecordDao) {
                 row.copy(
                     categoryId = target.id,
                     category = target.name,
-                    updatedAt = now,
+                    updatedAt = maxOf(now, row.updatedAt + 1),
                     syncStatus = SyncStatus.PENDING
                 )
             )

@@ -736,6 +736,9 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "financial_tracker_database"
                 )
+                // Single connection: avoid repeating SQLCipher startup for WAL readers.
+                // Keep the full rollback journal and standard Room transaction executor.
+                .setJournalMode(RoomDatabase.JournalMode.TRUNCATE)
                 .openHelperFactory(factory)
                 .addMigrations(*upgradePath())
                 // Sengaja TIDAK memakai fallbackToDestructiveMigration(): kalau ada

@@ -438,7 +438,9 @@ private fun ChatScreenContent(
 
     val hasPending = pendingConfirmation != null || pendingReceiptConfirmation != null
     val reviewingReceipt = pendingConfirmation == null && pendingReceiptConfirmation != null
-    val composerEnabled = !hasPending && !isAiProcessing && !checking && !decodingReceipt
+    val canAttach = !hasPending && !isAiProcessing && !checking && !decodingReceipt
+    val composerEnabled = !hasPending && !isAiProcessing && !decodingReceipt &&
+        (!checking || engineMode == LocalAiConfig.ENGINE_LOCAL)
     val openPhotoDialog: () -> Unit = {
         focusManager.clearFocus()
         runWithCloudConsent { showSourceSelector = true }
@@ -626,7 +628,7 @@ private fun ChatScreenContent(
                 ) {
                     if (viewModel.isAiCloudAvailable()) IconButton(
                         onClick = openPhotoDialog,
-                        enabled = composerEnabled,
+                        enabled = canAttach,
                         modifier = Modifier
                             .size(48.dp)
                             .clip(RoundedCornerShape(CornerRadius.md))
@@ -636,7 +638,7 @@ private fun ChatScreenContent(
                         Icon(
                             imageVector = Icons.Default.PhotoCamera,
                             contentDescription = "Tambahkan foto struk",
-                            tint = if (composerEnabled) Ink else InkMuted
+                            tint = if (canAttach) Ink else InkMuted
                         )
                     }
 

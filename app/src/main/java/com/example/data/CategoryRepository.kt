@@ -66,15 +66,11 @@ class CategoryRepository(
         if (existing.name == trimmed) return true
         if (findByName(existing.type, trimmed) != null) return false
 
-        dao.upsertAll(
-            listOf(
-                existing.copy(
-                    name = trimmed,
-                    updatedAt = System.currentTimeMillis(),
-                    syncStatus = SyncStatus.PENDING
-                )
-            )
-        )
+        dao.writePending(existing.copy(
+            name = trimmed,
+            updatedAt = System.currentTimeMillis(),
+            syncStatus = SyncStatus.PENDING
+        ))
         return true
     }
 
@@ -83,15 +79,11 @@ class CategoryRepository(
         val existing = dao.findById(categoryId) ?: return false
         if (dao.countActiveByType(existing.type) <= 1) return false
 
-        dao.upsertAll(
-            listOf(
-                existing.copy(
-                    isDeleted = true,
-                    updatedAt = System.currentTimeMillis(),
-                    syncStatus = SyncStatus.PENDING
-                )
-            )
-        )
+        dao.writePending(existing.copy(
+            isDeleted = true,
+            updatedAt = System.currentTimeMillis(),
+            syncStatus = SyncStatus.PENDING
+        ))
         return true
     }
 

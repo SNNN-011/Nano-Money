@@ -76,7 +76,12 @@ object FirebaseSyncHelper {
     }
 
     /** Dipanggil setelah setiap tulis lokal: dorong antrean PENDING ke Firestore. */
-    suspend fun pushPending(context: Context) = SyncManager.pushPending(context)
+    fun requestPush(context: Context) {
+        // A queued upload is best effort. A successful Room write remains successful.
+        runCatching {
+            if (authIfConfigured(context)?.currentUser != null) SyncManager.requestPush(context)
+        }.onFailure { SecureLog.w("Sync", "Perubahan lokal menunggu sinkronisasi berikutnya.") }
+    }
 
     /** Retry durable local purge markers; rows are cleared only after Firestore confirms. */
     suspend fun purgeRecordsFromFirestore(context: Context) = SyncManager.purgePendingRecords(context)

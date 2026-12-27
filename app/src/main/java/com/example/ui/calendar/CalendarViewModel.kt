@@ -57,11 +57,9 @@ class CalendarViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    val selectedDateTransactions: StateFlow<List<FinancialRecord>> = selectedDate
-        .flatMapLatest { date ->
-            repository.getTransactionsByDate(date)
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val selectedDateTransactions = kotlinx.coroutines.flow.combine(transactionsByDate, selectedDate) { days, day ->
+        days[day].orEmpty()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun setSelectedDate(date: LocalDate) {
         selectedDate.value = date
@@ -82,10 +80,7 @@ class CalendarViewModel(
 
     fun deleteRecord(record: FinancialRecord) {
         viewModelScope.launch {
-            repository.delete(record)
-            if (com.example.util.FirebaseSyncHelper.isUserSignedIn()) {
-                runCatching { com.example.util.FirebaseSyncHelper.pushPending(getApplication()) }
-            }
+            if (repository.delete(record)) com.example.util.FirebaseSyncHelper.requestPush(getApplication())
         }
     }
 

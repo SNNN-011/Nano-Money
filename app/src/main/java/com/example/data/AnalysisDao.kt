@@ -11,8 +11,32 @@ data class CategoryAggregation(
     val averageAmount: Double
 )
 
+data class BookTotals(val income: Long, val expense: Long, val activeCount: Int)
+data class CategoryCount(val category: String, val total: Int)
+
 @Dao
 interface AnalysisDao {
+    @Query("""
+        SELECT COALESCE(SUM(CASE WHEN type='income' THEN amount ELSE 0 END),0) AS income,
+               COALESCE(SUM(CASE WHEN type='expense' THEN amount ELSE 0 END),0) AS expense,
+               COUNT(*) AS activeCount FROM financial_records WHERE isDeleted=0
+    """)
+    fun bookTotals(): Flow<BookTotals>
+
+    @Query("""
+        SELECT COALESCE(SUM(CASE WHEN type='income' THEN amount ELSE 0 END),0) AS income,
+               COALESCE(SUM(CASE WHEN type='expense' THEN amount ELSE 0 END),0) AS expense,
+               COUNT(*) AS activeCount FROM financial_records
+        WHERE isDeleted=0 AND date BETWEEN :startMs AND :endMs
+    """)
+    fun monthTotals(startMs: Long, endMs: Long): Flow<BookTotals>
+
+    @Query("SELECT category, COUNT(*) AS total FROM financial_records WHERE isDeleted=0 GROUP BY category")
+    fun categoryCounts(): Flow<List<CategoryCount>>
+
+    @Query("SELECT date FROM financial_records WHERE isDeleted=0 ORDER BY date DESC")
+    fun reportDates(): Flow<List<Long>>
+
     @Query("""
         SELECT category, 
                SUM(amount) as totalAmount, 

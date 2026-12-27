@@ -3,6 +3,7 @@ package com.example.domain
 import com.example.data.FinancialRecord
 
 class CsvImportUseCase {
+    private val amountPattern = Regex("[0-9]+|[0-9]{1,3}([.][0-9]{3})+|[0-9]{1,3}(,[0-9]{3})+")
     // Neutralize spreadsheet formula injection on import
     private fun sanitizeCsvField(value: String): String {
         val trimmed = value.trim()
@@ -40,22 +41,33 @@ class CsvImportUseCase {
         return result
     }
 
-    private fun records(text: String): Sequence<String> = sequence {
-        var start = 0
+    private fun records(input: java.io.Reader): Sequence<String> = sequence {
+        val row = StringBuilder()
         var quoted = false
-        text.forEachIndexed { index, char ->
-            if (char == '"') quoted = !quoted
-            if (!quoted && char == '\n') {
-                yield(text.substring(start, index).removeSuffix("\r"))
-                start = index + 1
+        var first = true
+        val buffer = CharArray(8192)
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            for (index in 0 until count) {
+                val char = buffer[index]
+                if (first) {
+                    first = false
+                    if (char == '\uFEFF') continue
+                }
+                if (char == '"') quoted = !quoted
+                if (!quoted && char == '\n') {
+                    yield(row.toString().removeSuffix("\r"))
+                    row.setLength(0)
+                } else row.append(char)
             }
         }
         require(!quoted) { "Kutipan pada CSV tidak ditutup." }
-        if (start < text.length) yield(text.substring(start).removeSuffix("\r"))
+        if (row.isNotEmpty()) yield(row.toString().removeSuffix("\r"))
     }
 
     // Attempt to parse standard date configurations
-    private fun tryParseDate(dateStr: String): Long? {
+    private fun dateFormats(): List<java.text.SimpleDateFormat> {
         val formats = listOf(
             "yyyy-MM-dd HH:mm:ss",
             "yyyy-MM-dd",
@@ -66,10 +78,12 @@ class CsvImportUseCase {
             "yyyy/MM/dd HH:mm:ss",
             "yyyy/MM/dd"
         )
-        for (fmt in formats) {
+        return formats.map { java.text.SimpleDateFormat(it, java.util.Locale.getDefault()).apply { isLenient = false } }
+    }
+
+    private fun tryParseDate(dateStr: String, formats: List<java.text.SimpleDateFormat>): Long? {
+        for (sdf in formats) {
             try {
-                val sdf = java.text.SimpleDateFormat(fmt, java.util.Locale.getDefault())
-                sdf.isLenient = false
                 val pos = java.text.ParsePosition(0)
                 val date = sdf.parse(dateStr, pos)
                 if (date != null && pos.index == dateStr.length) return date.time
@@ -81,8 +95,31 @@ class CsvImportUseCase {
     }
 
     // Import from spreadsheet Excel / CSV
-    fun parseCsvString(csvStr: String): List<FinancialRecord> {
-        val iterator = records(csvStr.removePrefix("\uFEFF")).iterator()
+    fun parseCsvString(csvStr: String) = parse(csvStr.reader())
+
+    fun parseStream(input: java.io.InputStream, maxBytes: Long): List<FinancialRecord> {
+        val bounded = object : java.io.FilterInputStream(input) {
+            var remaining = maxBytes
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                val n = super.read(buffer, offset, length)
+                if (n > 0) remaining -= n
+                require(remaining >= 0) { "Ukuran file melebihi 20 MB." }
+                return n
+            }
+
+            override fun read(): Int {
+                val value = super.read()
+                if (value >= 0) remaining--
+                require(remaining >= 0) { "Ukuran file melebihi 20 MB." }
+                return value
+            }
+        }
+        return parse(bounded.reader(Charsets.UTF_8))
+    }
+
+    private fun parse(reader: java.io.Reader): List<FinancialRecord> {
+        val formats by lazy(LazyThreadSafetyMode.NONE) { dateFormats() }
+        val iterator = records(reader).iterator()
         if (!iterator.hasNext()) throw IllegalArgumentException("File CSV kosong.")
         
         var firstLine: String? = null
@@ -122,7 +159,7 @@ class CsvImportUseCase {
             require(rawDesc.isNotEmpty()) { "Deskripsi CSV pada record $row kosong." }
 
             val rawAmountStr = columns[amountIndex].trim()
-            require(rawAmountStr.matches(Regex("[0-9]+|[0-9]{1,3}([.][0-9]{3})+|[0-9]{1,3}(,[0-9]{3})+"))) {
+            require(rawAmountStr.matches(amountPattern)) {
                 "Format nominal pada record CSV $row tidak valid."
             }
             val cleanAmountStr = rawAmountStr.replace(".", "").replace(",", "")
@@ -149,7 +186,7 @@ class CsvImportUseCase {
             if (dateIndex != -1 && dateIndex < columns.size) {
                 val rawDateStr = columns[dateIndex].trim()
                 if (rawDateStr.isNotEmpty()) {
-                    date = rawDateStr.toLongOrNull()?.takeIf { it > 0 } ?: tryParseDate(rawDateStr)
+                    date = rawDateStr.toLongOrNull()?.takeIf { it > 0 } ?: tryParseDate(rawDateStr, formats)
                         ?: throw IllegalArgumentException("Tanggal pada record CSV $row tidak valid.")
                 }
             }

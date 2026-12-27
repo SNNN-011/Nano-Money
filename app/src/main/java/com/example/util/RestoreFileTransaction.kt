@@ -61,6 +61,7 @@ internal object RestoreFileTransaction {
 
     private fun targets(databaseFile: File, keyPrefsFile: File) = linkedMapOf(
         "database" to databaseFile,
+        "database-journal" to File(databaseFile.path + "-journal"),
         "database-wal" to File(databaseFile.path + "-wal"),
         "database-shm" to File(databaseFile.path + "-shm"),
         "key-prefs" to keyPrefsFile

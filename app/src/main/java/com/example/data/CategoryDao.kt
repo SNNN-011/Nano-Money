@@ -46,17 +46,28 @@ interface CategoryDao {
     @Query("SELECT * FROM categories WHERE syncStatus = 1")
     suspend fun getPendingSync(): List<Category>
 
-    @Query("UPDATE categories SET syncStatus = 0 WHERE syncKey IN (:syncKeys)")
+    @Query("UPDATE categories SET syncStatus = 0 WHERE syncStatus = 1 AND syncKey IN (:syncKeys)")
     suspend fun markSynced(syncKeys: List<String>)
 
     /** H1: tandai SYNCED hanya bila updatedAt baris belum berubah sejak dibaca untuk push. */
-    @Query("UPDATE categories SET syncStatus = 0 WHERE syncKey = :syncKey AND updatedAt = :pushedUpdatedAt")
+    @Query("UPDATE categories SET syncStatus = 0 WHERE syncStatus = 1 AND syncKey = :syncKey AND updatedAt = :pushedUpdatedAt")
     suspend fun markSyncedIfUnchanged(syncKey: String, pushedUpdatedAt: Long)
 
     /** Ganti akun (K5): kosongkan tabel; hanya isi yang dibuang, bukan skema/DB-nya. */
     @Query("DELETE FROM categories")
     suspend fun deleteAllHard()
 
-    @Query("UPDATE categories SET syncStatus = 1, updatedAt = :now")
+    @Query("UPDATE categories SET syncStatus = 1, updatedAt = MAX(:now, updatedAt + 1)")
     suspend fun markAllPendingForRestore(now: Long)
+
+    // Read the stored revision inside the write transaction, even for a stale caller.
+    @androidx.room.Transaction
+    suspend fun writePending(item: Category) {
+        val previous = findById(item.id)
+        val next = item.copy(
+            updatedAt = maxOf(item.updatedAt, (previous?.updatedAt ?: 0L) + 1),
+            syncStatus = SyncStatus.PENDING
+        )
+        upsertAll(listOf(next))
+    }
 }

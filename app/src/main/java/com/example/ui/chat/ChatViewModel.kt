@@ -55,7 +55,7 @@ class ChatViewModel(
     private val categoryRepository: CategoryRepository = CategoryRepository(AppDatabase.getDatabase(application).categoryDao(), prefs),
     private val afterWrite: suspend () -> Unit = {
         if (com.example.util.FirebaseSyncHelper.isUserSignedIn()) {
-            runCatching { com.example.util.FirebaseSyncHelper.pushPending(application) }
+            runCatching { com.example.util.FirebaseSyncHelper.requestPush(application) }
         }
     }
 ) : ViewModel() {
@@ -336,19 +336,16 @@ class ChatViewModel(
         // Bubble chat hanya menyimpan thumbnail: chatViewModel ber-scope Activity,
         // sedangkan bitmap struk ≤2048x2048 ARGB_8888 bisa 12–16 MB per foto dan
         // dulu menumpuk sampai OOM.
-        val thumbnail = createThumbnail(bitmap)
-
-        // Tampilkan scanning receipt indicator
-        val currentList = _messages.value.toMutableList()
-        currentList.add(ChatMessage.UserImageMessage(thumbnail))
-        _messages.value = currentList
-
-        val listWithTyping = _messages.value.toMutableList()
-        listWithTyping.add(ChatMessage.ScanningReceiptIndicator)
-        _messages.value = listWithTyping
-
         aiJob = viewModelScope.launch {
+            var retainedOriginal = false
             try {
+                val thumbnail = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    createThumbnail(bitmap)
+                }
+                retainedOriginal = thumbnail === bitmap
+                _messages.value = _messages.value + listOf(
+                    ChatMessage.UserImageMessage(thumbnail), ChatMessage.ScanningReceiptIndicator
+                )
                 if (!hasAiCloudConsent()) {
                     removeTypingIndicator()
                     _messages.value += ChatMessage.ReceiptError("Izin AI Cloud sudah dicabut. Foto struk tidak dikirim.")
@@ -385,7 +382,7 @@ class ChatViewModel(
                 _isAiProcessing.value = false
                 // Bitmap besar selesai dipakai (compress+base64 terjadi di dalam
                 // parseReceipt); lepaskan sekarang, jangan menunggu GC.
-                if (bitmap !== thumbnail && !bitmap.isRecycled) {
+                if (!retainedOriginal && !bitmap.isRecycled) {
                     bitmap.recycle()
                 }
             }

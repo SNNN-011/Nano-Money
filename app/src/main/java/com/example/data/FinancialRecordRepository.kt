@@ -86,55 +86,43 @@ class FinancialRecordRepository(
     suspend fun insertAll(records: List<FinancialRecord>) =
         dao.insertAll(prepareNewRecords(records, System.currentTimeMillis()))
 
-    private suspend fun prepareNewRecords(records: List<FinancialRecord>, now: Long): List<FinancialRecord> =
-        records.map {
+    private suspend fun prepareNewRecords(records: List<FinancialRecord>, now: Long): List<FinancialRecord> {
+        val ids = mutableMapOf<Pair<String, String>, String>()
+        return records.map {
             validateRecord(it)
             it.copy(
                 id = 0,
                 syncKey = SyncKeys.newTransactionKey(),
-                categoryId = it.categoryId.ifBlank { resolveCategoryId(it.type, it.category) },
+                categoryId = it.categoryId.ifBlank {
+                    ids.getOrPut(it.type to it.category) { resolveCategoryId(it.type, it.category) }
+                },
                 updatedAt = now,
                 syncStatus = SyncStatus.PENDING
             )
         }
+    }
 
     /**
      * Mengubah transaksi yang sudah ada.
      *
-     * Form hanya mengirim id + isi baru, jadi `syncKey` dan status Sampah diambil
-     * kembali dari baris lama. Tanpa itu, edit akan membuat syncKey baru: dokumen
-     * cloud yang lama tidak pernah terpakai lagi dan akan muncul balik saat pull,
-     * sedangkan transaksi hasil edit tersimpan sebagai duplikat.
+     * Kunci dan revisi formulir harus cocok saat Room melakukan penulisan.
      */
     suspend fun update(record: FinancialRecord) {
         validateRecord(record)
-        val existing = dao.findById(record.id)
-        dao.updateRecord(
-            record.copy(
-                updatedAt = System.currentTimeMillis(),
-                syncStatus = SyncStatus.PENDING,
-                syncKey = existing?.syncKey?.takeIf { it.isNotBlank() } ?: SyncKeys.newTransactionKey(),
-                isDeleted = existing?.isDeleted ?: record.isDeleted,
-                // Kalau user mengganti kategori, categoryId lama harus ditulis ulang;
-                // kalau tidak, transaksi masih menunjuk ke kategori yang tidak dipilih.
-                categoryId = record.categoryId.ifBlank { resolveCategoryId(record.type, record.category) }
-            )
+        val categoryId = record.categoryId.ifBlank { resolveCategoryId(record.type, record.category) }
+        val changed = dao.editFields(
+            record.id, record.syncKey, record.updatedAt, record.syncKey.ifBlank { SyncKeys.newTransactionKey() },
+            System.currentTimeMillis(), record.description, record.amount, record.type,
+            record.category, categoryId, record.date, record.notes
         )
+        check(changed == 1) { "Transaksi sudah berubah atau dihapus. Draf belum disimpan. Salin perubahan yang diperlukan, lalu buka kembali transaksi terbaru." }
     }
 
-    /** Soft delete: baris tetap ada agar aksi hapus bisa disinkronkan & dipulihkan dari Sampah. */
-    suspend fun delete(record: FinancialRecord) {
-        val existing = dao.findById(record.id)
-        dao.updateRecord(
-            record.copy(
-                isDeleted = true,
-                updatedAt = System.currentTimeMillis(),
-                syncStatus = SyncStatus.PENDING,
-                syncKey = existing?.syncKey?.takeIf { it.isNotBlank() }
-                    ?: record.syncKey.ifBlank { SyncKeys.newTransactionKey() }
-            )
-        )
-    }
+    suspend fun delete(record: FinancialRecord): Boolean =
+        dao.moveToTrash(
+            record.id, record.syncKey, record.syncKey.ifBlank { SyncKeys.newTransactionKey() },
+            System.currentTimeMillis()
+        ) == 1
 
     fun getDeletedRecords(): Flow<List<FinancialRecord>> = dao.getDeletedRecords()
 
