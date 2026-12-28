@@ -59,8 +59,12 @@ async function refreshPolicy() {
     const status = enabled ? 'AI Cloud aktif.' : privateTest ?
       'AI Cloud belum dibuka untuk umum. Uji pribadi terbatas pada satu akun dengan data buatan.' :
       'AI Cloud nonaktif. Rute yang disiapkan belum menerima permintaan AI.';
+    // The previous live revision contains third-party claims. Keep only the route during rollout.
+    const detail = vikey && revision.startsWith('consent2_')
+      ? 'Catbit mengirim chat dan foto struk yang kamu pilih ke Vikey untuk diteruskan ke penyedia model.'
+      : fields.join(' ');
     displayPolicy(status+' Cloudflare Worker → '+profile.name+' · '+model+'. Batas gabungan chat dan scan per hari UTC adalah '+daily+
-      ' permintaan per akun dan '+global+' percobaan untuk seluruh layanan.', fields.join(' ')+' Revisi '+revision+'.');
+      ' permintaan per akun dan '+global+' percobaan untuk seluruh layanan.', detail+' Revisi '+revision+'.');
   } catch { /* Keep the unavailable message on timeout, invalid JSON or network failure. */ }
 }
 

@@ -6,17 +6,17 @@ import {accountLimit} from './worker.js';
 const profiles = {
   vikey: {
     name: 'Vikey → DeepSeek',
-    processing: 'Vikey meneruskan permintaan ke penyedia model. Operator inferensi dan lokasi pemrosesan belum dikonfirmasi. Data dapat diproses di luar Indonesia.',
-    retention: 'Vikey menyatakan isi API biasa tidak masuk basis data atau log percakapan. Cache masukan di memori dapat bertahan sekitar 10 menit. Detail kesalahan teknis disimpan 7 hari. Log penggunaan dan ringkasan tagihan memiliki masa simpan berbeda. Penyedia lanjutan dapat menyimpan data sesuai aturannya sendiri. Durasi penyimpanan chat dan foto di sana belum diketahui.',
-    training: 'Vikey menyatakan tidak melatih model dengan isi API biasa. Praktik penyedia model belum dikonfirmasi.',
-    deletion: 'Hubungi pengelola Catbit lewat halaman privasi. Cakupan penghapusan di penyedia model belum dikonfirmasi.'
+    processing: "Catbit mengirim teks chat, konteks klarifikasi dan kategori terkait melalui Cloudflare Worker ke Vikey untuk diteruskan ke penyedia model. Saat kamu memindai struk, Catbit mengirim foto yang kamu pilih dan instruksi pembacaan melalui jalur yang sama. Data bisa diproses di luar Indonesia. Tutupi data orang lain.",
+    retention: "Worker Catbit tidak menulis isi chat, foto, jawaban AI atau isi pesan kesalahan penyedia ke log aplikasi. Catbit mencatat hitungan kuota harian dan bukti izin secara terpisah.",
+    training: "Catbit memakai jawaban AI untuk menampilkan usulan transaksi yang bisa kamu periksa sebelum disimpan.",
+    deletion: "Cabut izin di Chat untuk menghentikan pengiriman baru. Jika offline, buka kembali Chat saat online agar pencabutan diterima server. Data yang sudah dikirim tidak dapat ditarik kembali.",
   },
   deepseek: {
     name: 'DeepSeek langsung',
     processing: 'Worker mengirim permintaan langsung ke DeepSeek Open Platform. Lokasi pemrosesan belum dikonfirmasi dan dapat berada di luar Indonesia.',
-    retention: 'Cache bagian awal masukan dapat disimpan di disk. Masa simpan seluruh salinan chat, foto dan log belum dikonfirmasi.',
-    training: 'Penggunaan masukan API untuk pelatihan dan peninjauan manusia belum dikonfirmasi.',
-    deletion: 'Hubungi pengelola Catbit lewat halaman privasi. Cakupan penghapusan di DeepSeek Open Platform belum dikonfirmasi.'
+    retention: "Worker Catbit tidak menulis isi chat, foto, jawaban AI atau isi pesan kesalahan penyedia ke log aplikasi. Catbit mencatat hitungan kuota harian dan bukti izin secara terpisah.",
+    training: "Catbit memakai jawaban AI untuk menampilkan usulan transaksi yang bisa kamu periksa sebelum disimpan.",
+    deletion: "Cabut izin di Chat untuk menghentikan pengiriman baru. Jika offline, buka kembali Chat saat online agar pencabutan diterima server. Data yang sudah dikirim tidak dapat ditarik kembali."
   }
 };
 

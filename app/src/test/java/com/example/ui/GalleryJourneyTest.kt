@@ -208,7 +208,7 @@ class GalleryJourneyTest {
             MyApplicationTheme(false) {
                 androidx.compose.material3.Surface(color = Cream) {
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
-                        SheetTitle("Cadangan Google Drive") {}
+                        SheetTitle("Cadangan") {}
                         DatabaseBackupSection(
                             SimpanPage.DRIVE, {}, 0, true, {}, schedule, 8, 30, 2,
                             { interval, _, _, _ -> schedule = interval },

@@ -4,7 +4,7 @@ const CHALLENGE_MS = 5 * 60_000;
 const MONTHS = 12;
 
 // This disclosure is part of the signed-in route and its policy fingerprint.
-export const consentNotice = `Izin berlaku maksimal ${MONTHS} bulan. Catbit menyimpan versi kebijakan dan waktu izin per akun, tanpa chat, foto atau transaksi. Saat server menerima pencabutan, mengganti izin atau memproses kedaluwarsa, bukti lama dihapus dari data aktif tanpa riwayat. Pemulihan teknis Cloudflare dapat mencakup 30 hari sebelumnya.`;
+export const consentNotice = `Izin berlaku maksimal ${MONTHS} bulan. Catbit menyimpan versi kebijakan, waktu izin dan kedaluwarsa per akun. Saat server menerima pencabutan, mengganti izin atau memproses kedaluwarsa, Catbit menghapus bukti lama dari penyimpanan aktif tanpa riwayat izin.`;
 
 function addMonths(time, months) {
   const date = new Date(time);

@@ -8,6 +8,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -15,8 +17,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.work.Constraints
@@ -37,8 +43,9 @@ import com.example.ui.theme.Typography
 import com.example.util.BackupHelper
 import com.example.util.BackupScheduler
 import com.example.util.GoogleDriveHelper
+import com.example.util.LocalBackup
+import com.example.util.LocalBackupCrypto
 import kotlinx.coroutines.launch
-import java.io.File
 import java.util.Calendar
 import java.util.Locale
 
@@ -82,9 +89,71 @@ internal fun DatabaseBackupSection(
     var isDeletingCloud by remember { mutableStateOf(false) }
     var showFirestoreHelpInfo by remember { mutableStateOf(false) }
     var showBackupInfo by remember { mutableStateOf(false) }
-    var localRestoreCandidate by remember { mutableStateOf<Uri?>(null) }
-    val localBackupPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
-        localRestoreCandidate = it
+    var localBusy by remember { mutableStateOf(false) }
+    var showLocalBackupOptions by remember { mutableStateOf(false) }
+    var protectLocalBackup by remember { mutableStateOf(true) }
+    var localPassword by remember { mutableStateOf("") }
+    var localPasswordConfirm by remember { mutableStateOf("") }
+    var localPasswordVisible by remember { mutableStateOf(false) }
+    var confirmUnencryptedBackup by remember { mutableStateOf(false) }
+    var pendingBackupPassword by remember { mutableStateOf<String?>(null) }
+    var pendingUnencryptedBackup by remember { mutableStateOf(false) }
+    var localRestoreStaged by remember { mutableStateOf<java.io.File?>(null) }
+    var localRestoreKind by remember { mutableStateOf<LocalBackup.Kind?>(null) }
+    var restorePassword by remember { mutableStateOf("") }
+    var restorePasswordVisible by remember { mutableStateOf(false) }
+    var restorePasswordError by remember { mutableStateOf<String?>(null) }
+    var confirmLocalRestore by remember { mutableStateOf(false) }
+    val localBackupCreator = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        val password = pendingBackupPassword
+        val unencrypted = pendingUnencryptedBackup
+        pendingBackupPassword = null
+        pendingUnencryptedBackup = false
+        localPassword = ""
+        localPasswordConfirm = ""
+        if (uri == null) return@rememberLauncherForActivityResult
+        if (!unencrypted && password.isNullOrEmpty()) {
+            Toast.makeText(context, "Password cadangan belum diisi.", Toast.LENGTH_LONG).show()
+            return@rememberLauncherForActivityResult
+        }
+        localBusy = true
+        coroutineScope.launch {
+            try {
+                val chars = password?.toCharArray()
+                val result = LocalBackup.write(context, uri, if (unencrypted) null else chars)
+                Toast.makeText(context, result.message, Toast.LENGTH_LONG).show()
+            } finally {
+                localBusy = false
+            }
+        }
+    }
+    val localBackupPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        localBusy = true
+        coroutineScope.launch {
+            try {
+                val inspected = LocalBackup.stage(context, uri)
+                localRestoreStaged = inspected.staged
+                localRestoreKind = inspected.kind
+                restorePassword = ""
+                restorePasswordError = null
+                if (inspected.kind == LocalBackup.Kind.ENCRYPTED) {
+                    restorePasswordVisible = false
+                } else if (inspected.kind == LocalBackup.Kind.UNKNOWN) {
+                    inspected.staged.delete()
+                    localRestoreStaged = null
+                    Toast.makeText(context, "Berkas cadangan tidak dikenali atau rusak.", Toast.LENGTH_LONG).show()
+                } else {
+                    confirmLocalRestore = true
+                }
+            } catch (error: Exception) {
+                Toast.makeText(context, error.message ?: "Berkas cadangan tidak bisa dibaca.", Toast.LENGTH_LONG).show()
+            } finally {
+                localBusy = false
+            }
+        }
     }
 
     var isStartingSync by remember { mutableStateOf(false) }
@@ -153,32 +222,18 @@ internal fun DatabaseBackupSection(
                 )
                 HorizontalDivider(color = Hairline, modifier = Modifier.padding(start = 56.dp, end = 12.dp))
                 SimpanRow(
-                    title = "Cadangan Google Drive",
+                    title = "Cadangan",
                     subtitle = when {
-                        !connectedGoogleDrive -> "Google Drive belum terhubung"
+                        isDriveProcessing || localBusy -> "Memproses cadangan…"
+                        !connectedGoogleDrive -> "Perangkat atau Google Drive"
                         driveErrorDetailMessage != null -> "Cadangan perlu diperiksa"
-                        isDriveProcessing -> "Memproses cadangan…"
-                        latestBackup == null -> "Lihat riwayat cadangan"
-                        else -> "${driveBackupList.size} cadangan · Terbaru " +
+                        latestBackup == null -> "Perangkat atau Google Drive"
+                        else -> "Drive · ${driveBackupList.size} cadangan · Terbaru " +
                             FormatUtils.formatDriveTimestamp(latestBackup.createdTime)
                     },
                     icon = Icons.Default.Backup,
                     onClick = { onPageChanged(SimpanPage.DRIVE) },
                     modifier = Modifier.testTag("drive_section_toggle")
-                )
-                HorizontalDivider(color = Hairline, modifier = Modifier.padding(start = 56.dp, end = 12.dp))
-                SimpanRow(
-                    title = "Pulihkan dari berkas",
-                    subtitle = "Cadangan Catbit (.zip)",
-                    icon = Icons.Default.FolderOpen,
-                    onClick = {
-                        if (SyncCursors.isSyncEnabled(context)) {
-                            Toast.makeText(context, "Matikan sinkronisasi sebelum memulihkan.", Toast.LENGTH_LONG).show()
-                        } else {
-                            localBackupPicker.launch(arrayOf("*/*"))
-                        }
-                    },
-                    modifier = Modifier.testTag("local_restore_row")
                 )
                 HorizontalDivider(color = Hairline, modifier = Modifier.padding(start = 56.dp, end = 12.dp))
                 SimpanRow(
@@ -284,6 +339,45 @@ internal fun DatabaseBackupSection(
             }
         }
         SimpanPage.DRIVE -> {
+            SimpanHeading("Di perangkat")
+            Text(
+                "Cadangan manual ke lokasi yang kamu pilih. Tidak perlu login Google dan bisa dipakai tanpa internet.",
+                style = Typography.bodyMedium,
+                color = InkMuted
+            )
+            SimpanPanel(tinted = true) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SimpanAction(
+                        text = if (localBusy) "Memproses cadangan…" else "Cadangkan ke perangkat",
+                        icon = Icons.Default.SaveAlt,
+                        enabled = !localBusy && !isDriveProcessing,
+                        modifier = Modifier.testTag("local_backup_button"),
+                        onClick = {
+                            protectLocalBackup = true
+                            localPassword = ""
+                            localPasswordConfirm = ""
+                            localPasswordVisible = false
+                            showLocalBackupOptions = true
+                        }
+                    )
+                    SimpanAction(
+                        text = "Pulihkan dari berkas",
+                        icon = Icons.Default.FolderOpen,
+                        primary = false,
+                        enabled = !localBusy && !isDriveProcessing && !isRestoring,
+                        modifier = Modifier.testTag("local_restore_button"),
+                        onClick = {
+                            if (SyncCursors.isSyncEnabled(context)) {
+                                Toast.makeText(context, "Matikan sinkronisasi sebelum memulihkan.", Toast.LENGTH_LONG).show()
+                            } else {
+                                localBackupPicker.launch(arrayOf("*/*"))
+                            }
+                        }
+                    )
+                }
+            }
+
+            SimpanHeading("Google Drive")
             // Kegagalan Drive dulu hanya disimpan di state dan tidak pernah
             // ditampilkan, jadi user tidak tahu backup/restore gagal.
             if (driveErrorDetailMessage != null) {
@@ -455,7 +549,7 @@ internal fun DatabaseBackupSection(
                     }
                 }
             }
-            TextButton(onClick = { showBackupInfo = true }) { Text("Tentang cadangan Drive", color = InkMuted) }
+            TextButton(onClick = { showBackupInfo = true }) { Text("Tentang cadangan", color = InkMuted) }
         }
         SimpanPage.PERIOD, SimpanPage.TRASH -> Unit
     }
@@ -486,11 +580,12 @@ internal fun DatabaseBackupSection(
     // ── Dialog penjelasan cadangan Drive ─────────────────────────────────────
     if (showBackupInfo) {
         EditorialDialog(onDismissRequest = { showBackupInfo = false }) {
-            EditorialDialogCard(title = "Tentang cadangan Google Drive") {
+            EditorialDialogCard(title = "Tentang cadangan") {
                 Text(
-                    text = "Cadangan berisi transaksi, kategori, anggaran, dan pengaturan terpilih. Aturan kategori ikut disimpan. PIN dan izin tetap di HP. Drive menyimpan lima cadangan biasa terbaru. Cadangan baru memakai akun Google yang sama saat dipulihkan. Salinan pengaman disimpan hingga kamu menghapusnya.\n\n" +
-                        "Pencadangan otomatis mengunggah cadangan secara berkala selama akun terhubung.\n\n" +
-                        "Memulihkan cadangan akan menggantikan data di HP dengan isi cadangan. Sebelum menimpa, aplikasi membuat cadangan pengaman ke Drive.",
+                    text = "Cadangan di perangkat dan Google Drive berisi transaksi termasuk Sampah, kategori, aturan personalisasi, anggaran, dan transaksi rutin. PIN, token, dan izin tetap di HP.\n\n" +
+                        "Cadangan perangkat bisa dilindungi password. Password yang terlupa tidak dapat dipulihkan. Tanpa password, siapa pun yang memiliki berkas itu berpotensi membaca data keuangan di dalamnya.\n\n" +
+                        "Drive menyimpan lima cadangan biasa terbaru. Cadangan Drive memakai akun Google yang sama saat dipulihkan. Salinan pengaman disimpan hingga kamu menghapusnya. Pencadangan otomatis hanya berlaku untuk Drive.\n\n" +
+                        "Memulihkan cadangan akan menggantikan data di HP dengan isi cadangan. Pemulihan Drive membuat salinan pengaman lebih dulu.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = InkMuted,
                     lineHeight = 20.sp
@@ -741,11 +836,212 @@ internal fun DatabaseBackupSection(
         }
     }
 
-    localRestoreCandidate?.let { source ->
-        EditorialDialog(onDismissRequest = { if (!isRestoring) localRestoreCandidate = null }, dismissible = !isRestoring) {
+    if (showLocalBackupOptions) {
+        EditorialDialog(onDismissRequest = {
+            if (!localBusy) {
+                showLocalBackupOptions = false
+                localPassword = ""
+                localPasswordConfirm = ""
+            }
+        }) {
+            EditorialDialogCard(title = "Cadangkan ke perangkat") {
+                SimpanToggleRow(
+                    title = "Lindungi cadangan dengan password",
+                    subtitle = if (protectLocalBackup) "Aktif" else "Nonaktif",
+                    checked = protectLocalBackup,
+                    onCheckedChange = { protectLocalBackup = it },
+                    modifier = Modifier.testTag("local_backup_password_toggle")
+                )
+                if (protectLocalBackup) {
+                    Text(
+                        "Password yang terlupa tidak dapat dipulihkan. Catbit tidak menyimpan password ini.",
+                        style = Typography.bodyMedium,
+                        color = InkMuted
+                    )
+                    LocalPasswordField(
+                        value = localPassword,
+                        onValueChange = { localPassword = it },
+                        placeholder = "Password",
+                        visible = localPasswordVisible,
+                        onToggleVisibility = { localPasswordVisible = !localPasswordVisible },
+                        testTag = "local_backup_password"
+                    )
+                    LocalPasswordField(
+                        value = localPasswordConfirm,
+                        onValueChange = { localPasswordConfirm = it },
+                        placeholder = "Konfirmasi password",
+                        visible = localPasswordVisible,
+                        onToggleVisibility = { localPasswordVisible = !localPasswordVisible },
+                        testTag = "local_backup_password_confirm"
+                    )
+                } else {
+                    Text(
+                        "Siapa pun yang memiliki berkas ini berpotensi membaca data keuangan di dalamnya.",
+                        style = Typography.bodyMedium,
+                        color = InkMuted
+                    )
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    EditorialButton(
+                        text = "Batal",
+                        onClick = {
+                            showLocalBackupOptions = false
+                            localPassword = ""
+                            localPasswordConfirm = ""
+                        },
+                        modifier = Modifier.weight(1f),
+                        style = EditorialButtonStyle.Ghost,
+                        trailingArrow = false,
+                        testTag = "cancel_local_backup_options"
+                    )
+                    EditorialButton(
+                        text = "Lanjutkan",
+                        onClick = {
+                            if (protectLocalBackup) {
+                                when {
+                                    localPassword.length < LocalBackupCrypto.MIN_PASSWORD_LENGTH ->
+                                        Toast.makeText(context, "Password minimal ${LocalBackupCrypto.MIN_PASSWORD_LENGTH} karakter.", Toast.LENGTH_LONG).show()
+                                    localPassword != localPasswordConfirm ->
+                                        Toast.makeText(context, "Konfirmasi password tidak cocok.", Toast.LENGTH_LONG).show()
+                                    else -> {
+                                        pendingBackupPassword = localPassword
+                                        pendingUnencryptedBackup = false
+                                        showLocalBackupOptions = false
+                                        localBackupCreator.launch(LocalBackup.newFileName())
+                                    }
+                                }
+                            } else {
+                                showLocalBackupOptions = false
+                                confirmUnencryptedBackup = true
+                            }
+                        },
+                        modifier = Modifier.weight(1.2f),
+                        trailingArrow = false,
+                        testTag = "continue_local_backup"
+                    )
+                }
+            }
+        }
+    }
+
+    if (confirmUnencryptedBackup) {
+        EditorialDialog(onDismissRequest = { confirmUnencryptedBackup = false }) {
+            EditorialDialogCard(title = "Cadangkan tanpa password?") {
+                Text(
+                    "Siapa pun yang memiliki berkas ini berpotensi membaca data keuangan di dalamnya. Lanjutkan hanya jika lokasi penyimpanan aman.",
+                    style = Typography.bodyMedium,
+                    color = InkMuted
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    EditorialButton(
+                        text = "Batal",
+                        onClick = { confirmUnencryptedBackup = false },
+                        modifier = Modifier.weight(1f),
+                        style = EditorialButtonStyle.Ghost,
+                        trailingArrow = false,
+                        testTag = "cancel_unencrypted_local_backup"
+                    )
+                    EditorialButton(
+                        text = "Cadangkan tanpa password",
+                        onClick = {
+                            confirmUnencryptedBackup = false
+                            pendingBackupPassword = null
+                            pendingUnencryptedBackup = true
+                            localBackupCreator.launch(LocalBackup.newFileName())
+                        },
+                        modifier = Modifier.weight(1.2f),
+                        trailingArrow = false,
+                        testTag = "confirm_unencrypted_local_backup"
+                    )
+                }
+            }
+        }
+    }
+
+    if (localRestoreKind == LocalBackup.Kind.ENCRYPTED && localRestoreStaged != null && !confirmLocalRestore) {
+        EditorialDialog(
+            onDismissRequest = {
+                if (!isRestoring) {
+                    localRestoreStaged?.delete()
+                    localRestoreStaged = null
+                    localRestoreKind = null
+                    restorePassword = ""
+                    restorePasswordError = null
+                }
+            },
+            dismissible = !isRestoring
+        ) {
+            EditorialDialogCard(title = "Masukkan password cadangan") {
+                Text(
+                    "Berkas ini dilindungi password. Password yang terlupa tidak dapat dipulihkan.",
+                    style = Typography.bodyMedium,
+                    color = InkMuted
+                )
+                LocalPasswordField(
+                    value = restorePassword,
+                    onValueChange = {
+                        restorePassword = it
+                        restorePasswordError = null
+                    },
+                    placeholder = "Password cadangan",
+                    visible = restorePasswordVisible,
+                    onToggleVisibility = { restorePasswordVisible = !restorePasswordVisible },
+                    testTag = "local_restore_password"
+                )
+                restorePasswordError?.let {
+                    Text(it, style = Typography.bodySmall, color = BurntOrange)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    EditorialButton(
+                        text = "Batal",
+                        onClick = {
+                            localRestoreStaged?.delete()
+                            localRestoreStaged = null
+                            localRestoreKind = null
+                            restorePassword = ""
+                            restorePasswordError = null
+                        },
+                        modifier = Modifier.weight(1f),
+                        style = EditorialButtonStyle.Ghost,
+                        trailingArrow = false,
+                        enabled = !isRestoring,
+                        testTag = "cancel_local_restore_password"
+                    )
+                    EditorialButton(
+                        text = "Lanjutkan",
+                        onClick = {
+                            if (restorePassword.isEmpty()) {
+                                restorePasswordError = "Masukkan password cadangan."
+                            } else {
+                                confirmLocalRestore = true
+                            }
+                        },
+                        modifier = Modifier.weight(1.2f),
+                        trailingArrow = false,
+                        enabled = !isRestoring,
+                        testTag = "continue_local_restore_password"
+                    )
+                }
+            }
+        }
+    }
+
+    if (confirmLocalRestore && localRestoreStaged != null) {
+        EditorialDialog(
+            onDismissRequest = {
+                if (!isRestoring) {
+                    confirmLocalRestore = false
+                    localRestoreStaged?.delete()
+                    localRestoreStaged = null
+                    localRestoreKind = null
+                    restorePassword = ""
+                }
+            },
+            dismissible = !isRestoring
+        ) {
             EditorialDialogCard(title = "Pulihkan cadangan lokal?") {
                 Text(
-                    PURGE_WARNING + "Buku dan pengaturan di HP ini akan digantikan isi cadangan. " +
+                    PURGE_WARNING + "Buku di HP ini akan digantikan isi cadangan. " +
                         "Simpan salinan data saat ini sebelum melanjutkan. PIN tidak ikut dipulihkan.",
                     style = Typography.bodyMedium,
                     color = InkMuted
@@ -754,25 +1050,52 @@ internal fun DatabaseBackupSection(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                     EditorialButton(
                         text = "Batal",
-                        onClick = { localRestoreCandidate = null },
+                        onClick = {
+                            confirmLocalRestore = false
+                            localRestoreStaged?.delete()
+                            localRestoreStaged = null
+                            localRestoreKind = null
+                            restorePassword = ""
+                        },
                         modifier = Modifier.weight(1f),
                         style = EditorialButtonStyle.Ghost,
                         trailingArrow = false,
-                        enabled = !isRestoring
+                        enabled = !isRestoring,
+                        testTag = "cancel_restore_local_backup"
                     )
                     EditorialButton(
-                        text = "Pulihkan ZIP",
+                        text = "Pulihkan",
                         onClick = {
+                            val staged = localRestoreStaged ?: return@EditorialButton
+                            val password = restorePassword.takeIf { localRestoreKind == LocalBackup.Kind.ENCRYPTED }
                             isRestoring = true
                             coroutineScope.launch {
                                 try {
-                                    val result = BackupHelper.restoreLocalBackup(context, source)
-                                    if (!result.success) {
+                                    val result = LocalBackup.restore(
+                                        context,
+                                        staged,
+                                        password?.toCharArray()
+                                    )
+                                    if (result.success) {
+                                        BackupHelper.restartApplication(context)
+                                    } else {
                                         Toast.makeText(context, result.message, Toast.LENGTH_LONG).show()
+                                        if (localRestoreKind == LocalBackup.Kind.ENCRYPTED &&
+                                            result.message.contains("Password", ignoreCase = true)
+                                        ) {
+                                            restorePasswordError = result.message
+                                            confirmLocalRestore = false
+                                        }
                                     }
                                 } finally {
                                     isRestoring = false
-                                    localRestoreCandidate = null
+                                    if (localRestoreKind != LocalBackup.Kind.ENCRYPTED || restorePasswordError == null) {
+                                        staged.delete()
+                                        localRestoreStaged = null
+                                        localRestoreKind = null
+                                        confirmLocalRestore = false
+                                        restorePassword = ""
+                                    }
                                 }
                             }
                         },
@@ -920,6 +1243,52 @@ private fun DriveBackupRow(
 
 internal const val PURGE_WARNING =
     "Saat sinkronisasi, transaksi yang sudah dihapus permanen di perangkat lain akan dihapus lagi dari buku yang dipulihkan. "
+
+@Composable
+private fun LocalPasswordField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    visible: Boolean,
+    onToggleVisibility: () -> Unit,
+    testTag: String
+) {
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .clip(shape)
+            .background(InputFill)
+            .border(1.dp, Hairline, shape)
+            .padding(start = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyMedium.copy(color = Ink),
+            cursorBrush = SolidColor(BurntOrange),
+            visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            modifier = Modifier.weight(1f).testTag(testTag),
+            decorationBox = { inner ->
+                Box(contentAlignment = Alignment.CenterStart) {
+                    if (value.isEmpty()) Text(placeholder, color = InkMuted, style = Typography.bodyMedium)
+                    inner()
+                }
+            }
+        )
+        IconButton(onClick = onToggleVisibility, modifier = Modifier.testTag("${testTag}_visibility")) {
+            Icon(
+                imageVector = if (visible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                contentDescription = if (visible) "Sembunyikan password" else "Tampilkan password",
+                tint = InkMuted
+            )
+        }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

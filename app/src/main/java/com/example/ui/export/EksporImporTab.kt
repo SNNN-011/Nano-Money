@@ -432,7 +432,7 @@ internal fun EksporImporTabContent(
                         Text(
                             "Akun Catbit dan data sinkronisasi di server akan dihapus. " +
                                 "Catatan di HP, akun Google, dan file cadangan Drive tetap ada. " +
-                                "File cadangan bisa dihapus lewat menu Cadangan Google Drive.",
+                                "File cadangan Drive bisa dihapus lewat menu Cadangan.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = InkMuted
                         )
