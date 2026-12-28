@@ -551,6 +551,11 @@ internal fun FinancialTrackerScreen(
         var manual by rememberSaveable { mutableStateOf(false) }
         var history by rememberSaveable { mutableStateOf(false) }
         val historyState = rememberLazyListState()
+        LaunchedEffect(history) {
+            if (!history) {
+                viewModel.releaseHistoryPages()
+            }
+        }
         var detail by remember { mutableStateOf<FinancialRecord?>(null) }
         var replacement by remember { mutableStateOf<(() -> Unit)?>(null) }
         var reportMonth by rememberSaveable { mutableStateOf(YearMonth.now()) }

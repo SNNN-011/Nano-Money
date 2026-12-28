@@ -111,7 +111,7 @@ internal fun BookHistory(records: List<FinancialRecord>, names: Map<String,Strin
         LazyColumn(Modifier.weight(1f), state = state) {
             if (records.isEmpty()) item { Text("Tidak ada transaksi yang cocok.", color = InkMuted) }
             itemsIndexed(records, key = { _, row -> row.id }, contentType = { _, _ -> "row" }) { i, row ->
-                if (search.isBlank() && i == records.lastIndex) LaunchedEffect(records.size) { more(records.size) }
+                if (i == records.lastIndex) LaunchedEffect(records.size, search, order, type) { more(records.size) }
                 BookRow(row, names, onOpen = open)
             }
         }

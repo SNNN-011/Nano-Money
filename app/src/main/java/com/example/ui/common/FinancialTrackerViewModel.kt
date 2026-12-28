@@ -144,6 +144,7 @@ class FinancialTrackerViewModel(
     private val appDb = AppDatabase.getDatabase(application)
     private val pageSize = 75
     private val pageLimit = MutableStateFlow(pageSize)
+    internal fun releaseHistoryPages() { pageLimit.value = pageSize }
     fun loadMore(displayed: Int) {
         // Ignore stale requests after a filter change or the last partial page.
         if (displayed == pageLimit.value) pageLimit.compareAndSet(displayed, displayed + pageSize)
@@ -186,12 +187,17 @@ class FinancialTrackerViewModel(
             if (needle.isEmpty()) pageLimit.flatMapLatest { query(it) }
             else flow {
                 kotlinx.coroutines.delay(180)
-                emitAll(combine(query(-1), categoryNameById) { records, names ->
-                    records.filter {
+                if (needle.all { it.code < 128 }) {
+                    emitAll(pageLimit.flatMapLatest { dao.searchAscii(needle, type, f.sortOrder, it) })
+                    return@flow
+                }
+                // Keep locale-independent Kotlin case folding for non-ASCII queries.
+                emitAll(combine(query(-1), categoryNameById, pageLimit) { records, names, limit ->
+                    records.asSequence().filter {
                         it.description.lowercase().contains(needle) ||
                             (names[it.categoryId] ?: it.category).lowercase().contains(needle) ||
                             it.notes.lowercase().contains(needle)
-                    }
+                    }.take(limit).toList()
                 })
             }
         }.flowOn(Dispatchers.Default)

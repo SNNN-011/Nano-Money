@@ -13,6 +13,23 @@ import java.time.ZoneId
 
 @Dao
 interface FinancialRecordDao {
+    // Match literal substrings, including % and _. Resolve renamed categories in the same snapshot.
+    // SQLite lower() folds ASCII only. Keep the two Unicode mappings that can yield ASCII i/k.
+    @Query("""
+        SELECT r.* FROM financial_records r
+        LEFT JOIN categories c ON c.id = r.categoryId AND c.isDeleted = 0
+        WHERE r.isDeleted = 0 AND (:type IS NULL OR r.type = :type)
+        AND (instr(lower(replace(replace(r.description,'K','k'),'İ','i̇')), :needle) > 0
+          OR instr(lower(replace(replace(coalesce(c.name,r.category),'K','k'),'İ','i̇')), :needle) > 0
+          OR instr(lower(replace(replace(r.notes,'K','k'),'İ','i̇')), :needle) > 0)
+        ORDER BY CASE WHEN :ordering = 2 THEN r.amount END DESC,
+                 CASE WHEN :ordering = 3 THEN r.amount END ASC,
+                 CASE WHEN :ordering = 1 THEN r.date END ASC,
+                 CASE WHEN :ordering = 1 THEN r.id END ASC,
+                 r.date DESC, r.id DESC LIMIT :limit
+    """)
+    fun searchAscii(needle: String, type: String?, ordering: Int, limit: Int): Flow<List<FinancialRecord>>
+
     @Query("SELECT * FROM financial_records WHERE isDeleted=0 AND date>=:start AND date<:end ORDER BY date, id")
     suspend fun reportRows(start: Long, end: Long): List<FinancialRecord>
 

@@ -100,6 +100,7 @@ class GalleryJourneyTest {
         shot("18-laporan-kosong")
         ui.onNodeWithText("Semua").performClick()
         awaitText("Semua bulan")
+        awaitText("Belum ada transaksi pada periode ini")
         shot("19-semua-bulan")
     }
 
@@ -230,6 +231,10 @@ class GalleryJourneyTest {
         ui.onNodeWithText("Simpan jadwal").performClick()
         ui.runOnIdle { check(schedule == "weekly") }
         shot("23-drive-riwayat")
+        ui.onNodeWithText("Atur jadwal", substring = true).performScrollTo().performClick()
+        ui.onNodeWithText("Harian").performClick()
+        ui.onNodeWithText("Simpan jadwal").performClick()
+        ui.runOnIdle { check(schedule == "daily") }
         ui.onNodeWithTag("restore_drive_backup_demo").performScrollTo().performClick()
         ui.onNodeWithTag("confirm_restore_drive_backup").assertExists()
         ui.onNodeWithTag("cancel_restore_drive_backup").performClick()

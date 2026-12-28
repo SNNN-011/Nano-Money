@@ -23,7 +23,7 @@ internal object AccountArchive {
     private const val choices = "local_category_choices:"
     private data class Table(val name: String, val fields: String, val types: String, val where: String = "")
     private val tables = listOf(
-        Table("categories", "id,name,type,isDeleted,updatedAt,syncKey", "sssbns"),
+        Table("categories", "id,name,type,isDeleted,updatedAt,syncKey", "sstbns"),
         Table("category_budgets", "categoryId,budgetLimit,isDeleted,updatedAt,syncKey", "smbns"),
         Table("recurring_transactions", "id,description,amount,type,category,dayOfMonth,notes,isDeleted,lastRunDate,isActive,updatedAt,syncKey", "isatsdsblbns"),
         Table("financial_records", "id,description,amount,type,category,date,notes,isDeleted,categoryId,updatedAt,syncKey", "isatsnsbsns", " WHERE syncStatus != 2"),
@@ -127,10 +127,14 @@ internal object AccountArchive {
                                 }
                                 if (i == table.types.lastIndex) require(value.isNotBlank() && keys.add(value))
                                 if (i == 1 || i == 4 && table.types[0] == 'i') require(value.isNotBlank())
-                                if (kind == 't' || (table.name == "categories" && i == 2))
-                                    require(value.lowercase() in listOf("expense","income","pengeluaran","pemasukan"))
+                                // SQL totals and category lookup use canonical types only.
+                                val stored = if (kind == 't') {
+                                    FinancialRecordRepository.normalizeType(value).also {
+                                        require(it == "expense" || it == "income")
+                                    }
+                                } else value
                                 if (table.name == "financial_records" && i == 8 && value.isNotEmpty()) require(value in categories)
-                                insert?.bindString(i+1, value)
+                                insert?.bindString(i+1, stored)
                             } else if (kind == 'l' && !input.readBoolean()) insert?.bindNull(i+1)
                             else {
                                 val v = input.readLong()

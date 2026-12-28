@@ -8,6 +8,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -119,6 +121,7 @@ fun PinScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 360.dp)
+                .verticalScroll(rememberScrollState())
                 .offset { androidx.compose.ui.unit.IntOffset(shakeOffset.value.dp.roundToPx(), 0) }
                 .padding(horizontal = if (embedded) 0.dp else Spacing.xxl)
         ) {

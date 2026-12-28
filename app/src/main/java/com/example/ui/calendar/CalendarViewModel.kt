@@ -31,7 +31,8 @@ class CalendarViewModel(
                     // LocalDate.now(), sehingga uang dari record bertanggal rusak
                     // "menyusup" ke total hari ini. Sekarang record seperti itu
                     // dilewati (dan dicatat di log) alih-alih mengotori agregat.
-                    list.mapNotNull { record ->
+                    val days = linkedMapOf<LocalDate, MutableList<FinancialRecord>>()
+                    for (record in list) {
                         val date = if (record.date > 0L) {
                             try {
                                 java.time.Instant.ofEpochMilli(record.date)
@@ -49,12 +50,13 @@ class CalendarViewModel(
                                 "Tanggal tidak valid untuk record ${record.id}: ${record.date}; dilewati dari kalender"
                             )
                         }
-                        date?.let { it to record }
-                    }.groupBy({ it.first }, { it.second })
+                        if (date != null) days.getOrPut(date) { mutableListOf() }.add(record)
+                    }
+                    days.toMap()
                 }
         }
         .flowOn(kotlinx.coroutines.Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000, replayExpirationMillis = 0), emptyMap())
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val selectedDateTransactions = kotlinx.coroutines.flow.combine(transactionsByDate, selectedDate) { days, day ->

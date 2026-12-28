@@ -61,7 +61,7 @@ fun CalendarTabContent(
     val selectedDate by calendarViewModel.selectedDate.collectAsStateWithLifecycle()
     val currentYm by calendarViewModel.currentMonthYear.collectAsStateWithLifecycle()
     val transactionsByDate by calendarViewModel.transactionsByDate.collectAsStateWithLifecycle()
-    val selectedDateTransactions by calendarViewModel.selectedDateTransactions.collectAsStateWithLifecycle()
+    val selectedDateTransactions = transactionsByDate[selectedDate].orEmpty()
 
     val names by mainViewModel.categoryNameById.collectAsStateWithLifecycle()
     var showBottomSheet by rememberSaveable { mutableStateOf(false) }
@@ -197,7 +197,7 @@ fun CalendarTabContent(
                                             Box(
                                                 modifier = Modifier
                                                     .fillMaxSize()
-                                                    .clip(CircleShape)
+                                                    .then(if (isSelected || isToday) Modifier.clip(CircleShape) else Modifier)
                                                     .then(
                                                         if (isSelected) Modifier.background(Mango)
                                                         else Modifier
@@ -322,8 +322,10 @@ private fun DayTotals(records: List<FinancialRecord>) {
     }
 }
 
+private val monthNames = listOf("", "Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember")
+
 fun getIndonesianMonthName(month: Int): String {
-    val months = listOf("", "Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember")
+    val months = monthNames
     return if (month in 1..12) months[month] else ""
 }
 
