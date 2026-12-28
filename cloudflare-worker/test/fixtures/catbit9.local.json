@@ -1,0 +1,20 @@
+{
+  "AI_PRIMARY_PROVIDER": "vikey",
+  "AI_MODEL": "deepseek/deepseek-v4.1-flash",
+  "AI_POLICY_REVISION": "catbit9b",
+  "AI_POLICY_PROFILE": {
+    "provider": "vikey",
+    "model": "deepseek/deepseek-v4.1-flash",
+    "revision": "catbit9b",
+    "processing": "Catbit mengirim teks chat, konteks klarifikasi dan kategori terkait melalui Cloudflare Worker ke Vikey untuk diteruskan ke penyedia model. Saat kamu memindai struk, Catbit mengirim foto yang kamu pilih dan instruksi pembacaan melalui jalur yang sama. Data bisa diproses di luar Indonesia. Tutupi data orang lain.",
+    "retention": "Worker Catbit tidak menulis isi chat, foto, jawaban AI atau isi pesan kesalahan penyedia ke log aplikasi. Catbit mencatat hitungan kuota harian dan bukti izin secara terpisah.",
+    "training": "Catbit memakai jawaban AI untuk menampilkan usulan transaksi yang bisa kamu periksa sebelum disimpan.",
+    "deletion": "Cabut izin di Chat untuk menghentikan pengiriman baru. Jika offline, buka kembali Chat saat online agar pencabutan diterima server. Data yang sudah dikirim tidak dapat ditarik kembali."
+  },
+  "AI_ACCESS_MODE": "private",
+  "AI_CLOUD_ENABLED": "false",
+  "AI_PRIVACY_APPROVED_POLICY": "",
+  "RATE_LIMIT_PER_DAY": "5",
+  "PROVIDER_ATTEMPTS_PER_DAY": "100",
+  "FIREBASE_PROJECT_ID": "nano-money-a44b0"
+}

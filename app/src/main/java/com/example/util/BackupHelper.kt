@@ -482,8 +482,7 @@ object BackupHelper {
             )
 
             // Process.killProcess may prevent a caller's finally block from running.
-            if (backupFile.parentFile == context.cacheDir &&
-                backupFile.name == "restore_download.zip") backupFile.delete()
+            if (backupFile.parentFile == context.cacheDir) backupFile.delete()
             runCatching { tempDir.deleteRecursively() }
             restartApplication(context)
             RestoreResult(

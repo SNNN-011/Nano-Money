@@ -80,8 +80,28 @@ test('site renders only current metadata, handles unavailable or malformed data'
   vm.runInContext(source,context);
   await context.refreshPolicy();
   assert.match(status.textContent,/nonaktif.*Vikey/);
-  assert.match(detail.textContent,/10 menit/);
+  assert.match(detail.textContent,/ke Vikey untuk diteruskan ke penyedia model/);
   assert.match(detail.textContent,/tanpa riwayat/);
+  const local = JSON.parse(readFileSync(new URL('./fixtures/catbit9.local.json',import.meta.url),'utf8'));
+  assert.equal(local.AI_CLOUD_ENABLED,'false');
+  assert.equal(local.AI_PRIVACY_APPROVED_POLICY,'');
+  const legacy=await (await send({...local,AI_POLICY_REVISION:'consent2',AI_POLICY_PROFILE:undefined})).json();
+  legacy.profile.retention='legacy-claim';
+  response=Response.json(legacy);
+  await context.refreshPolicy();
+  assert.match(detail.textContent,/ke Vikey untuk diteruskan/);
+  assert.doesNotMatch(detail.textContent,/legacy-claim/);
+  for (const mode of ['private','public']) {
+    response=await send({...local,AI_ACCESS_MODE:mode});
+    const current=await response.clone().json();
+    assert.match(current.revision,/^catbit9b_/);
+    assert.notEqual(current.policy,legacy.policy);
+    assert.deepEqual(current.profile,(await (await send({...local,AI_ACCESS_MODE:mode,AI_POLICY_PROFILE:undefined})).json()).profile);
+    await context.refreshPolicy();
+    assert.match(detail.textContent,/ke Vikey untuk diteruskan ke penyedia model/);
+    assert.match(detail.textContent,/12 bulan/);
+    assert.doesNotMatch(detail.textContent,/pelatihan|10 menit|7 hari|30 hari|90 hari|cache|melatih/i);
+  }
   const missing=await (await send(config)).json();
   delete missing.profile.consent;
   response=Response.json(missing);

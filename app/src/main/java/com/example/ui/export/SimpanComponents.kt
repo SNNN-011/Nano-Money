@@ -27,7 +27,7 @@ internal enum class SimpanPage(val title: String) {
     OVERVIEW("Pengaturan"),
     PERIOD("Periode laporan"),
     CLOUD("Sinkronisasi"),
-    DRIVE("Cadangan Google Drive"),
+    DRIVE("Cadangan"),
     TRASH("Sampah")
 }
 
