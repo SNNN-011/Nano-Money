@@ -11,7 +11,7 @@ Pemeriksaan lokal pada cabang `codex/catbit-performa` setelah 4ddb643. Perangkat
 - Pengeditan menyimpan perubahan kolom formulir dengan identitas baris dan kunci sinkronisasi. Baris yang hilang, identitas berbeda, dan penghapusan permanen tertunda tidak boleh ditimpa. Edit terhadap baris di Sampah tetap mempertahankan status terhapus. Transaksi lama dengan kunci kosong tetap didukung.
 - Perubahan lokal pada jalur edit dan hapus memajukan penanda waktu versi, bahkan saat dua operasi berada pada milidetik yang sama. Pengakuan sinkronisasi lama tidak boleh menandai versi baru selesai. Ini tidak menyelesaikan seluruh konflik jam antarperangkat.
 - Kegagalan menjadwalkan push setelah penulisan Room tidak boleh membuat pengguna mengira transaksi lokal gagal. Status pending tetap tersimpan untuk percobaan sinkronisasi berikutnya.
-- Penyimpanan frasa pemulihan menggunakan dispatcher IO. Dialog mencegah ketukan ganda dan menunggu hasil commit sebelum menutup.
+- Catatan historis tentang pengamanan Drive digantikan oleh kontrak di [Tahap 9](tahap-9.md).
 
 ## Hasil Lint
 

@@ -1,6 +1,8 @@
 package com.example.ui.chat
 
 import android.app.Application
+import com.example.data.SyncKeys
+import kotlinx.coroutines.CancellationException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import com.example.data.remote.CloudRoutes
@@ -150,12 +152,14 @@ class ChatViewModel(
 
     private val localEngine = com.example.data.local.IndoBertEngine(application, downloadManager)
 
-    private val _engineMode = MutableStateFlow(
-        if (BuildConfig.FLAVOR == "production") com.example.ui.config.LocalAiConfig.ENGINE_LOCAL
-        else prefs.getString(com.example.ui.config.LocalAiConfig.PREF_ENGINE, com.example.ui.config.LocalAiConfig.ENGINE_CLOUD)
-            ?: com.example.ui.config.LocalAiConfig.ENGINE_CLOUD
-    )
-    val engineMode: StateFlow<String> = _engineMode.asStateFlow()
+    val draft = MutableStateFlow("")
+    val review = MutableStateFlow(ReviewState())
+    val preview = MutableStateFlow<Bitmap?>(null)
+    private var operationKey = ""
+    private var session = 0L
+
+    data class ReviewState(val position: Int = 1, val total: Int = 1, val saved: Int = 0,
+        val writing: Boolean = false, val failure: String? = null, val checkDate: Boolean = false)
 
     private var downloadJob: Job? = null
 
@@ -181,69 +185,75 @@ class ChatViewModel(
     val pendingConfirmation: StateFlow<ExtractionResult?> = _pendingConfirmation.asStateFlow()
 
     fun updatePendingTransaction(updated: ExtractionResult) {
+        if (review.value.writing) return
         _pendingConfirmation.value = updated
+        review.value = review.value.copy(failure = null)
     }
+
+    suspend fun latest(record: FinancialRecord) = repository.findBySyncKey(record.syncKey)
 
     fun confirmPendingTransaction() {
         val pending = _pendingConfirmation.value ?: return
+        if (review.value.writing) return
+        if ((pending.amount ?: 0) <= 0 || pending.description.isNullOrBlank()) {
+            review.value = review.value.copy(failure = "Periksa nama dan jumlah transaksi.")
+            return
+        }
         val suggestion = originalSuggestion
-        originalSuggestion = null
-        _pendingConfirmation.value = null
-        
-        // Add user-like message to maintain conversational flow history
-        val currentList = _messages.value.toMutableList()
-        currentList.add(ChatMessage.UserMessage("Ya, simpan"))
-        _messages.value = currentList
-
+        val key = operationKey
+        val generation = session
+        review.value = review.value.copy(writing = true, failure = null)
         viewModelScope.launch {
-            saveAndConfirmTransaction(pending, "ya", suggestion)
-            advanceQueue()
+            try {
+                val saved = saveAndConfirmTransaction(pending, key, generation)
+                if (generation != session) return@launch
+                // Commit first. Learning and background sync must never trigger a second insert.
+                _pendingConfirmation.value = null
+                originalSuggestion = null
+                review.value = review.value.copy(saved = review.value.saved + 1)
+                addAiMessage("Tercatat", saved)
+                _pendingClarificationContext.value = null
+                _clarificationAttempts.value = 0
+                advanceQueue()
+                afterWrite()
+                if (generation == session && suggestion != null && suggestion.category != saved.category &&
+                    TransactionCorrector.normalizeType(suggestion.type) == saved.type && pending.category == saved.category) {
+                    val active = categoryRepository.getByType(saved.type)
+                    if (generation == session) active.firstOrNull { it.name == saved.category }?.let {
+                        personalization.learn(active, it, suggestion.description.orEmpty())
+                    }
+                }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) {
+                if (generation == session && _pendingConfirmation.value != null && operationKey == key)
+                    review.value = review.value.copy(failure = "Belum tersimpan. Periksa isian dan coba lagi.")
+            } finally {
+                if (generation == session && operationKey == key) review.value = review.value.copy(writing = false)
+            }
         }
     }
 
-    /** Lanjut ke transaksi berikutnya dari jawaban multi transaksi, bila ada. */
     private suspend fun advanceQueue() {
         val queue = _pendingQueue.value
         if (queue.isEmpty()) return
+        showConfirmation(queue.first(), queueUserText, queueTotal - queue.size + 1, queueTotal)
         _pendingQueue.value = queue.drop(1)
-        val position = queueTotal - queue.size + 1
-        showConfirmation(queue.first(), queueUserText, position = position, total = queueTotal)
     }
 
-    fun cancelPendingTransaction() {
+    fun cancelPendingTransaction(discardRest: Boolean = false) {
+        if (review.value.writing || _pendingConfirmation.value == null) return
         originalSuggestion = null
         _pendingConfirmation.value = null
-
-        // Konteks klarifikasi ikut dibuang: kalau tidak, pesan berikutnya masih
-        // dibaca AI sebagai lanjutan percakapan lama yang sudah dibatalkan user.
         _pendingClarificationContext.value = null
         _clarificationAttempts.value = 0
-
-        // Add user-like message to maintain conversational flow history
-        val currentList = _messages.value.toMutableList()
-        currentList.add(ChatMessage.UserMessage("Batal"))
-        _messages.value = currentList
-
-        addAiMessage("Oke, transaksi dibatalkan.")
-
-        // Multi transaksi: batal satu item, lanjut menawarkan item berikutnya.
+        if (discardRest) _pendingQueue.value = emptyList()
         if (_pendingQueue.value.isNotEmpty()) {
+            review.value = review.value.copy(writing = true)
             viewModelScope.launch { advanceQueue() }
+        } else {
+            review.value = ReviewState()
+            addAiMessage(if (discardRest) "Sisa transaksi dibuang." else "Dibatalkan.")
         }
-    }
-
-    /** Nilai lama "gemini" menandai mode cloud, terlepas dari penyedia. */
-    fun setEngine(mode: String) {
-        val cfg = com.example.ui.config.LocalAiConfig
-        if (mode == cfg.ENGINE_CLOUD && !isAiCloudAvailable()) return
-        if (mode != cfg.ENGINE_CLOUD && mode != cfg.ENGINE_LOCAL) return
-        prefs.edit().putString(cfg.PREF_ENGINE, mode).apply()
-        if (mode != _engineMode.value) {
-            _pendingClarificationContext.value = null
-            _clarificationAttempts.value = 0
-        }
-        _engineMode.value = mode
-        if (mode == cfg.ENGINE_CLOUD) viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { localEngine.close() }
     }
 
     fun downloadModel() {
@@ -282,7 +292,7 @@ class ChatViewModel(
         _isAiProcessing.value = false
         lastRequestTime = 0L
         removeTypingIndicator()
-        addAiMessage("Permintaan AI dibatalkan.")
+        addAiMessage("Permintaan dihentikan. Data yang sudah dikirim mungkin tetap diproses.")
     }
 
     /**
@@ -317,19 +327,20 @@ class ChatViewModel(
     private val receiptUseCase = com.example.domain.ReceiptParserUseCase()
 
     fun scanReceipt(bitmap: Bitmap) {
+        if (_pendingConfirmation.value != null || _pendingReceiptConfirmation.value != null ||
+            _isAiProcessing.value || review.value.writing) return
         if (!hasAiCloudConsent()) {
-            if (!bitmap.isRecycled) bitmap.recycle()
             _messages.value += ChatMessage.ReceiptError(
-                if (isAiCloudAvailable()) "Izin AI Cloud diperlukan untuk mengirim foto struk."
-                else "AI Cloud belum tersedia. Foto struk tidak dikirim."
+                if (isAiCloudAvailable()) "Perlu izin untuk mengirim struk lewat internet."
+                else "Struk belum bisa dikirim. Periksa koneksi internet."
             )
             return
         }
         val now = System.currentTimeMillis()
         if (now - lastRequestTime < 600L || _isAiProcessing.value) {
-            if (!bitmap.isRecycled) bitmap.recycle()
             return
         }
+        preview.value = null
         lastRequestTime = now
         _isAiProcessing.value = true
 
@@ -348,7 +359,7 @@ class ChatViewModel(
                 )
                 if (!hasAiCloudConsent()) {
                     removeTypingIndicator()
-                    _messages.value += ChatMessage.ReceiptError("Izin AI Cloud sudah dicabut. Foto struk tidak dikirim.")
+                    _messages.value += ChatMessage.ReceiptError("Izin sudah dicabut. Foto tidak dikirim.")
                     return@launch
                 }
                 val resultStatus = receiptUseCase.parseReceipt(
@@ -392,48 +403,23 @@ class ChatViewModel(
     private fun showReceiptConfirmation(parsed: ParsedReceipt) {
         _pendingReceiptConfirmation.value = parsed
         
-        val dateStr = java.text.SimpleDateFormat("dd MMM yyyy", java.util.Locale("id", "ID")).format(java.util.Date(parsed.dateMillis))
-        val breakdown = java.lang.StringBuilder()
-        breakdown.append("Aku sudah membaca struk ${parsed.title} ($dateStr).\nTotal: ${FormatUtils.formatRupiah(parsed.total)}.\n\nRincian transaksi:\n")
-        
-        parsed.grouped.forEach { grp ->
-            val typeStr = if (grp.type == "income") "[Pemasukan]" else "[Pengeluaran]"
-            breakdown.append("- $typeStr ${grp.category} (${grp.description}): ${FormatUtils.formatRupiah(grp.amount)}\n")
-        }
-        
-        // Kategori hasil bacaan struk yang tidak cocok dengan kategori milik user
-        // akan masuk ke kategori penampung, bukan dibuatkan kategori baru.
-        // Dicek dari hasil pencocokan, bukan dari beda nama: kategori user bisa
-        // punya emoji, jadi namanya tidak akan sama persis dengan jawaban AI
-        // meskipun sebenarnya sudah cocok.
-        val kePenampung = parsed.grouped
-            .filter { grp ->
-                val tersedia = if (grp.type == "income") incomeCategories.value else expenseCategories.value
-                CategoryResolver.resolve(grp.category, tersedia) is
-                    com.example.domain.CategoryResolution.NeedsNewCategory
-            }
-            .map { it.category }
-            .distinct()
-        if (kePenampung.isNotEmpty()) {
-            breakdown.append(
-                "\nKategori yang tidak cocok masuk ke ${CategoryResolver.CATCH_ALL_NAME}: " +
-                    kePenampung.joinToString(", ")
-            )
-        }
-        
-        breakdown.append("\nMau catat transaksi di atas?")
-        
-        addAiMessage(breakdown.toString())
     }
 
     private var savingReceipt = false
+    val receiptWriting = MutableStateFlow(false)
     private val _receiptSaveError = MutableStateFlow<String?>(null)
     val receiptSaveError: StateFlow<String?> = _receiptSaveError.asStateFlow()
 
     fun confirmPendingReceipt() {
         val pending = _pendingReceiptConfirmation.value ?: return
         if (savingReceipt) return
+        if (pending.grouped.isEmpty() || pending.grouped.any { it.amount <= 0L }) {
+            _receiptSaveError.value = "Perbaiki jumlah yang masih nol sebelum mencatat."
+            return
+        }
+        val generation = session
         savingReceipt = true
+        receiptWriting.value = true
         _receiptSaveError.value = null
         viewModelScope.launch {
             try {
@@ -454,14 +440,17 @@ class ChatViewModel(
                     )
                 }
                 require(records.isNotEmpty()) { "Masukkan nominal struk lebih dari Rp 0." }
+                if (generation != session) return@launch
                 repository.insertAll(records)
+                if (generation != session) return@launch
                 _pendingReceiptConfirmation.value = null
-                _messages.value += ChatMessage.UserMessage("Ya, simpan")
                 _messages.value += ChatMessage.ReceiptSaved(pending.title, records.size, pending.total)
-                afterWrite()
+                try { afterWrite() } catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { com.example.util.SecureLog.w("Chat", "Sinkronisasi struk tertunda.") }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (session != generation) return@launch
                 _receiptSaveError.value = if (e is IllegalArgumentException) {
                     e.message ?: "Periksa data struk."
                 } else {
@@ -469,6 +458,7 @@ class ChatViewModel(
                 }
             } finally {
                 savingReceipt = false
+                receiptWriting.value = false
             }
         }
     }
@@ -478,39 +468,38 @@ class ChatViewModel(
         _receiptSaveError.value = null
         _pendingReceiptConfirmation.value = null
 
-        val currentList = _messages.value.toMutableList()
-        currentList.add(ChatMessage.UserMessage("Batal"))
-        _messages.value = currentList
-
-        addAiMessage("Siap, pencatatan struk dibatalkan.")
+        addAiMessage("Hasil pembacaan struk dibuang.")
     }
 
     private val useCase = com.example.domain.TransactionParserUseCase()
 
-    fun sendMessage(userText: String) {
+    fun sendMessage(userText: String): Boolean {
         val now = System.currentTimeMillis()
-        if (now - lastRequestTime < 600L || _isAiProcessing.value) return
-        if (userText.trim().isEmpty()) return
+        if (now - lastRequestTime < 600L || _isAiProcessing.value || userText.isBlank() ||
+            _pendingConfirmation.value != null || _pendingReceiptConfirmation.value != null || review.value.writing) return false
         lastRequestTime = now
-
-        // 1. Tambahkan pesan user ke list, lalu minta jawaban AI
-        val currentList = _messages.value.toMutableList()
-        currentList.add(ChatMessage.UserMessage(userText))
-        _messages.value = currentList
-
-        runAiRequest(userText)
+        _messages.value += ChatMessage.UserMessage(userText)
+        draft.value = ""
+        when (questionDestination(userText)) {
+            QuestionTarget.BALANCE -> addAiMessage("Lihat saldo di Beranda")
+            QuestionTarget.LAST_MONTH -> addAiMessage("Lihat laporan bulan lalu")
+            QuestionTarget.REPORT -> addAiMessage("Buka Laporan")
+            null -> runAiRequest(userText)
+        }
+        return true
     }
 
-    /**
-     * Mengulang permintaan AI yang gagal memakai teks yang sama.
-     *
-     * Gelembung error dibuang supaya percakapan tidak menumpuk pesan kegagalan,
-     * dan gelembung pesan user TIDAK ditambahkan lagi: teks yang diulang adalah
-     * pesan yang sudah ada di layar.
-     */
+    fun requestOnline(text: String, uid: String) {
+        if (_signedInUid.value != uid || !hasAiCloudConsent() || withdrawalPending(uid) ||
+            _isAiProcessing.value || _pendingConfirmation.value != null ||
+            _pendingReceiptConfirmation.value != null || review.value.writing) return
+        runAiRequest(text, online = true)
+    }
+
     fun retryMessage(failed: ChatMessage.AiMessage) {
         val userText = failed.retryText ?: return
-        if (_isAiProcessing.value) return
+        if (_isAiProcessing.value || review.value.writing || _pendingReceiptConfirmation.value != null ||
+            _pendingConfirmation.value != null || _messages.value.lastOrNull() !== failed) return
 
         val currentList = _messages.value.toMutableList()
         currentList.remove(failed)
@@ -525,7 +514,7 @@ class ChatViewModel(
      * Dipisah dari [sendMessage] supaya jalur "Coba lagi" memakai kode yang sama
      * persis tanpa menambah gelembung pesan user baru.
      */
-    private fun runAiRequest(userText: String) {
+    private fun runAiRequest(userText: String, online: Boolean = false) {
         _isAiProcessing.value = true
 
         // 2. Tampilkan typing indicator
@@ -535,26 +524,20 @@ class ChatViewModel(
 
         aiJob = viewModelScope.launch {
             try {
-            val local = _engineMode.value == com.example.ui.config.LocalAiConfig.ENGINE_LOCAL
-            val pendingContext = _pendingClarificationContext.value
-            if (local) {
-                // A pending amount belongs only to the immediately preceding local request.
-                _pendingClarificationContext.value = null
-                _clarificationAttempts.value = 0
-            }
-
-            if (_engineMode.value != com.example.ui.config.LocalAiConfig.ENGINE_LOCAL && !hasAiCloudConsent()) {
+            val local = !online
+            val pendingContext = if (online) null else _pendingClarificationContext.value
+            if (online && !hasAiCloudConsent()) {
                 removeTypingIndicator()
                 addAiMessage(
-                    if (isAiCloudAvailable()) "Izin AI Cloud diperlukan. Pesan tidak dikirim."
-                    else "AI Cloud belum tersedia. Pesan tidak dikirim.",
+                    if (isAiCloudAvailable()) "Periksa izin di Privasi Chat. Pesan tidak dikirim."
+                    else "Bantuan internet belum tersedia. Pesan tidak dikirim.",
                     isError = true
                 )
                 return@launch
             }
 
             val resultStatus: com.example.domain.RequestResult<List<ExtractionResult>> =
-                if (_engineMode.value == com.example.ui.config.LocalAiConfig.ENGINE_LOCAL) {
+                if (local) {
                     localEngine.parse(userText, pendingContext)
                 } else {
                     when (val r = useCase.parseTransaction(
@@ -581,12 +564,12 @@ class ChatViewModel(
                         if (e is IOException) {
                             "Gagal terhubung. Periksa koneksi internetmu."
                         } else {
-                            "Terjadi kesalahan. Coba lagi atau pakai tab 'Transaksi Baru'."
+                            "Pesan belum terbaca. Coba lagi atau isi sendiri."
                         }
                     }
                     com.example.util.SecureLog.e("ChatVM", "AI request failed", e)
                     addAiMessage(
-                        text = "$errorMessage\n\n(Catatan: kamu tetap bisa mencatat lewat tab 'Transaksi Baru'.)",
+                        text = if (local) "Pesan belum terbaca. Ulangi atau isi sendiri." else errorMessage,
                         isError = true,
                         retryText = userText
                     )
@@ -596,22 +579,22 @@ class ChatViewModel(
                     val result = items.first()
                     when {
                         result.error == "pisahkan" -> {
-                            addAiMessage("Coba kirim satu transaksi dengan satu nominal rupiah, misalnya ‘beli roti 15rb’.")
+                            addAiMessage("Pisahkan pesan. Kirim satu jumlah untuk setiap transaksi.", isError = true, retryText = userText)
                             _pendingClarificationContext.value = null
                             _clarificationAttempts.value = 0
                         }
                         result.error == "bukan_transaksi" -> {
-                            addAiMessage("Aku hanya bisa mencatat transaksi keuangan.")
+                            addAiMessage("Belum terbaca sebagai transaksi. Isi sendiri atau coba cara lain.", isError = true, retryText = userText)
                             _pendingClarificationContext.value = null
                             _clarificationAttempts.value = 0
                         }
                         result.error == "klarifikasi" || result.error == "tanya" -> {
                             val currentAttempts = _clarificationAttempts.value + 1
                             _clarificationAttempts.value = currentAttempts
-                            if (currentAttempts >= 3) {
+                            if (currentAttempts >= 2) {
                                 _pendingClarificationContext.value = null
                                 _clarificationAttempts.value = 0
-                                addAiMessage("Sepertinya aku kesulitan memahami transaksi ini. Coba catat manual lewat tab 'Transaksi Baru'.")
+                                addAiMessage("Lengkapi jumlah dan nama transaksi.", isError = true, retryText = pendingContext ?: userText)
                             } else {
                                 addAiMessage(result.pertanyaan ?: "Bisa tolong jelaskan kembali transaksimu?")
                                 _pendingClarificationContext.value = if (local) userText else pendingContext ?: userText
@@ -620,6 +603,7 @@ class ChatViewModel(
                         else -> {
                             localQueue = local
                             queueUserText = userText
+                            review.value = ReviewState(total = items.size)
                             queueTotal = items.size
                             _pendingQueue.value = items.drop(1)
                             showConfirmation(result, userText, position = 1, total = items.size)
@@ -627,6 +611,11 @@ class ChatViewModel(
                     }
                 }
             }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                removeTypingIndicator()
+                addAiMessage("Belum terbaca. Coba lagi atau isi sendiri.", isError = true, retryText = userText)
             } finally {
                 _isAiProcessing.value = false
             }
@@ -668,57 +657,21 @@ class ChatViewModel(
         CategoryResolver.finalCategory(aiCategory, activeCategories(type))
 
     private suspend fun saveAndConfirmTransaction(
-        result: ExtractionResult, userText: String, suggestion: ExtractionResult?
-    ) {
-        val recordType = TransactionCorrector.normalizeType(result.type)
-        val recordCategory = resolveCategory(recordType, result.category)
-
-        val recordAmount = result.amount ?: 0L
-        if (recordAmount <= 0L) {
-            addAiMessage("Nominal tidak valid, coba tulis ulang.")
-            return
-        }
-        val recordDescription = result.description ?: "Transaksi AI"
-        val recordDate = result.date ?: System.currentTimeMillis()
-
-        val finalNotes = if (!result.notes.isNullOrBlank()) {
-            result.notes
-        } else {
-            val cleanedUserText = userText.trim()
-            if (cleanedUserText.length > 50) cleanedUserText.take(50) + "..." else cleanedUserText
-        }
-
+        result: ExtractionResult, key: String, generation: Long
+    ): FinancialRecord {
+        require(key.isNotBlank())
+        repository.findBySyncKey(key)?.let { return it }
+        val type = TransactionCorrector.normalizeType(result.type)
+        val category = resolveCategory(type, result.category)
         val record = FinancialRecord(
-            description = recordDescription,
-            amount = recordAmount,
-            type = recordType,
-            category = recordCategory,
-            date = recordDate,
-            notes = finalNotes
+            description = result.description.orEmpty().trim(), amount = requireNotNull(result.amount),
+            type = type, category = category, date = result.date ?: System.currentTimeMillis(),
+            notes = result.notes.orEmpty(), syncKey = key
         )
-
-        // Simpan ke database
-        val rowId = repository.insert(record)
-        if (rowId > 0 && suggestion != null && suggestion.category != recordCategory &&
-            TransactionCorrector.normalizeType(suggestion.type) == recordType && result.category == recordCategory) {
-            val active = categoryRepository.getByType(recordType)
-            active.firstOrNull { it.name == recordCategory }?.let { selected ->
-                personalization.learn(active, selected, suggestion.description.orEmpty())
-            }
-        }
-        val savedRecord = record.copy(id = rowId.toInt())
-        afterWrite()
-
-        // Format teks konfirmasi
-        val displayType = if (recordType == "income") "Pemasukan" else "Pengeluaran"
-        val readableAmount = FormatUtils.formatRupiah(recordAmount)
-        val confirmText = "Berhasil mencatat $displayType: $recordDescription sebesar $readableAmount!"
-
-        addAiMessage(confirmText, savedRecord)
-        
-        // Reset pending clarification context setelah transaksi sukses
-        _pendingClarificationContext.value = null
-        _clarificationAttempts.value = 0
+        check(session == generation)
+        val id = repository.insert(record)
+        check(id > 0)
+        return record.copy(id = id.toInt())
     }
 
     private fun removeTypingIndicator() {
@@ -745,51 +698,24 @@ class ChatViewModel(
         total: Int = 1
     ) {
         
-        val dateVal = result.date ?: System.currentTimeMillis()
-        val tanggal = java.text.SimpleDateFormat(
-            "EEE, dd MMM yyyy", 
-            java.util.Locale.forLanguageTag("id")
-        ).format(java.util.Date(dateVal))
-        
+        val generation = session
         val recordType = TransactionCorrector.normalizeType(result.type)
-        val tipe = if (recordType == TransactionCorrector.TYPE_INCOME) "Pemasukan" else "Pengeluaran"
-        val nominal = FormatUtils.formatRupiah(result.amount ?: 0L)
-
-        // Kategori di kartu memakai jalur yang sama dengan penyimpanan: yang
-        // ditampilkan ke user harus sama dengan yang nanti tersimpan.
         val personal = if (localQueue) {
             personalization.suggest(categoryRepository.getByType(recordType), recordType,
                 result.description.orEmpty(), result.notes ?: userText)
         } else null
         val recordCategory = personal ?: resolveCategory(recordType, result.category)
+        if (generation != session) return
+        operationKey = SyncKeys.newTransactionKey()
+        review.value = ReviewState(position, total, review.value.saved, checkDate =
+            Regex("(?i)(minggu|bulan|senin|selasa|rabu|kamis|jumat|sabtu|tanggal|kemarin dulu|lusa|besok)").containsMatchIn(userText))
         val displayed = result.copy(category = recordCategory)
         originalSuggestion = if (localQueue) displayed else null
         _pendingConfirmation.value = displayed
 
-        // Model mencatat SATU transaksi per kalimat, jadi kalimat yang memuat
-        // beberapa nominal tetap jadi satu catatan. Sisanya bukan urusan model:
-        // user yang diberi tahu, supaya tidak mengira semuanya sudah tercatat.
-        val catatanBanyak = if (total <= 1 && AmountReader.looksLikeMultiple(userText)) {
-            "\nKamu menyebut lebih dari satu nominal. Yang ini dicatat dulu, sisanya catat sendiri."
-        } else {
-            ""
-        }
-
-        addAiMessage(
-            """
-            Mau catat ini?
-            ${result.description ?: "Transaksi"}
-            $tipe $nominal
-            $recordCategory
-            $tanggal$catatanBanyak${if (total > 1) "\nTransaksi $position dari $total, dikonfirmasi satu per satu" else ""}
-            
-            Pilih 'Ya, simpan' atau 'Batal' di bawah ini.
-            """.trimIndent()
-        )
+        if (total <= 1 && AmountReader.looksLikeMultiple(userText))
+            addAiMessage("Ada beberapa jumlah. Periksa yang ini dulu, lalu catat sisanya terpisah.")
     }
-
-
-
 
     private val firebaseAuth = com.example.util.FirebaseSyncHelper.authIfConfigured(application)
     private val _signedInUid = MutableStateFlow(firebaseAuth?.currentUser?.uid)
@@ -798,6 +724,14 @@ class ChatViewModel(
     private val authListener = com.google.firebase.auth.FirebaseAuth.AuthStateListener { auth ->
         val uid = auth.currentUser?.uid
         if (_signedInUid.value != uid) {
+            session++
+            preview.value = null
+            draft.value = ""
+            queueUserText = ""
+            originalSuggestion = null
+            operationKey = ""
+            review.value = ReviewState()
+            _receiptSaveError.value = null
             aiJob?.cancel()
             aiJob = null
             _isAiProcessing.value = false
@@ -835,3 +769,16 @@ class ChatViewModel(
 }
 
 
+
+
+internal enum class QuestionTarget { BALANCE, REPORT, LAST_MONTH }
+internal fun questionDestination(input: String): QuestionTarget? {
+    val text = input.lowercase().trim()
+    if (!text.contains("berapa") && !text.startsWith("lihat ") && !text.endsWith("?")) return null
+    return when {
+        "saldo" in text -> QuestionTarget.BALANCE
+        "pengeluaran" in text || "pemasukan" in text || "laporan" in text ->
+            if ("bulan lalu" in text) QuestionTarget.LAST_MONTH else QuestionTarget.REPORT
+        else -> null
+    }
+}

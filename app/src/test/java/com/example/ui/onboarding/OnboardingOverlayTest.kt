@@ -61,7 +61,7 @@ class OnboardingOverlayTest {
             }
         }
 
-        compose.onNodeWithTag(OnboardingOverlayTags.TITLE).assertTextEquals("Tambah manual")
+        compose.onNodeWithTag(OnboardingOverlayTags.TITLE).assertTextEquals("Isi sendiri")
         compose.onNodeWithTag(OnboardingOverlayTags.PROGRESS).assertTextEquals("1 dari 9")
         compose.onNodeWithTag(OnboardingOverlayTags.SKIP).assertIsDisplayed()
         compose.onNodeWithTag(OnboardingOverlayTags.NEXT).assertTextEquals("Lanjut")

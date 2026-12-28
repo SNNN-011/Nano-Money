@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Latar halaman (Cream), dipakai jendela aplikasi dan ikon peluncur. -->
-    <color name="cream">#FFF3EEE4</color>
-    <!-- Latar krem konsisten pada semua tema untuk ikon Catbit. -->
-    <color name="ic_launcher_background">#FFF3EEE4</color>
+    <color name="cream">#FFFFF4DF</color>
+    <color name="ic_launcher_background">#FFFFF4DF</color>
 </resources>

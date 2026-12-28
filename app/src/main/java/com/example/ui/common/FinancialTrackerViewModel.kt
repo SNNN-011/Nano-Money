@@ -102,10 +102,10 @@ class FinancialTrackerViewModel(
     data class FilterState(
         val type: String = "Semua",           // "Semua", "Pemasukan", "Pengeluaran"
         val searchQuery: String = "",
-        val sortByNewest: Boolean = true
+        val sortOrder: Int = 0
     ) {
         val isDefault: Boolean
-            get() = type == "Semua" && searchQuery.isEmpty() && sortByNewest
+            get() = type == "Semua" && searchQuery.isEmpty() && sortOrder == 0
     }
 
     private val _filterState = MutableStateFlow(FilterState())
@@ -115,9 +115,9 @@ class FinancialTrackerViewModel(
     val filterType: StateFlow<String> = _filterState
         .map { it.type }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "Semua")
-    val sortByNewest: StateFlow<Boolean> = _filterState
-        .map { it.sortByNewest }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+    val sortOrder: StateFlow<Int> = _filterState
+        .map { it.sortOrder }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
     val searchQuery: StateFlow<String> = _filterState
         .map { it.searchQuery }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
@@ -125,8 +125,8 @@ class FinancialTrackerViewModel(
         _filterState.value = _filterState.value.copy(type = type)
     }
 
-    fun toggleSortByNewest() {
-        _filterState.value = _filterState.value.copy(sortByNewest = !_filterState.value.sortByNewest)
+    fun setHistoryOrder(order: Int) {
+        _filterState.value = _filterState.value.copy(sortOrder = order)
     }
 
     /**
@@ -144,6 +144,7 @@ class FinancialTrackerViewModel(
     private val appDb = AppDatabase.getDatabase(application)
     private val pageSize = 75
     private val pageLimit = MutableStateFlow(pageSize)
+    internal fun releaseHistoryPages() { pageLimit.value = pageSize }
     fun loadMore(displayed: Int) {
         // Ignore stale requests after a filter change or the last partial page.
         if (displayed == pageLimit.value) pageLimit.compareAndSet(displayed, displayed + pageSize)
@@ -155,8 +156,17 @@ class FinancialTrackerViewModel(
     val recurringTransactions: StateFlow<List<RecurringTransaction>> = recurringRepository.allRecurring
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    // Observe a growing, consistently ordered prefix. Inserts/deletes cannot
-    // create gaps between pages. Kotlin preserves Unicode substring matching.
+    // One visit per activity ViewModel, independent of tab and theme recompositions.
+    private var seenLandscape = false
+    internal fun claimFlight(): Boolean {
+        if (seenLandscape) return false
+        seenLandscape = true
+        return true
+    }
+
+    internal val latestFour = appDb.financialRecordDao().newest(null, 4)
+
+    // Growing, ordered prefix. Search filters the complete set and retains Unicode matching.
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     internal val dashboardRows: StateFlow<List<FinancialRecord>?> = _filterState
         .flatMapLatest { f ->
@@ -168,16 +178,26 @@ class FinancialTrackerViewModel(
                 else -> null
             }
             val dao = appDb.financialRecordDao()
-            fun query(limit: Int) = if (f.sortByNewest) dao.newest(type, limit) else dao.oldest(type, limit)
+            fun query(limit: Int) = when (f.sortOrder) {
+                1 -> dao.oldest(type, limit)
+                2 -> dao.largest(type, limit)
+                3 -> dao.smallest(type, limit)
+                else -> dao.newest(type, limit)
+            }
             if (needle.isEmpty()) pageLimit.flatMapLatest { query(it) }
             else flow {
                 kotlinx.coroutines.delay(180)
-                emitAll(query(-1).mapLatest { records ->
-                    records.filter {
+                if (needle.all { it.code < 128 }) {
+                    emitAll(pageLimit.flatMapLatest { dao.searchAscii(needle, type, f.sortOrder, it) })
+                    return@flow
+                }
+                // Keep locale-independent Kotlin case folding for non-ASCII queries.
+                emitAll(combine(query(-1), categoryNameById, pageLimit) { records, names, limit ->
+                    records.asSequence().filter {
                         it.description.lowercase().contains(needle) ||
-                            it.category.lowercase().contains(needle) ||
+                            (names[it.categoryId] ?: it.category).lowercase().contains(needle) ||
                             it.notes.lowercase().contains(needle)
-                    }
+                    }.take(limit).toList()
                 })
             }
         }.flowOn(Dispatchers.Default)
@@ -216,6 +236,7 @@ class FinancialTrackerViewModel(
     val uiEvent = MutableSharedFlow<UiEvent>()
 
     sealed interface UiEvent {
+        data class Trashed(val record: FinancialRecord) : UiEvent
         data class ShowToast(val message: String) : UiEvent
         data class ShowAlert(val title: String, val message: String) : UiEvent
     }
@@ -327,23 +348,26 @@ class FinancialTrackerViewModel(
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
-    fun updateCategoryBudget(categoryId: String, limit: Long) {
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            categoryBudgetRepository.setLimit(categoryId, limit)
-            pushPendingToCloud()
+    private var budgetSaving = false
+
+    fun saveBudget(limit: Long, budgets: Map<String, Long>, categoryIds: List<String>, done: () -> Unit) {
+        if (budgetSaving) return
+        budgetSaving = true
+        viewModelScope.launch {
+            try {
+                val changed = writeBudget(appDb, limit, budgets, categoryIds)
+                if (changed) pushPendingToCloud()
+                done()
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                uiEvent.emit(UiEvent.ShowToast("Anggaran belum tersimpan. Draf masih ada, coba lagi."))
+            } finally { budgetSaving = false }
         }
     }
 
     fun changeBudgetMonthOffset(offset: Int) {
         selectedBudgetOffset.value = offset
-    }
-
-    fun updateMonthlyBudgetLimit(limit: Long) {
-        monthlyBudgetLimit.value = limit
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            appSettingsRepository.setLong(SyncableSettings.MONTHLY_BUDGET_LIMIT, limit)
-            pushPendingToCloud()
-        }
     }
 
     internal val dashboardTotals = appDb.analysisDao().bookTotals()
@@ -476,6 +500,9 @@ class FinancialTrackerViewModel(
                     sampleData.add(FinancialRecord(0, "Tiket Bioskop", 65000L, "expense", "Hiburan", twoMonthsAgoCal.timeInMillis, "Nonton film"))
 
                     repository.insertAll(sampleData)
+                    uiEvent.emit(UiEvent.ShowToast("Transaksi contoh ditambahkan."))
+                } else {
+                    uiEvent.emit(UiEvent.ShowToast("Data contoh hanya bisa ditambahkan ke buku kosong."))
                 }
             } catch (e: Exception) {
                 e.printStackTrace()
@@ -543,7 +570,7 @@ class FinancialTrackerViewModel(
             uiEvent.emit(
                 UiEvent.ShowAlert(
                     "Gagal Menghapus Kategori",
-                    "Kategori tidak dihapus: ${e.localizedMessage ?: "kesalahan database"}"
+                    "Kategori tidak dihapus. Coba lagi."
                 )
             )
             false
@@ -582,14 +609,27 @@ class FinancialTrackerViewModel(
             uiEvent.emit(
                 UiEvent.ShowAlert(
                     "Gagal Mengubah Nama Kategori",
-                    "Nama kategori tidak diubah: ${e.localizedMessage ?: "kesalahan database"}"
+                    "Nama kategori tidak diubah. Coba lagi."
                 )
             )
             false
         }
     }
 
+    val editConflict = MutableStateFlow(false)
+    fun copyDraft() {
+        editingSyncKey = ""
+        editingRevision = 0L
+        _editingRecordId.value = null
+        editConflict.value = false
+    }
+
+    suspend fun latestEdit(): FinancialRecord? = _editingRecordId.value?.let {
+        appDb.financialRecordDao().findById(it)?.takeIf { row -> row.syncKey == editingSyncKey && !row.isDeleted }
+    }
+
     fun setEditingRecord(record: FinancialRecord?) {
+        editConflict.value = false
         if (record != null) {
             editingSyncKey = record.syncKey
             editingRevision = record.updatedAt
@@ -629,6 +669,22 @@ class FinancialTrackerViewModel(
     }
 
     private var saving = false
+    private var bookOwner = com.example.util.FirebaseSyncHelper.authIfConfigured(application)?.currentUser?.uid
+    private val accountListener = com.google.firebase.auth.FirebaseAuth.AuthStateListener { auth ->
+        if (bookOwner != auth.currentUser?.uid) {
+            bookOwner = auth.currentUser?.uid
+            resetForm()
+            resetFilters()
+            uiGeneration.value++
+        }
+    }
+    internal val uiGeneration = MutableStateFlow(0L)
+    init { com.example.util.FirebaseSyncHelper.authIfConfigured(application)?.addAuthStateListener(accountListener) }
+    override fun onCleared() {
+        com.example.util.FirebaseSyncHelper.authIfConfigured(getApplication())?.removeAuthStateListener(accountListener)
+        super.onCleared()
+    }
+
 
     private fun draft() = listOf(_editingRecordId.value, editingSyncKey, editingRevision, formDescription.value, formAmount.value,
         formType.value, formCategory.value, formDate.value, formNotes.value)
@@ -639,7 +695,7 @@ class FinancialTrackerViewModel(
 
         val desc = formDescription.value.trim()
         if (desc.isEmpty()) {
-            descriptionError.value = "Deskripsi tidak boleh kosong"
+            descriptionError.value = "Isi nama transaksi."
             isValid = false
         } else {
             descriptionError.value = null
@@ -648,10 +704,10 @@ class FinancialTrackerViewModel(
         val amtStr = formAmount.value.trim().replace(".", "")
         val amt = amtStr.toLongOrNull()
         if (amtStr.isEmpty()) {
-            amountError.value = "Jumlah tidak boleh kosong"
+            amountError.value = "Isi jumlah transaksi."
             isValid = false
         } else if (amt == null || amt <= 0L) {
-            amountError.value = "Jumlah harus berupa angka positif"
+            amountError.value = "Masukkan jumlah lebih dari nol."
             isValid = false
         } else if (amt > FinancialRecordRepository.MAX_AMOUNT) {
             // M12: batas atas eksplisit, bukan hanya toLongOrNull (overflow).
@@ -691,17 +747,22 @@ class FinancialTrackerViewModel(
         return viewModelScope.async {
             try {
                 if (editingId != null) repository.update(record) else repository.insert(record)
+                val same = submitted == draft()
+                if (same) resetForm()
                 pushPendingToCloud()
                 com.example.util.TelemetryHelper.trackTransactionAction(
                     if (editingId != null) "edit" else "add", record.type, record.category, record.amount
                 )
                 uiEvent.emit(UiEvent.ShowToast(if (editingId != null)
-                    "Transaksi berhasil diperbarui!" else "Transaksi baru berhasil disimpan!"))
-                submitted == draft()
+                    "Perubahan tersimpan" else "Tercatat"))
+                same
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
+            } catch (_: com.example.data.EditConflict) {
+                editConflict.value = true
+                false
             } catch (e: Exception) {
-                uiEvent.emit(UiEvent.ShowAlert("Gagal Menyimpan", "Gagal menyimpan transaksi: ${e.localizedMessage ?: "kesalahan database"}"))
+                uiEvent.emit(UiEvent.ShowAlert("Gagal Menyimpan", "Belum tersimpan. Periksa transaksi terbaru sebelum mencoba lagi. Draf masih tersedia."))
                 false
             } finally {
                 saving = false
@@ -710,7 +771,8 @@ class FinancialTrackerViewModel(
     }
 
     private fun pushPendingToCloud() {
-        com.example.util.FirebaseSyncHelper.requestPush(getApplication())
+        try { com.example.util.FirebaseSyncHelper.requestPush(getApplication()) }
+        catch (_: Exception) { com.example.util.SecureLog.w("Catbit", "Sinkronisasi tertunda.") }
     }
 
     fun deleteRecord(record: FinancialRecord) {
@@ -722,12 +784,12 @@ class FinancialTrackerViewModel(
                 }
                 pushPendingToCloud()
                 com.example.util.TelemetryHelper.trackTransactionAction("delete", record.type, record.category, record.amount)
-                uiEvent.emit(UiEvent.ShowToast("Transaksi berhasil dihapus!"))
+                uiEvent.emit(UiEvent.Trashed(record))
                 if (_editingRecordId.value == record.id) {
                     resetForm()
                 }
             } catch (e: Exception) {
-                uiEvent.emit(UiEvent.ShowAlert("Gagal Menghapus", "Gagal menghapus transaksi: ${e.localizedMessage ?: "kesalahan database"}"))
+                uiEvent.emit(UiEvent.ShowAlert("Gagal Menghapus", "Gagal menghapus transaksi. Coba lagi."))
             }
         }
     }
@@ -745,7 +807,7 @@ class FinancialTrackerViewModel(
                 pushPendingToCloud()
                 uiEvent.emit(UiEvent.ShowToast("${record.description} berhasil dipulihkan!"))
             } catch (e: Exception) {
-                uiEvent.emit(UiEvent.ShowAlert("Gagal Memulihkan", "Gagal memulihkan transaksi: ${e.localizedMessage ?: "kesalahan database"}"))
+                uiEvent.emit(UiEvent.ShowAlert("Gagal Memulihkan", "Gagal memulihkan transaksi. Coba lagi."))
             }
         }
     }
@@ -762,7 +824,7 @@ class FinancialTrackerViewModel(
                 pushPendingToCloud()
                 uiEvent.emit(UiEvent.ShowToast("${items.size} transaksi berhasil dipulihkan!"))
             } catch (e: Exception) {
-                uiEvent.emit(UiEvent.ShowAlert("Gagal Memulihkan", "Gagal memulihkan transaksi: ${e.localizedMessage ?: "kesalahan database"}"))
+                uiEvent.emit(UiEvent.ShowAlert("Gagal Memulihkan", "Gagal memulihkan transaksi. Coba lagi."))
             }
         }
     }
@@ -784,13 +846,13 @@ class FinancialTrackerViewModel(
                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
-                        uiEvent.emit(UiEvent.ShowToast("Sampah lokal dikosongkan. Penghapusan cloud menunggu sinkronisasi akun."))
+                        uiEvent.emit(UiEvent.ShowToast("Sampah di HP sudah kosong. Penghapusan di perangkat lain menunggu sinkronisasi."))
                         return@launch
                     }
                 }
                 uiEvent.emit(UiEvent.ShowToast("Sampah dikosongkan."))
             } catch (e: Exception) {
-                uiEvent.emit(UiEvent.ShowAlert("Gagal Mengosongkan", "Gagal mengosongkan sampah: ${e.localizedMessage ?: "kesalahan database"}"))
+                uiEvent.emit(UiEvent.ShowAlert("Gagal Mengosongkan", "Gagal mengosongkan sampah. Coba lagi."))
             }
         }
     }
@@ -812,7 +874,7 @@ class FinancialTrackerViewModel(
                 com.example.util.TelemetryHelper.trackBackupAction("delete_all", true, "$count transaksi dipindahkan ke Sampah")
                 uiEvent.emit(UiEvent.ShowToast("$count transaksi dipindahkan ke Sampah."))
             } catch (e: Exception) {
-                uiEvent.emit(UiEvent.ShowAlert("Gagal Menghapus", "Gagal menghapus transaksi: ${e.localizedMessage ?: "kesalahan database"}"))
+                uiEvent.emit(UiEvent.ShowAlert("Gagal Menghapus", "Gagal menghapus transaksi. Coba lagi."))
             }
         }
     }
@@ -918,7 +980,7 @@ class FinancialTrackerViewModel(
                     )
                 )
             } catch (e: Exception) {
-                uiEvent.emit(UiEvent.ShowAlert("Impor Gagal", "Gagal menyimpan data ke database: ${e.localizedMessage ?: "kesalahan database"}"))
+                uiEvent.emit(UiEvent.ShowAlert("Impor Gagal", "Impor belum tersimpan. Coba lagi."))
             }
         }
     }
@@ -1485,10 +1547,10 @@ class FinancialTrackerViewModel(
                 // L8: mutasi recurring juga harus mendorong antrean PENDING ke cloud,
                 // sama seperti transaksi biasa.
                 pushPendingToCloud()
-                uiEvent.emit(UiEvent.ShowToast("Transaksi berulang berhasil ditambahkan!"))
+                uiEvent.emit(UiEvent.ShowToast("Jadwal ditambahkan."))
             } catch (e: Exception) {
                 e.printStackTrace()
-                uiEvent.emit(UiEvent.ShowToast("Gagal menambahkan transaksi berulang: ${e.message}"))
+                uiEvent.emit(UiEvent.ShowToast("Jadwal belum ditambahkan. Coba lagi."))
             }
         }
     }
@@ -1499,28 +1561,56 @@ class FinancialTrackerViewModel(
                 // Soft delete: aksi hapus ikut tersinkron ke perangkat lain.
                 recurringRepository.softDelete(item)
                 pushPendingToCloud()
-                uiEvent.emit(UiEvent.ShowToast("Transaksi berulang berhasil dihapus!"))
+                uiEvent.emit(UiEvent.ShowToast("Jadwal dihapus."))
             } catch (e: Exception) {
                 e.printStackTrace()
-                uiEvent.emit(UiEvent.ShowToast("Gagal menghapus transaksi berulang: ${e.message}"))
+                uiEvent.emit(UiEvent.ShowToast("Jadwal belum dihapus. Coba lagi."))
             }
         }
+    }
+
+    // Use the same dates and deterministic keys as reconciliation. A previously generated
+    // (even trashed) entry must not be counted as a new catch-up transaction.
+    internal suspend fun pendingOccurrences(item: RecurringTransaction): Int = withContext(Dispatchers.IO) {
+        val today = java.time.LocalDate.now()
+        val zone = java.time.ZoneId.systemDefault()
+        val last = item.lastRunDate
+        val end = java.time.YearMonth.from(today)
+        var month = last?.let { java.time.YearMonth.from(java.time.Instant.ofEpochMilli(it).atZone(zone)) } ?: end
+        var count = 0
+        while (month <= end) {
+            val day = month.atDay(minOf(month.lengthOfMonth(), item.dayOfMonth))
+            if (day <= today && (last == null || day.atTime(12,0).atZone(zone).toInstant().toEpochMilli() > last)) {
+                val key = com.example.data.SyncKeys.recurringGenerated(item, month)
+                if (repository.findBySyncKey(key) == null) count++
+            }
+            month = month.plusMonths(1)
+        }
+        count
     }
 
     fun toggleRecurringTransactionActive(item: RecurringTransaction) {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             try {
-                val updated = item.copy(isActive = !item.isActive)
-                recurringRepository.update(updated)
+                val updated = appDb.withTransaction {
+                    val current = recurringRepository.findBySyncKey(item.syncKey)
+                        ?.takeIf { !it.isDeleted && it.isActive == item.isActive && it.updatedAt == item.updatedAt }
+                        ?: return@withTransaction null
+                    val changed = current.copy(isActive = !current.isActive)
+                    recurringRepository.update(changed)
+                    changed
+                } ?: return@launch
                 pushPendingToCloud()
                 
                 if (updated.isActive) {
                     checkAndProcessRecurringTransactions()
                 }
                 
-                uiEvent.emit(UiEvent.ShowToast("Status transaksi berulang berhasil diperbarui!"))
-            } catch (e: Exception) {
-                e.printStackTrace()
+                uiEvent.emit(UiEvent.ShowToast("Jadwal diperbarui."))
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                uiEvent.emit(UiEvent.ShowToast("Jadwal belum berubah. Coba lagi."))
             }
         }
     }
@@ -1615,3 +1705,24 @@ class FinancialTrackerViewModel(
     }
 }
 
+
+internal suspend fun writeBudget(db: AppDatabase, limit: Long, budgets: Map<String,Long>, categoryIds: List<String>): Boolean {
+    val appSettingsRepository = com.example.data.AppSettingsRepository(db.appSettingDao())
+    val categoryBudgetRepository = com.example.data.CategoryBudgetRepository(db.categoryBudgetDao())
+    return db.withTransaction {
+        val max = FinancialRecordRepository.MAX_AMOUNT
+        require(limit in 0..max && budgets.values.all { it in 0..max })
+        val key = SyncableSettings.MONTHLY_BUDGET_LIMIT
+        var dirty = appSettingsRepository.getLong(key) != limit
+        if (dirty) appSettingsRepository.setLong(key, limit)
+        for (id in categoryIds) {
+            val previous = categoryBudgetRepository.findByCategoryId(id)?.takeUnless { it.isDeleted }?.budgetLimit ?: 0L
+            val next = budgets[id] ?: 0L
+            if (next != previous) {
+                categoryBudgetRepository.setLimit(id, next)
+                dirty = true
+            }
+        }
+        dirty
+    }
+}

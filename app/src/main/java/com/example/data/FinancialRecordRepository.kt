@@ -23,6 +23,8 @@ enum class ImportMode { MERGE, REPLACE }
  * [categoryIdResolver] dipakai untuk mengisi categoryId dari nama kategori yang masih
  * dipakai form/parser, sehingga semua titik tulis punya referensi kategori.
  */
+internal class EditConflict : IllegalStateException("Transaksi sudah berubah atau dihapus. Draf belum disimpan. Salin perubahan yang diperlukan, lalu buka kembali transaksi terbaru.")
+
 class FinancialRecordRepository(
     private val dao: FinancialRecordDao,
     private val categoryIdResolver: suspend (type: String, name: String) -> String = { _, _ -> "" }
@@ -115,7 +117,7 @@ class FinancialRecordRepository(
             System.currentTimeMillis(), record.description, record.amount, record.type,
             record.category, categoryId, record.date, record.notes
         )
-        check(changed == 1) { "Transaksi sudah berubah atau dihapus. Draf belum disimpan. Salin perubahan yang diperlukan, lalu buka kembali transaksi terbaru." }
+        if (changed != 1) throw EditConflict()
     }
 
     suspend fun delete(record: FinancialRecord): Boolean =

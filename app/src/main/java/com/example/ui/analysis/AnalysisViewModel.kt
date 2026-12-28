@@ -63,6 +63,9 @@ class AnalysisViewModel(
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CalendarAnalysis(PeriodFilter.THIS_MONTH, calendarMonth.value))
 
+    internal fun report(interval: Interval, month: YearMonth, end: java.time.LocalDate, names: Map<String,String>) =
+        repository.observeCashFlow(interval, month, end, names)
+
     fun setCalendarMonth(month: YearMonth) {
         calendarMonth.value = month
     }

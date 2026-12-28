@@ -24,9 +24,9 @@ import com.example.ui.theme.*
 import com.example.ui.theme.Typography
 
 internal enum class SimpanPage(val title: String) {
-    OVERVIEW("Simpan"),
+    OVERVIEW("Pengaturan"),
     PERIOD("Periode laporan"),
-    CLOUD("Sinkronisasi cloud"),
+    CLOUD("Sinkronisasi"),
     DRIVE("Cadangan Google Drive"),
     TRASH("Sampah")
 }
@@ -50,7 +50,7 @@ internal fun SimpanDetailHeader(title: String, onBack: () -> Unit) {
         TextButton(onClick = onBack, contentPadding = PaddingValues(horizontal = 4.dp)) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = Ink)
             Spacer(Modifier.width(8.dp))
-            Text("Simpan", color = InkMuted, style = Typography.bodyMedium)
+            Text("Pengaturan", color = InkMuted, style = Typography.bodyMedium)
         }
         SimpanHeading(title, size = 30)
         HorizontalDivider(color = Hairline)

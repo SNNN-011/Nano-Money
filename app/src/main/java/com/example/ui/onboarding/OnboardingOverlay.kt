@@ -352,18 +352,18 @@ internal data class OnboardingStepCopy(
  */
 internal fun onboardingCopy(step: OnboardingStep): OnboardingStepCopy = when (step) {
     OnboardingStep.ADD_TRANSACTION -> OnboardingStepCopy(
-        title = "Tambah manual",
-        body = "Catat pemasukan atau pengeluaran dari tab Tambah."
+        title = "Isi sendiri",
+        body = "Ketuk + untuk mencatat pemasukan atau pengeluaran."
     )
 
     OnboardingStep.DASHBOARD -> OnboardingStepCopy(
-        title = "Dashboard dan Riwayat",
-        body = "Pantau saldo di Dashboard, lalu cari atau filter transaksi di Riwayat."
+        title = "Beranda",
+        body = "Lihat saldo di Beranda. Ketuk Lihat semua untuk mencari transaksi."
     )
 
     OnboardingStep.MONTHLY_BUDGET -> OnboardingStepCopy(
         title = "Atur anggaran bulanan",
-        body = "Di Atur/Edit Anggaran, tetapkan batas total bulanan. Lanjut melihat pengaturan."
+        body = "Tentukan batas belanja setiap bulan."
     )
 
     OnboardingStep.CATEGORY_BUDGET -> OnboardingStepCopy(
@@ -373,7 +373,7 @@ internal fun onboardingCopy(step: OnboardingStep): OnboardingStepCopy = when (st
 
     OnboardingStep.RECURRING -> OnboardingStepCopy(
         title = "Transaksi rutin",
-        body = "Pil Rutin di kartu saldo menyimpan transaksi berulang, misalnya tagihan bulanan."
+        body = "Rutin mencatat tagihan yang sama setiap bulan? Buat jadwal di sini."
     )
 
     OnboardingStep.CHAT -> OnboardingStepCopy(
@@ -387,13 +387,13 @@ internal fun onboardingCopy(step: OnboardingStep): OnboardingStepCopy = when (st
     )
 
     OnboardingStep.SAVE -> OnboardingStepCopy(
-        title = "Simpan cadangan",
-        body = "Ekspor atau simpan cadangan data dari menu Simpan."
+        title = "Laporan",
+        body = "Bandingkan uang masuk dan keluar. Ketuk Simpan untuk membuat PDF atau CSV."
     )
 
     OnboardingStep.SEED_DATA -> OnboardingStepCopy(
         title = "Isi data contoh",
-        body = "Tombol ini mengisi transaksi contoh supaya kamu bisa mencoba aplikasi tanpa mencatat manual."
+        body = "Buka Pengaturan untuk menambahkan transaksi contoh ke buku kosong."
     )
 }
 

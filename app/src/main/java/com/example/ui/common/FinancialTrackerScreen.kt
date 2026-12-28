@@ -47,7 +47,12 @@ import com.example.ui.theme.*
 import com.example.ui.chat.ChatScreen
 import com.example.ui.chat.ChatViewModel
 import com.example.ui.home.BerandaTabContent
-import com.example.ui.home.DashboardStatsSection
+import com.example.ui.home.BookHistory
+import com.example.ui.home.RecordSheet
+import com.example.ui.components.*
+import com.example.ui.analysis.ReportScreen
+import java.time.YearMonth
+import androidx.compose.foundation.lazy.rememberLazyListState
 import com.example.ui.transaction.TransaksiBaruTabContent
 import com.example.ui.calendar.CalendarTabContent
 import com.example.ui.calendar.CalendarViewModel
@@ -84,6 +89,7 @@ enum class TrackerTab {
     TRANSAKSI_BARU,
     KALENDER,
     CHAT,
+    LAPORAN,
     EKSPOR_IMPOR
 }
 
@@ -109,6 +115,8 @@ internal fun FinancialTrackerScreen(
     onOnboardingReplay: (() -> Unit)? = null,
     onboardingGateReady: () -> Boolean = { false },
     onboardingAutoStart: () -> Boolean = { false },
+    launchAction: String? = null,
+    consumeLaunchAction: () -> Unit = {},
     onOnboardingFinish: (OnboardingOutcome, Boolean) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
@@ -129,7 +137,7 @@ internal fun FinancialTrackerScreen(
         )
     }
     val filterType by viewModel.filterType.collectAsStateWithLifecycle()
-    val sortByNewest by viewModel.sortByNewest.collectAsStateWithLifecycle()
+    val sortOrder by viewModel.sortOrder.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val filterState by viewModel.filterState.collectAsStateWithLifecycle()
 
@@ -157,8 +165,7 @@ internal fun FinancialTrackerScreen(
     val monthlyBudgetLimit by viewModel.monthlyBudgetLimit.collectAsStateWithLifecycle()
     val selectedBudgetOffset by viewModel.selectedBudgetOffset.collectAsStateWithLifecycle()
     val categoryBudgets by viewModel.categoryBudgets.collectAsStateWithLifecycle()
-    val categorySpending = if (categoryBudgets.isNotEmpty())
-        viewModel.categorySpending.collectAsStateWithLifecycle().value else emptyMap()
+    val categorySpending by viewModel.categorySpending.collectAsStateWithLifecycle()
     val editingRecordId by viewModel.editingRecordId.collectAsStateWithLifecycle()
 
     val welcomeMessage by com.example.util.RemoteConfigHelper.welcomeMessage.collectAsStateWithLifecycle()
@@ -168,6 +175,7 @@ internal fun FinancialTrackerScreen(
     var showBudgetDialog by rememberSaveable { mutableStateOf(false) }
     var showDeleteBudgetDialog by rememberSaveable { mutableStateOf(false) }
 
+    var categoryType by rememberSaveable { mutableStateOf<String?>(null) }
     var showCategoryDialog by rememberSaveable { mutableStateOf(false) }
     var recordToDelete by remember { mutableStateOf<FinancialRecord?>(null) }
 
@@ -182,12 +190,20 @@ internal fun FinancialTrackerScreen(
     var alertTitle by rememberSaveable { mutableStateOf<String?>(null) }
     var alertMessage by rememberSaveable { mutableStateOf<String?>(null) }
 
+    val undo = remember { SnackbarHostState() }
     // UI Events observation
     LaunchedEffect(Unit) {
         viewModel.uiEvent.collect { event ->
             when (event) {
+                is FinancialTrackerViewModel.UiEvent.Trashed -> launch {
+                    undo.currentSnackbarData?.dismiss()
+                    if (undo.showSnackbar("Dipindahkan ke Sampah", "Urungkan", duration = SnackbarDuration.Short)
+                        == SnackbarResult.ActionPerformed) viewModel.restoreFromTrash(event.record)
+                }
                 is FinancialTrackerViewModel.UiEvent.ShowToast -> {
-                    Toast.makeText(context, event.message, Toast.LENGTH_SHORT).show()
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        Toast.makeText(context.applicationContext, event.message, Toast.LENGTH_SHORT).show()
+                    }
                 }
                 is FinancialTrackerViewModel.UiEvent.ShowAlert -> {
                     alertTitle = event.title
@@ -273,16 +289,6 @@ internal fun FinancialTrackerScreen(
 
     LaunchedEffect(currentRoute) {
         com.example.util.TelemetryHelper.trackScreenView(currentRoute)
-        // Beranda menampilkan filter, pencarian, dan urutan. Reset setiap kali
-        // tab lain dibuka supaya kembali ke Beranda selalu dalam kondisi default.
-        if (currentRoute != TrackerTab.BERANDA.name) {
-            viewModel.resetFilters()
-        }
-        // Tab Tambah selalu mulai kosong. Tanpa ini, data transaksi yang tadi
-        // diedit tetap tertinggal di form saat user pindah tab lalu kembali.
-        if (currentRoute != TrackerTab.TRANSAKSI_BARU.name) {
-            viewModel.resetForm()
-        }
     }
 
     var monthsToExport by rememberSaveable(stateSaver = YearsMonthsSaver) {
@@ -312,7 +318,7 @@ internal fun FinancialTrackerScreen(
                     }
                     Toast.makeText(context, "Laporan PDF berhasil disimpan!", Toast.LENGTH_SHORT).show()
                 } catch (e: Exception) {
-                    Toast.makeText(context, "Gagal membuat PDF: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, "PDF belum tersimpan. Pilih lokasi lain atau periksa ruang kosong.", Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -334,12 +340,12 @@ internal fun FinancialTrackerScreen(
                         } ?: false
                     }
                     if (saved) {
-                        Toast.makeText(context, "Data berhasil diekspor ke Excel (CSV)!", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "CSV tersimpan.", Toast.LENGTH_SHORT).show()
                     } else {
-                        Toast.makeText(context, "Gagal mengekspor Excel: lokasi penyimpanan tidak dapat dibuka.", Toast.LENGTH_LONG).show()
+                        Toast.makeText(context, "Lokasi penyimpanan tidak bisa dibuka. Pilih folder lain.", Toast.LENGTH_LONG).show()
                     }
                 } catch (e: Exception) {
-                    Toast.makeText(context, "Ekspor Excel gagal: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, "CSV belum tersimpan. Pilih lokasi lain atau periksa ruang kosong.", Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -367,7 +373,7 @@ internal fun FinancialTrackerScreen(
                         }
                     }
                 } catch (e: Exception) {
-                    Toast.makeText(context, "Gagal mengimpor file Excel: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, "CSV belum terbaca. Periksa format, ukuran, dan akses file.", Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -434,15 +440,17 @@ internal fun FinancialTrackerScreen(
     }
 
     if (showCategoryDialog) {
-        val currentCategories = if (formType == "income") incomeCategoriesState else expenseCategoriesState
+        val kind = categoryType ?: formType
+        val currentCategories = if (kind == "income") incomeCategoriesState else expenseCategoriesState
         CategoryManagementDialog(
-            formType = formType,
+            formType = kind,
+            onChooseType = if (categoryType == null) null else { choice -> categoryType = choice },
             currentCategories = currentCategories,
-            keywordsFor = { viewModel.categoryKeywords(formType, it) },
-            onAddCategory = { name, words -> viewModel.addCategory(formType, name, words) },
-            onDeleteCategory = { viewModel.deleteCategory(formType, it) },
+            keywordsFor = { viewModel.categoryKeywords(kind, it) },
+            onAddCategory = { name, words -> viewModel.addCategory(kind, name, words) },
+            onDeleteCategory = { viewModel.deleteCategory(kind, it) },
             onRenameCategory = { oldName, newName, words ->
-                viewModel.renameCategory(formType, oldName, newName, words)
+                viewModel.renameCategory(kind, oldName, newName, words)
             },
             categoryRecordCounts = viewModel.categoryRecordCounts.collectAsStateWithLifecycle().value,
             onDismissRequest = { showCategoryDialog = false }
@@ -465,11 +473,9 @@ internal fun FinancialTrackerScreen(
             categoryBudgets = categoryBudgets,
             expenseCategories = expenseCategoryEntitiesState,
             onConfirm = { limit, updatedCategoryBudgets ->
-                viewModel.updateMonthlyBudgetLimit(limit)
-                expenseCategoryEntitiesState.forEach { category ->
-                    viewModel.updateCategoryBudget(category.id, updatedCategoryBudgets[category.id] ?: 0L)
+                viewModel.saveBudget(limit, updatedCategoryBudgets, expenseCategoryEntitiesState.map { it.id }) {
+                    showBudgetDialog = false
                 }
-                showBudgetDialog = false
             },
             onDismiss = { showBudgetDialog = false },
             monthLabel = com.example.ui.home.monthLabel(selectedBudgetOffset)
@@ -481,11 +487,9 @@ internal fun FinancialTrackerScreen(
     if (showDeleteBudgetDialog) {
         DeleteBudgetConfirmDialog(
             onConfirm = {
-                viewModel.updateMonthlyBudgetLimit(0L)
-                expenseCategoryEntitiesState.forEach { category ->
-                    viewModel.updateCategoryBudget(category.id, 0L)
+                viewModel.saveBudget(0L, emptyMap(), expenseCategoryEntitiesState.map { it.id }) {
+                    showDeleteBudgetDialog = false
                 }
-                showDeleteBudgetDialog = false
             },
             onDismiss = { showDeleteBudgetDialog = false }
         )
@@ -544,187 +548,122 @@ internal fun FinancialTrackerScreen(
             }
         }
 
-        // Kelima tab memakai palet editorial, jadi bar atas dan bar bawah ikut
-        // krem-tinta supaya tidak beradu dengan latar krem halamannya.
-        val barContainer = CreamRaised
-        val barDivider = Hairline
-        val barTitleColor = Ink
-        val barSubtitleColor = BurntOrange
-        val barSelectedColor = Ink
-        val barSelectedIconColor = Cream
-        val barUnselectedColor = InkMuted
-        val barIndicatorColor = Ink
-
+        var manual by rememberSaveable { mutableStateOf(false) }
+        var history by rememberSaveable { mutableStateOf(false) }
+        val historyState = rememberLazyListState()
+        LaunchedEffect(history) {
+            if (!history) {
+                viewModel.releaseHistoryPages()
+            }
+        }
+        var detail by remember { mutableStateOf<FinancialRecord?>(null) }
+        var replacement by remember { mutableStateOf<(() -> Unit)?>(null) }
+        var reportMonth by rememberSaveable { mutableStateOf(YearMonth.now()) }
+        var requestPrivacy by rememberSaveable { mutableStateOf(false) }
+        var reportCategory by rememberSaveable { mutableStateOf<String?>(null) }
+        var saving by remember { mutableStateOf(false) }
+        val accountGeneration by viewModel.uiGeneration.collectAsStateWithLifecycle()
+        var seenGeneration by rememberSaveable { mutableLongStateOf(accountGeneration) }
+        LaunchedEffect(accountGeneration) {
+            if (accountGeneration != seenGeneration) {
+                seenGeneration = accountGeneration
+                detail = null
+                replacement = null
+                manual = false
+                history = false
+                pendingImportCsv = null
+                recordToDelete = null
+                showCategoryDialog = false
+                showBudgetDialog = false
+                showDeleteBudgetDialog = false
+                recurringDialogOpen.value = false
+                recurringInfoDialogOpen.value = false
+                showDatePickerDialog = false
+                showDeleteAllDialog = false
+                undo.currentSnackbarData?.dismiss()
+            }
+        }
+        val overlay = manual || detail != null || replacement != null || recordToDelete != null ||
+            showDatePickerDialog || showCategoryDialog || showBudgetDialog || showDeleteBudgetDialog ||
+            showDeleteAllDialog || pendingImportCsv != null || alertMessage != null || tourActive
+        fun go(tab: TrackerTab) {
+            focusManager.clearFocus()
+            // Settings is a temporary destination and must never become the top of a saved tab.
+            if (navController.currentDestination?.route == TrackerTab.EKSPOR_IMPOR.name) {
+                navController.popBackStack()
+            }
+            if (navController.currentDestination?.route == tab.name) return
+            // Home owns the root entry. Restoring its saved stack can reopen the outgoing tab.
+            if (tab == TrackerTab.BERANDA) {
+                navController.popBackStack(TrackerTab.BERANDA.name, inclusive = false, saveState = true)
+                return
+            }
+            navController.navigate(tab.name) {
+                popUpTo(TrackerTab.BERANDA.name) { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+        fun settings(page: SimpanPage = SimpanPage.OVERVIEW) {
+            simpanPage = page
+            navController.navigate(TrackerTab.EKSPOR_IMPOR.name) { launchSingleTop = true }
+        }
+        fun report(month: YearMonth, category: String? = null) {
+            reportMonth = month
+            reportCategory = category
+            go(TrackerTab.LAPORAN)
+        }
+        fun startForm(record: FinancialRecord? = null, date: Long? = null) {
+            focusManager.clearFocus()
+            val draft = editingRecordId != null || formDescription.isNotBlank() || formAmount.isNotBlank() || formNotes.isNotBlank()
+            val open = {
+                viewModel.setEditingRecord(record)
+                if (date != null) viewModel.formDate.value = date
+                detail = null
+                manual = true
+            }
+            when {
+                !draft -> open()
+                record != null && record.id != editingRecordId || date != null && !sameBookDay(date, formDate) -> replacement = open
+                else -> { detail = null; manual = true }
+            }
+        }
+        val importCsv: () -> Unit = {
+            try { importCsvLauncher.launch(arrayOf("text/csv","text/comma-separated-values","text/plain","application/octet-stream")) }
+            catch (_: Exception) { Toast.makeText(context,"Pemilih file belum bisa dibuka.", Toast.LENGTH_SHORT).show() }
+        }
+        fun export(months: List<YearMonth>, pdf: Boolean) {
+            monthsToExport = months
+            try {
+                if (pdf) exportPdfLauncher.launch("Catbit_${System.currentTimeMillis()}.pdf")
+                else exportCsvLauncher.launch("Catbit_${System.currentTimeMillis()}.csv")
+            } catch (_: Exception) {
+                Toast.makeText(context, "Lokasi penyimpanan belum bisa dibuka.", Toast.LENGTH_SHORT).show()
+            }
+        }
+        LaunchedEffect(launchAction, loaded, tourActive) {
+            if (loaded && launchAction != null && !tourActive) {
+                when (launchAction) {
+                    "com.example.CATAT" -> startForm(date = System.currentTimeMillis())
+                    "com.example.DRIVE" -> settings(SimpanPage.DRIVE)
+                }
+                consumeLaunchAction()
+            }
+        }
+        val imeOpen = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
         Scaffold(
             modifier = Modifier.navigationBarsPadding().blockForOnboarding(tourActive),
-            containerColor = if (isSimpanRoute) Cream else Color.Transparent,
-            topBar = {
-                if (!isSimpanRoute && currentRoute != TrackerTab.BERANDA.name && currentRoute != TrackerTab.CHAT.name && currentRoute != TrackerTab.TRANSAKSI_BARU.name && currentRoute != TrackerTab.KALENDER.name) Column {
-                    TopAppBar(
-                        title = {
-                            Column {
-                                Text(
-                                    text = "Catbit",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Medium,
-                                    fontFamily = SerifFamily,
-                                    color = barTitleColor,
-                                    letterSpacing = 0.sp
-                                )
-                                AnimatedContent(
-                                    targetState = currentRoute,
-                                    transitionSpec = {
-                                        fadeIn(animationSpec = androidx.compose.animation.core.tween(200)) togetherWith fadeOut(animationSpec = androidx.compose.animation.core.tween(200))
-                                    },
-                                    label = "title_transition"
-                                ) { route ->
-                                    Text(
-                                        text = when (route) {
-                                            TrackerTab.TRANSAKSI_BARU.name -> if (editingRecordId != null) "Edit transaksi" else "Transaksi baru"
-                                            else -> ""
-                                        },
-                                        style = EyebrowTextStyle,
-                                        color = barSubtitleColor,
-                                        fontWeight = FontWeight.Medium,
-                                        letterSpacing = 0.7.sp
-                                    )
-                                }
-                            }
-                        },
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = barContainer,
-                            titleContentColor = barTitleColor
-                        )
-                    )
-                    HorizontalDivider(color = barDivider, thickness = 1.dp)
-                }
-            },
+            containerColor = Cream,
+            snackbarHost = { SnackbarHost(undo) },
             bottomBar = {
-                if (!isSimpanRoute || simpanPage == SimpanPage.OVERVIEW) Column {
-                    HorizontalDivider(color = barDivider, thickness = 1.dp)
-                NavigationBar(
-                    containerColor = barContainer,
-                    tonalElevation = 0.dp,
-                    modifier = Modifier.testTag("app_navigation_bar")
-                ) {
-                    NavigationBarItem(
-                        selected = currentRoute == TrackerTab.BERANDA.name,
-                        onClick = { 
-                            focusManager.clearFocus()
-                            navController.navigate(TrackerTab.BERANDA.name) {
-                                popUpTo(TrackerTab.BERANDA.name) { 
-                                    inclusive = false
-                                }
-                                launchSingleTop = true
-                            }
-                        },
-                        icon = { Icon(Icons.Default.AccountBalance, contentDescription = "Dashboard", modifier = Modifier.size(20.dp)) },
-                        label = { Text("Dashboard", fontSize = 11.sp, fontWeight = FontWeight.Medium) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = barSelectedIconColor,
-                            selectedTextColor = barSelectedColor,
-                            unselectedIconColor = barUnselectedColor,
-                            unselectedTextColor = barUnselectedColor,
-                            indicatorColor = barIndicatorColor
-                        ),
-                        modifier = Modifier.testTag("nav_beranda").then(dashboardAnchor.modifier())
-                    )
-                    NavigationBarItem(
-                        selected = currentRoute == TrackerTab.CHAT.name,
-                        onClick = {
-                            focusManager.clearFocus()
-                            navController.navigate(TrackerTab.CHAT.name) {
-                                popUpTo(TrackerTab.BERANDA.name) { inclusive = false }
-                                launchSingleTop = true
-                            }
-                        },
-                        icon = { Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = "Chat", modifier = Modifier.size(20.dp)) },
-                        label = { Text("Chat", fontSize = 11.sp, fontWeight = FontWeight.Medium) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = barSelectedIconColor,
-                            selectedTextColor = barSelectedColor,
-                            unselectedIconColor = barUnselectedColor,
-                            unselectedTextColor = barUnselectedColor,
-                            indicatorColor = barIndicatorColor
-                        ),
-                        modifier = Modifier.testTag("nav_chat").then(chatAnchor.modifier())
-                    )
-                    NavigationBarItem(
-                        selected = currentRoute == TrackerTab.TRANSAKSI_BARU.name,
-                        onClick = {
-                            focusManager.clearFocus()
-                            if (editingRecordId == null) {
-                                viewModel.resetForm()
-                            }
-                            navController.navigate(TrackerTab.TRANSAKSI_BARU.name) {
-                                popUpTo(TrackerTab.BERANDA.name) { inclusive = false }
-                                launchSingleTop = true
-                            }
-                        },
-                        icon = { Icon(Icons.Default.AddCircleOutline, contentDescription = "Transaksi Baru", modifier = Modifier.size(20.dp)) },
-                        label = { Text("Tambah", fontSize = 11.sp, fontWeight = FontWeight.Medium) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = barSelectedIconColor,
-                            selectedTextColor = barSelectedColor,
-                            unselectedIconColor = barUnselectedColor,
-                            unselectedTextColor = barUnselectedColor,
-                            indicatorColor = barIndicatorColor
-                        ),
-                        modifier = Modifier.testTag("nav_transaksi_baru").then(addAnchor.modifier())
-                    )
-                    NavigationBarItem(
-                        selected = currentRoute == TrackerTab.KALENDER.name,
-                        onClick = {
-                            focusManager.clearFocus()
-                            navController.navigate(TrackerTab.KALENDER.name) {
-                                popUpTo(TrackerTab.BERANDA.name) { inclusive = false }
-                                launchSingleTop = true
-                            }
-                        },
-                        icon = { Icon(Icons.Default.DateRange, contentDescription = "Kalender", modifier = Modifier.size(20.dp)) },
-                        label = { Text("Kalender", fontSize = 11.sp, fontWeight = FontWeight.Medium) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = barSelectedIconColor,
-                            selectedTextColor = barSelectedColor,
-                            unselectedIconColor = barUnselectedColor,
-                            unselectedTextColor = barUnselectedColor,
-                            indicatorColor = barIndicatorColor
-                        ),
-                        modifier = Modifier.testTag("nav_kalender").then(calendarAnchor.modifier())
-                    )
-                    NavigationBarItem(
-                        selected = currentRoute == TrackerTab.EKSPOR_IMPOR.name,
-                        onClick = { 
-                            focusManager.clearFocus()
-                            simpanPage = SimpanPage.OVERVIEW
-                            navController.navigate(TrackerTab.EKSPOR_IMPOR.name) {
-                                popUpTo(TrackerTab.BERANDA.name) { inclusive = false }
-                                launchSingleTop = true
-                            }
-                        },
-                        icon = { Icon(Icons.Default.ImportExport, contentDescription = "Ekspor Impor", modifier = Modifier.size(20.dp)) },
-                        label = { Text("Simpan", fontSize = 11.sp, fontWeight = FontWeight.Medium) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = barSelectedIconColor,
-                            selectedTextColor = barSelectedColor,
-                            unselectedIconColor = barUnselectedColor,
-                            unselectedTextColor = barUnselectedColor,
-                            indicatorColor = barIndicatorColor
-                        ),
-                        modifier = Modifier.testTag("nav_ekspor_impor").then(saveAnchor.modifier())
-                    )
-                }
-                }
+                if (!isSimpanRoute && !imeOpen) CatbitNavigation(currentRoute, ::go, { startForm() },
+                    dashboardAnchor, chatAnchor, addAnchor, calendarAnchor, saveAnchor)
             }
         ) { paddingValues ->
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues)
-                    .consumeWindowInsets(paddingValues)
-                    .then(if (currentRoute != TrackerTab.CHAT.name) Modifier.imePadding() else Modifier)
-            ) {
-                NavHost(navController = navController, startDestination = TrackerTab.BERANDA.name) {
+            Box(Modifier.fillMaxSize().padding(paddingValues).consumeWindowInsets(paddingValues).imePadding(),
+                contentAlignment = Alignment.TopCenter) {
+                NavHost(navController = navController, startDestination = TrackerTab.BERANDA.name,
+                    modifier = Modifier.widthIn(max = 740.dp).fillMaxSize()) {
                     composable(TrackerTab.BERANDA.name) {
                         val balance = totals
                         val monthly = month
@@ -735,14 +674,21 @@ internal fun FinancialTrackerScreen(
                             }
                             return@composable
                         }
+                        val recent = if (filterState.isDefault) records.take(4) else
+                            viewModel.latestFour.collectAsStateWithLifecycle(initialValue = emptyList()).value
                         BerandaTabContent(
-                            isWideScreen = isWideScreen,
+                            recent = recent, count = balance.activeCount,
+                            onHistory = { history = true }, onOpen = { detail = it },
+                            onSettings = { settings() }, onDrive = { settings(SimpanPage.DRIVE) },
+                            onChat = { go(TrackerTab.CHAT) }, onManual = { startForm() },
+                            onReport = { report(YearMonth.now().plusMonths(selectedBudgetOffset.toLong()), it) },
+                            claimFlight = viewModel::claimFlight,
+                            active = !overlay && !history && dashboardReady,
                             totalIncome = monthly.income,
                             totalExpense = monthly.expense,
                             currentBalance = balance.balance,
-                            monthlySpendingTotal = monthly.expense,
                             monthlyBudgetLimit = monthlyBudgetLimit,
-                            categoryBudgets = categoryBudgets,
+                            limits = categoryBudgets,
                             categoryNameById = categoryNameByIdState,
                             balanceVisible = isBalanceVisible,
                             onToggleBalanceVisible = { viewModel.toggleBalanceVisibility() },
@@ -751,26 +697,8 @@ internal fun FinancialTrackerScreen(
                             onBudgetOffsetChange = { viewModel.changeBudgetMonthOffset(it) },
                             onSetBudgetClick = { showBudgetDialog = true },
                             onDeleteBudgetClick = { showDeleteBudgetDialog = true },
-                            filteredRecords = records,
-                            onLoadMore = viewModel::loadMore,
-                            filterType = filterType,
-                            sortByNewest = sortByNewest,
-                            searchQuery = searchQuery,
-                            onSearchQueryChange = { viewModel.updateSearchQuery(it) },
-                            onFilterSelected = { viewModel.updateFilterType(it) },
-                            onSortToggled = { viewModel.toggleSortByNewest() },
-                            isFilterActive = !filterState.isDefault,
-                            onClearFilters = { viewModel.resetFilters() },
-                            onEditRecord = { record ->
-                                viewModel.setEditingRecord(record)
-                                navController.navigate(TrackerTab.TRANSAKSI_BARU.name)
-                            },
-                            onDeleteRecord = { record ->
-                                recordToDelete = record
-                            },
-                            onDeleteAllClick = { showDeleteAllDialog = true },
-                            onSeedSampleData = { viewModel.seedSampleData() },
                             recurringTransactions = recurringTransactions,
+                            pendingOccurrences = viewModel::pendingOccurrences,
                             incomeCategories = incomeCategoriesState,
                             expenseCategories = expenseCategoriesState,
                             onAddRecurring = { desc, amt, type, cat, day, notes ->
@@ -779,11 +707,9 @@ internal fun FinancialTrackerScreen(
                             onDeleteRecurring = { viewModel.deleteRecurringTransaction(it) },
                             onToggleRecurringActive = { viewModel.toggleRecurringTransactionActive(it) },
                             welcomeMessage = welcomeMessage,
-                            welcomeMessageColor = welcomeMessageColor,
                             showNewFeature = showNewFeature,
                             recurringDialogOpen = recurringDialogOpen,
                             recurringInfoDialogOpen = recurringInfoDialogOpen,
-                            budgetMonthNavigationEnabled = !tourActive,
                             monthlyTourAnchor = budgetAnchor.takeIf {
                                 tourSession?.step == OnboardingStep.MONTHLY_BUDGET && dashboardReady
                             },
@@ -796,110 +722,49 @@ internal fun FinancialTrackerScreen(
                         )
                     }
 
-                    composable(TrackerTab.TRANSAKSI_BARU.name) {
-                        TransaksiBaruTabContent(
-                            isWideScreen = isWideScreen,
-                            formDescription = formDescription,
-                            formAmount = formAmount,
-                            formType = formType,
-                            formCategory = formCategory,
-                            formDate = formDate,
-                            formNotes = formNotes,
-                            descriptionError = descriptionError,
-                            amountError = amountError,
-                            dateError = dateError,
-                            isEditing = editingRecordId != null,
-                            categoriesState = if (formType == "income") incomeCategoriesState else expenseCategoriesState,
-                            onManageCategoriesClick = { showCategoryDialog = true },
-                            onDescriptionChanged = { viewModel.formDescription.value = it },
-                            onAmountChanged = { viewModel.formAmount.value = it },
-                            onTypeChanged = { viewModel.formType.value = it },
-                            onCategoryChanged = { viewModel.formCategory.value = it },
-                            onDateClick = { showDatePickerDialog = true },
-                            onNotesChanged = { viewModel.formNotes.value = it },
-                            onSaveSuccess = { 
-                                navController.navigate(TrackerTab.BERANDA.name) {
-                                    popUpTo(TrackerTab.BERANDA.name) { inclusive = true }
-                                }
-                            },
-                            onReset = { 
-                                if (!navController.popBackStack()) {
-                                    navController.navigate(TrackerTab.BERANDA.name) {
-                                        popUpTo(TrackerTab.BERANDA.name) { inclusive = true }
-                                    }
-                                }
-                            },
-                            onSaveRecord = { viewModel.validateAndSave() }
-                        )
-                    }
-
                     composable(TrackerTab.KALENDER.name) {
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.TopCenter
-                        ) {
-                            CalendarTabContent(
-                                calendarViewModel = calendarViewModel,
-                                mainViewModel = viewModel,
-                                analysisViewModel = analysisViewModel,
-                                onNavigateToNewTransaction = { localDate ->
-                                    val zoneId = java.time.ZoneId.systemDefault()
-                                    val ms = localDate.atStartOfDay(zoneId).toInstant().toEpochMilli()
-                                    viewModel.resetForm()
-                                    viewModel.formDate.value = ms
-                                    navController.navigate(TrackerTab.TRANSAKSI_BARU.name)
-                                },
-                                onNavigateToEditTransaction = { record ->
-                                    viewModel.setEditingRecord(record)
-                                    navController.navigate(TrackerTab.TRANSAKSI_BARU.name)
-                                },
-                                onDeleteRecord = { record ->
-                                    recordToDelete = record
-                                }
-                            )
-                        }
+                        CalendarTabContent(calendarViewModel, viewModel, analysisViewModel,
+                            onNavigateToNewTransaction = { startForm(date = it.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()) },
+                            onNavigateToEditTransaction = { startForm(it) }, onDeleteRecord = { recordToDelete = it },
+                            onSettings = { settings() }, onReport = { report(it) }, overlay = overlay, onOpen = { detail = it })
                     }
-
+                    composable(TrackerTab.LAPORAN.name) {
+                        ReportScreen(analysisViewModel, viewModel.availableMonths.collectAsStateWithLifecycle().value,
+                            categoryNameByIdState, reportMonth, { reportMonth = it }, reportCategory, { reportCategory = null },
+                            { settings() }, { calendarViewModel.setCurrentMonthYear(it); go(TrackerTab.KALENDER) },
+                            { detail = it }, overlay, ::export, importCsv, { showBudgetDialog = true })
+                    }
                     composable(TrackerTab.CHAT.name) {
                         // Scope to the activity so messages survive switching tabs.
                         ChatScreen(viewModel = viewModel<ChatViewModel>(
                             viewModelStoreOwner = activityOwner,
                             factory = ChatViewModel.provideFactory(application)
-                        ))
+                        ), settings = { settings() }, manual = { startForm() }, home = { go(TrackerTab.BERANDA) },
+                            report = { report(if (it) YearMonth.now().minusMonths(1) else YearMonth.now()) },
+                            detail = { detail = it }, trash = { settings(SimpanPage.TRASH) },
+                            history = { go(TrackerTab.BERANDA); history = true },
+                            privacyRequested = requestPrivacy, consumePrivacy = { requestPrivacy = false })
+
                     }
 
                     composable(TrackerTab.EKSPOR_IMPOR.name) {
+                        BackHandler(simpanPage == SimpanPage.OVERVIEW) { navController.popBackStack() }
                         EksporImporTabContent(
+                            close = { navController.popBackStack() },
+                            onManageCategories = { categoryType = "expense"; showCategoryDialog = true },
+                            onPrivacyChat = { requestPrivacy = true; go(TrackerTab.CHAT) },
+                            chatModel = { androidx.lifecycle.viewmodel.compose.viewModel<ChatViewModel>(
+                                viewModelStoreOwner = activityOwner, factory = ChatViewModel.provideFactory(application)) },
+                            onClearBook = { showDeleteAllDialog = true },
+                            onSeed = { viewModel.seedSampleData() },
+                            emptyBook = totals?.activeCount == 0,
+                            onRoutines = { go(TrackerTab.BERANDA); recurringDialogOpen.value = true },
                             page = simpanPage,
                             onPageChanged = { simpanPage = it },
                             availableMonths = viewModel.availableMonths.collectAsStateWithLifecycle().value,
-                            onImportCsvFile = {
-                                try {
-                                    importCsvLauncher.launch(arrayOf("text/comma-separated-values", "text/csv", "application/octet-stream", "text/plain"))
-                                } catch (e: Exception) {
-                                    try {
-                                        importCsvLauncher.launch(arrayOf("*/*"))
-                                    } catch (err: Exception) {
-                                        Toast.makeText(context, "Gagal memulai pemilih file Excel.", Toast.LENGTH_LONG).show()
-                                    }
-                                }
-                            },
-                            onExportCsvFile = { selectedMonths ->
-                                monthsToExport = selectedMonths
-                                try {
-                                    exportCsvLauncher.launch("keuangan_excel_${System.currentTimeMillis()}.csv")
-                                } catch (e: Exception) {
-                                    Toast.makeText(context, "Gagal memulai pembuat berkas Excel.", Toast.LENGTH_SHORT).show()
-                                }
-                            },
-                            onExportPdfFile = { selectedMonths ->
-                                monthsToExport = selectedMonths
-                                try {
-                                    exportPdfLauncher.launch("Laporan_Keuangan_Catbit_${System.currentTimeMillis()}.pdf")
-                                } catch (e: Exception) {
-                                    Toast.makeText(context, "Gagal memulai pembuat berkas PDF.", Toast.LENGTH_SHORT).show()
-                                }
-                            },
+                            onImportCsvFile = importCsv,
+                            onExportCsvFile = { export(it, false) },
+                            onExportPdfFile = { export(it, true) },
                             deletedCount = viewModel.trashCount.collectAsStateWithLifecycle().value,
                         deletedRecords = if (simpanPage == SimpanPage.TRASH)
                             viewModel.deletedRecords.collectAsStateWithLifecycle().value else emptyList(),
@@ -910,6 +775,80 @@ internal fun FinancialTrackerScreen(
                         )
                     }
                 }
+            }
+        }
+
+        val target = detail
+        val pending = replacement
+        val conflict by viewModel.editConflict.collectAsStateWithLifecycle()
+        if (manual && conflict) {
+            val back = { viewModel.editConflict.value = false }
+            EditorialDialog(back) {
+                EditorialDialogCard("Transaksi sudah berubah") {
+                    Text("Draf belum disimpan. Kamu bisa membandingkannya dengan versi terbaru atau membuat catatan terpisah.")
+                    val latest by produceState<FinancialRecord?>(null, editingRecordId) { value = viewModel.latestEdit() }
+                    latest?.let { row ->
+                        Text(row.description + " · " + com.example.ui.config.FormatUtils.formatRupiah(row.amount) +
+                            " · " + row.category + " · " + row.notes)
+                        EditorialButton("Ganti draf dengan versi ini", { viewModel.setEditingRecord(row) }, Modifier.fillMaxWidth())
+                    }
+                    EditorialButton("Salin draf sebagai catatan baru", viewModel::copyDraft, Modifier.fillMaxWidth(), EditorialButtonStyle.Ghost)
+                    TextButton(back) { Text("Kembali ke draf") }
+                }
+            }
+        } else if (pending != null) {
+            EditorialDialog({ replacement = null }) {
+                EditorialDialogCard("Lanjutkan draf sebelumnya?") {
+                    Text("Kamu masih punya isian yang belum dicatat.")
+                    EditorialButton("Lanjutkan draf", { replacement = null; detail = null; manual = true }, Modifier.fillMaxWidth())
+                    EditorialButton("Buang draf dan lanjut", { replacement = null; pending() }, Modifier.fillMaxWidth(), EditorialButtonStyle.Ghost)
+                }
+            }
+        } else if (manual && !showCategoryDialog && !showDatePickerDialog && alertMessage == null) {
+            EditorialDialog({ manual = false }, dismissible = !saving) {
+                TransaksiBaruTabContent(
+                isWideScreen = isWideScreen,
+                formDescription = formDescription,
+                formAmount = formAmount,
+                formType = formType,
+                formCategory = formCategory,
+                formDate = formDate,
+                formNotes = formNotes,
+                descriptionError = descriptionError,
+                amountError = amountError,
+                dateError = dateError,
+                isEditing = editingRecordId != null,
+                categoriesState = if (formType == "income") incomeCategoriesState else expenseCategoriesState,
+                onManageCategoriesClick = { if (!saving) { categoryType = null; showCategoryDialog = true } },
+                onDescriptionChanged = { viewModel.formDescription.value = it },
+                onAmountChanged = { viewModel.formAmount.value = it },
+                onTypeChanged = { viewModel.formType.value = it },
+                onCategoryChanged = { viewModel.formCategory.value = it },
+                onDateClick = { if (!saving) showDatePickerDialog = true },
+                onNotesChanged = { viewModel.formNotes.value = it },
+                onSaveSuccess = { manual = false },
+                onClose = { if (!saving) manual = false },
+                onReset = { if (!saving) { viewModel.resetForm(); manual = false } },
+                onChat = { if (!saving) { manual = false; history = false; go(TrackerTab.CHAT) } },
+                onSaveRecord = {
+                    if (saving) false else {
+                        saving = true
+                        try { viewModel.validateAndSave() } finally { saving = false }
+                    }
+                }
+            )
+            }
+        } else if (target != null && !manual && recordToDelete == null) {
+            EditorialDialog({ detail = null }) {
+                RecordSheet(target, categoryNameByIdState, { startForm(target) },
+                    { recordToDelete = target; detail = null }, { detail = null })
+            }
+        } else if (history && !overlay) {
+            EditorialDialog({ history = false }) {
+                BookHistory(rows.orEmpty(), categoryNameByIdState, totals?.activeCount ?: 0,
+                    filterType, sortOrder, searchQuery, viewModel::updateSearchQuery, viewModel::updateFilterType,
+                    viewModel::setHistoryOrder, viewModel::loadMore, { detail = it },
+                    { history = false; settings(SimpanPage.TRASH) }, { history = false }, historyState)
             }
         }
 
@@ -932,4 +871,10 @@ internal fun FinancialTrackerScreen(
 
     // Ganti perilaku Back hanya selama tur; NavHost/dialog tetap menangani jalur normal.
     BackHandler(enabled = tourActive, onBack = skipTour)
+}
+
+internal fun sameBookDay(a: Long, b: Long): Boolean {
+    val zone = java.time.ZoneId.systemDefault()
+    fun day(ms: Long) = java.time.Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
+    return day(a) == day(b)
 }

@@ -55,7 +55,15 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import com.example.ui.theme.*
 import com.example.ui.config.FormatUtils
 import com.example.ui.theme.BezelHighlight
 import com.example.ui.theme.BurntOrange
@@ -76,64 +84,19 @@ import com.example.ui.theme.Spacing
 import com.example.ui.theme.StampTextStyle
 import com.example.ui.theme.TagTextStyle
 
-/**
- * Komponen dasar untuk palet editorial.
- *
- * Semua bentuk dan ukuran di sini mengikuti referensi portfolio
- * (`css/styles.css`); nama fungsinya sengaja mengikuti nama kelas CSS-nya
- * supaya gampang dicocokkan:
- *
- *  - [BezelCard]  -> `.bezel` + `.core`   (kartu dua lapis)
- *  - [EditorialButton] -> `.btn` + `.arrow` (pil dengan chip panah)
- *  - [EditorialPill] -> `.nav-links a` yang terpilih
- *  - [Eyebrow]    -> `.eyebrow`, `.kpi-label`, `.slip-kicker`
- *  - [Tag]        -> `.cap-tag`, `.work-tech li`
- *  - [Stamp]      -> `.slip-stamp`
- *  - [HairlineDivider] / [DashedDivider] -> `--line` dan `border-bottom: dashed`
- */
-
-/** Lapisan luar bingkai: putih tipis di atas krem, sudut 32 dp. */
-private val BezelShape = RoundedCornerShape(CornerRadius.bezel)
-private val CoreShape = RoundedCornerShape(CornerRadius.bezelCore)
-
-/**
- * Kartu dua lapis (`.bezel` + `.core`): bingkai tipis berisi inti terang yang
- * agak masuk ke dalam. Garis putih di tepi atas inti meniru
- * `inset 0 1px 0 rgba(255,255,255,.85)` di referensi.
- */
+// Compat names keep feature code on the same tokens during migration.
 @Composable
 fun BezelCard(
     modifier: Modifier = Modifier,
     contentPadding: Dp = Spacing.card,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val highlightColor = BezelHighlight
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(BezelShape)
-            .background(CardVeil)
-            .border(1.dp, Hairline, BezelShape)
-            .padding(Spacing.bezel)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(CoreShape)
-                .background(CardCore)
-                .drawBehind {
-                    drawRect(
-                        color = highlightColor,
-                        size = Size(size.width, 1.dp.toPx())
-                    )
-                }
-                .padding(contentPadding),
-            content = content
-        )
-    }
+    Column(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(CardCore).padding(contentPadding),
+        content = content
+    )
 }
 
-/** Varian tombol: terisi tinta (aksi utama) atau transparan berbingkai. */
 enum class EditorialButtonStyle { Filled, Ghost }
 
 /**
@@ -146,7 +109,7 @@ fun EditorialButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     style: EditorialButtonStyle = EditorialButtonStyle.Filled,
-    trailingArrow: Boolean = true,
+    trailingArrow: Boolean = false,
     enabled: Boolean = true,
     accent: Color = Ink,
     testTag: String = "",
@@ -158,66 +121,28 @@ fun EditorialButton(
      */
     expanded: Boolean = false
 ) {
-    val container = if (style == EditorialButtonStyle.Filled) accent else Color.Transparent
-    val contentColor = if (style == EditorialButtonStyle.Filled) Cream else accent
-
+    val primary = style == EditorialButtonStyle.Filled
+    val tint = if (accent == Ink) ActionFill else accent
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale = animateFloatAsState(if (pressed) .965f else 1f, label = "Tekan")
     Row(
-        modifier = modifier
-            .then(if (expanded) Modifier.fillMaxWidth() else Modifier)
-            .alpha(if (enabled) 1f else 0.5f)
-            // Tinggi minimum 44 dp: kalau chip panah dimatikan (tombol di dalam
-            // dialog), tombol jadi terlalu pendek karena chip 26 dp itulah yang
-            // biasanya menahan tingginya.
-            .heightIn(min = 44.dp)
-            .clip(RoundedCornerShape(CornerRadius.pill))
-            .background(container)
-            .then(
-                if (style == EditorialButtonStyle.Ghost) {
-                    Modifier.border(1.dp, HairlineStrong, RoundedCornerShape(CornerRadius.pill))
-                } else {
-                    Modifier
-                }
-            )
-            .clickable(enabled = enabled) { onClick() }
-            .padding(
-                start = 16.dp,
-                end = if (trailingArrow) 6.dp else 16.dp,
-                top = 6.dp,
-                bottom = 6.dp
-            )
+        modifier.then(if (expanded) Modifier.fillMaxWidth() else Modifier)
+            .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
+            .alpha(if (enabled) 1f else .52f)
+            .heightIn(min = 50.dp).clip(CircleShape)
+            .background(if (primary) tint else InputFill)
+            .clickable(interactionSource = interaction, indication = androidx.compose.foundation.LocalIndication.current,
+                enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp)
             .then(if (testTag.isNotEmpty()) Modifier.testTag(testTag) else Modifier),
         verticalAlignment = Alignment.CenterVertically,
-        // Tanpa chip panah, labelnya ditaruh di tengah pil. Sebelumnya label
-        // selalu menempel kiri, jadi tombol selebar separuh dialog kelihatan
-        // seperti pil raksasa dengan teks nyempil di pinggir.
-        horizontalArrangement = when {
-            expanded && trailingArrow -> Arrangement.SpaceBetween
-            trailingArrow -> Arrangement.spacedBy(11.dp)
-            else -> Arrangement.Center
-        }
+        horizontalArrangement = Arrangement.Center
     ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = contentColor
-        )
-        if (trailingArrow) {
-            Box(
-                modifier = Modifier
-                    .size(26.dp)
-                    .clip(CircleShape)
-                    .background(contentColor),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Default.NorthEast,
-                    contentDescription = null,
-                    tint = container,
-                    modifier = Modifier.size(13.dp)
-                )
-            }
-        }
+        val color = if (!primary) accent else if (accent == Ink) ActionText else Cream
+        Text(text, style = MaterialTheme.typography.labelLarge, color = color,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        if (trailingArrow) Icon(Icons.Default.NorthEast, null, Modifier.padding(start = 8.dp).size(17.dp), tint = color)
     }
 }
 
@@ -243,7 +168,7 @@ fun EditorialPill(
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(CornerRadius.pill))
-            .background(if (selected) Ink else Color.Transparent)
+            .heightIn(min = 48.dp).background(if (selected) Mango else InputFill)
             .then(
                 if (selected) Modifier
                 else Modifier.border(1.dp, Hairline, RoundedCornerShape(CornerRadius.pill))
@@ -257,7 +182,7 @@ fun EditorialPill(
             text = text,
             style = textStyle ?: MaterialTheme.typography.labelMedium,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (selected) Cream else InkMuted
+            color = if (selected) Cocoa else InkMuted
         )
     }
 }
@@ -372,30 +297,25 @@ fun EditorialProgress(
  * dialog (dialog dikomposisi di jendela sendiri), jadi skala tipenya
  * dipasang di dalam lambda `Dialog` lewat komponen ini.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditorialDialog(
     onDismissRequest: () -> Unit,
+    dismissible: Boolean = true,
     content: @Composable () -> Unit
 ) {
-    // Dialog dikomposisi di jendela sendiri, jadi palet dan skema warna
-    // diteruskan secara eksplisit: isi dialog tidak boleh jatuh ke tema bawaan
-    // dan berubah terang saat aplikasi sedang mode gelap.
-    val palette = LocalEditorialPalette.current
-    val colorScheme = MaterialTheme.colorScheme
-    Dialog(onDismissRequest = onDismissRequest) {
-        CompositionLocalProvider(LocalEditorialPalette provides palette) {
-            MaterialTheme(colorScheme = colorScheme, typography = EditorialTypography) {
-                content()
-            }
-        }
-    }
+    val canHide by androidx.compose.runtime.rememberUpdatedState(dismissible)
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true,
+        confirmValueChange = { canHide || it != androidx.compose.material3.SheetValue.Hidden })
+    ModalBottomSheet(
+        onDismissRequest = { if (canHide) onDismissRequest() },
+        sheetState = state,
+        containerColor = Cream, contentColor = Ink,
+        scrimColor = Scrim.copy(alpha = .36f),
+        shape = RoundedCornerShape(topStart = 29.dp, topEnd = 29.dp)
+    ) { content() }
 }
 
-/**
- * Permukaan dialog editorial: krem, bingkai garis rambut, sudut bezel, judul
- * serif. Dipakai dialog-dialog tab Simpan supaya bentuknya sama dengan dialog
- * kelola kategori dan dialog konfirmasi lain.
- */
 @Composable
 fun EditorialDialogCard(
     title: String,
@@ -405,10 +325,9 @@ fun EditorialDialogCard(
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .padding(Spacing.lg),
-        shape = RoundedCornerShape(CornerRadius.bezel),
-        colors = CardDefaults.cardColors(containerColor = CreamRaised),
-        border = BorderStroke(1.dp, Hairline),
+            .padding(bottom = 12.dp),
+        shape = RoundedCornerShape(0.dp),
+        colors = CardDefaults.cardColors(containerColor = Cream),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(
@@ -435,7 +354,7 @@ fun EditorialDialogCard(
 
 // Tinggi baku kontrol editorial. Tanpa ini kotak isian Material tampil ~52 dp,
 // jadi lebih jangkung dari pil jenis (34 dp) dan tombol (44 dp) di sebelahnya.
-private val FieldHeight = 44.dp
+private val FieldHeight = 52.dp
 
 /** Isian berlabel: label mono kecil di atas kolom isian. */
 @Composable
@@ -478,12 +397,12 @@ fun EditorialTextField(
             // punya tinggi bawaan 56 dp dan memotong baris teks kalau dipaksa
             // 44 dp. Bentuknya disamakan dengan TapField supaya isian teks dan
             // isian ketuk di form yang sama selalu tampil sama.
-            .height(FieldHeight)
+            .heightIn(min = FieldHeight)
             .clip(shape)
             // Latar isian memakai --bg-2 (CreamRaised), bukan latar halaman,
             // supaya kotaknya tetap terbaca saat form tidak dibungkus kartu.
-            .background(CreamRaised)
-            .border(1.dp, if (focused) BurntOrange else HairlineStrong, shape)
+            .background(InputFill)
+            .border(1.dp, if (focused) BurntOrange else Color.Transparent, shape)
             .onFocusChanged { focused = it.isFocused }
             .padding(horizontal = Spacing.md, vertical = Spacing.sm)
             .testTag(testTag),
@@ -519,7 +438,8 @@ fun EditorialNumberField(
     onValueChange: (String) -> Unit,
     placeholder: String,
     testTag: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onInvalid: () -> Unit = {}
 ) {
     val shape = RoundedCornerShape(CornerRadius.md)
     var focused by remember { mutableStateOf(false) }
@@ -540,7 +460,11 @@ fun EditorialNumberField(
     BasicTextField(
         value = fieldValue,
         onValueChange = { raw ->
-            FormatUtils.formatAmountInput(raw)?.let { next ->
+            val next = FormatUtils.formatAmountInput(raw, previous = fieldValue)
+            if (next == null) {
+                onValueChange("")
+                onInvalid()
+            } else {
                 fieldValue = next
                 onValueChange(FormatUtils.amountDigits(next.text))
             }
@@ -551,10 +475,10 @@ fun EditorialNumberField(
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         modifier = modifier
             .fillMaxWidth()
-            .height(FieldHeight)
+            .heightIn(min = FieldHeight)
             .clip(shape)
-            .background(CreamRaised)
-            .border(1.dp, if (focused) BurntOrange else HairlineStrong, shape)
+            .background(InputFill)
+            .border(1.dp, if (focused) BurntOrange else Color.Transparent, shape)
             .onFocusChanged { focused = it.isFocused }
             .padding(horizontal = Spacing.md, vertical = Spacing.sm)
             .testTag(testTag),
@@ -592,7 +516,7 @@ fun TapField(
             // Isian ketuk dulu 56 dp, jadi tampil lebih jangkung daripada
             // isian teks di form yang sama; sekarang dua-duanya 44 dp.
             .clip(RoundedCornerShape(CornerRadius.md))
-            .background(CreamRaised)
+            .background(InputFill)
             .border(1.dp, HairlineStrong, RoundedCornerShape(CornerRadius.md))
             .clickable(onClickLabel = text, onClick = onClick)
             .padding(horizontal = Spacing.md, vertical = Spacing.sm)

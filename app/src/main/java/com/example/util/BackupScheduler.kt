@@ -29,6 +29,7 @@ object BackupScheduler {
             return
         }
 
+        val owner = GoogleDriveHelper.getConnectedDriveAccount(context)?.id ?: return
         val calendar = Calendar.getInstance().apply {
             timeInMillis = System.currentTimeMillis()
             set(Calendar.HOUR_OF_DAY, hour)
@@ -61,6 +62,7 @@ object BackupScheduler {
         val periodicWorkRequest = PeriodicWorkRequestBuilder<BackupWorker>(
             repeatInterval, TimeUnit.DAYS
         )
+            .setInputData(androidx.work.workDataOf("owner" to owner))
             .setConstraints(constraints)
             .setInitialDelay(initialDelay, TimeUnit.MILLISECONDS)
             .setBackoffCriteria(

@@ -36,21 +36,23 @@ class ReminderReceiver : BroadcastReceiver() {
         notificationManager.createNotificationChannel(channel)
         
         val clickIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            action = "com.example.CATAT"
         }
         val pendingIntentFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         val pendingIntent = PendingIntent.getActivity(context, 0, clickIntent, pendingIntentFlags)
         
         val notification = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(com.example.R.drawable.ic_catbit_status)
-            .setContentTitle("Catat Keuanganmu Hari Ini! 💰")
-            .setContentText("Jangan lupa luangkan waktu 1 menit untuk mencatat transaksi hari ini agar keuanganmu tetap terpantau.")
+            .setContentTitle("Ada yang mau dicatat?")
+            .setContentText("Buka Catbit untuk mencatat transaksi hari ini.")
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)
             .build()
             
-        notificationManager.notify(1003, notification)
+        if (context.getSharedPreferences("reminder_prefs", 0).getBoolean("reminder_enabled", false) &&
+            notificationManager.areNotificationsEnabled()) notificationManager.notify(1003, notification)
         
         // Reschedule for tomorrow
         NotificationScheduler.scheduleDailyAlarm(context)

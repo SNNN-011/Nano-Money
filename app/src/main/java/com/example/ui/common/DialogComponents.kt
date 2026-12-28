@@ -1,5 +1,7 @@
 package com.example.ui.common
 
+import androidx.compose.runtime.produceState
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -120,7 +122,7 @@ fun DeleteTransactionDialog(
                     Text(FormatUtils.formatRupiah(record.amount), style = MaterialTheme.typography.bodyMedium, color = InkMuted)
                 }
                 Text(
-                    "Transaksi dipindahkan ke Sampah dan bisa dipulihkan dari tab Simpan.",
+                    "Kamu bisa memulihkannya lewat Pengaturan → Sampah.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = InkMuted
                 )
@@ -161,6 +163,7 @@ fun CategoryManagementDialog(
     onAddCategory: suspend (String, String) -> Boolean,
     onDeleteCategory: suspend (String) -> Boolean,
     onRenameCategory: suspend (String, String, String) -> Boolean,
+    onChooseType: ((String) -> Unit)? = null,
     categoryRecordCounts: Map<String, Int> = emptyMap()
 ) {
     var newWords by remember { mutableStateOf("") }
@@ -209,7 +212,7 @@ fun CategoryManagementDialog(
         }
     }
 
-    EditorialDialog(onDismissRequest = onDismissRequest) {
+    if (pendingDeleteCategory == null) EditorialDialog(onDismissRequest = onDismissRequest) {
         Card(
             modifier = Modifier.fillMaxWidth().padding(Spacing.lg),
             shape = RoundedCornerShape(CornerRadius.bezel),
@@ -223,7 +226,14 @@ fun CategoryManagementDialog(
                     .padding(Spacing.xl),
                 verticalArrangement = Arrangement.spacedBy(Spacing.md)
             ) {
-                Eyebrow(text = "Kategori")
+                if (onChooseType != null) com.example.ui.components.Segments(
+                    listOf("Pengeluaran", "Pemasukan"), if (formType == "income") 1 else 0
+                ) {
+                    cancelRename()
+                    newCategoryName = ""
+                    newWords = ""
+                    onChooseType(if (it == 0) "expense" else "income")
+                }
                 Text(
                     text = "Kelola kategori",
                     style = MaterialTheme.typography.titleLarge,
@@ -285,11 +295,11 @@ fun CategoryManagementDialog(
                 EditorialTextField(
                     value = newWords,
                     onValueChange = { if (it.length <= 240) newWords = it },
-                    placeholder = "Kata kunci AI Lokal (opsional)",
+                    placeholder = "Kata yang sering dipakai (opsional)",
                     testTag = "new_category_keywords",
                     modifier = Modifier.fillMaxWidth()
                 )
-                Text("Pisahkan dengan koma, misalnya whiskas, pasir kucing. AI Lokal juga mengingat koreksi kategori yang kamu simpan.",
+                Text("Pisahkan dengan koma, misalnya whiskas, pasir kucing. Catbit mengingat koreksimu di HP ini.",
                     style = MaterialTheme.typography.bodySmall, color = InkMuted)
                 if (categoryNameError != null) {
                     Text(
@@ -368,7 +378,7 @@ fun CategoryManagementDialog(
                                 EditorialTextField(
                                     value = editWords,
                                     onValueChange = { if (it.length <= 240) editWords = it },
-                                    placeholder = "Kata kunci AI Lokal",
+                                    placeholder = "Kata yang sering dipakai",
                                     testTag = "edit_category_keywords",
                                     modifier = Modifier.fillMaxWidth()
                                 )
@@ -531,6 +541,7 @@ fun CategoryManagementDialog(
  */
 private fun parseBudgetInput(raw: String): Long? {
     val clean = raw.replace(".", "").trim()
+    if (raw.isBlank()) return 0L
     if (clean.isEmpty() || !clean.all { it.isDigit() }) return null
     val parsed = clean.toLongOrNull() ?: return null
     return if (parsed in 1..com.example.data.FinancialRecordRepository.MAX_AMOUNT) parsed else null
@@ -567,10 +578,7 @@ internal fun MonthlyBudgetDialog(
         }
     } else {
         // Back sistem = Lewati; sentuhan di luar dialog tidak menutup preview.
-        Dialog(
-            onDismissRequest = preview.onSkip,
-            properties = DialogProperties(dismissOnClickOutside = false)
-        ) {
+        EditorialDialog(onDismissRequest = preview.onSkip, dismissible = false) {
             MaterialTheme(typography = EditorialTypography) {
                 MonthlyBudgetDialogContent(
                     currentBudgetLimit = currentBudgetLimit,
@@ -716,7 +724,7 @@ internal fun MonthlyBudgetDialogContent(
                                 color = BurntOrange
                             )
                             Text(
-                                text = "Batas anggaran bulanan menentukan total pengeluaran maksimum dalam satu bulan berjalan.",
+                                text = "Batas ini berlaku setiap bulan. Kamu bisa mengubahnya kapan saja.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = InkMuted,
                                 lineHeight = 16.sp
@@ -735,11 +743,12 @@ internal fun MonthlyBudgetDialogContent(
                     onValueChange = { field ->
                         // Sama seperti field transaksi: hanya digit, kursor terjaga,
                         // dan batas 12 digit ditangani satu helper.
-                        FormatUtils.formatAmountInput(field)?.let { budgetInput = it }
-                        budgetError = null
+                        val next = FormatUtils.formatAmountInput(field, previous = budgetInput)
+                        budgetInput = next ?: field
+                        budgetError = if (next == null) "Masukkan rupiah bulat, misalnya 15000." else null
                     },
                     label = { Text("Batas anggaran", style = MaterialTheme.typography.bodyMedium) },
-                    placeholder = { Text("cth: 5.000.000", style = MaterialTheme.typography.bodyMedium) },
+                    placeholder = { Text("Kosongkan untuk tanpa batas", style = MaterialTheme.typography.bodyMedium) },
                     singleLine = true,
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                         keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
@@ -933,13 +942,17 @@ internal fun MonthlyBudgetDialogContent(
 
                                     OutlinedTextField(
                                         value = localState.value,
+                                        isError = localCategoryBudgets[category] == "!",
                                         enabled = !previewOnly,
                                         onValueChange = { field ->
                                             // Hanya digit, kursor terjaga, batas 12 digit.
-                                            FormatUtils.formatAmountInput(field)?.let { next ->
+                                            FormatUtils.formatAmountInput(field, previous = localState.value)?.let { next ->
                                                 localState.value = next
                                                 localCategoryBudgets[category] =
                                                     FormatUtils.amountDigits(next.text)
+                                            } ?: run {
+                                                localState.value = field
+                                                localCategoryBudgets[category] = "!"
                                             }
                                         },
                                         placeholder = {
@@ -1012,7 +1025,8 @@ internal fun MonthlyBudgetDialogContent(
                         }
                     },
                     modifier = Modifier.weight(1.2f).testTag("save_budget_button"),
-                    enabled = !previewOnly && parsedBudget != null
+                    enabled = !previewOnly && parsedBudget != null && budgetError == null &&
+                        selectedEnabledCategories.none { localCategoryBudgets[it] == "!" }
                 )
             }
         }
@@ -1021,9 +1035,10 @@ internal fun MonthlyBudgetDialogContent(
 }
 
     Box(modifier) {
-        form()
+        if (!showCategoryPickerPopup || previewOnly) form()
         if (showCategoryPickerPopup && !previewOnly) {
-            EditorialDialog(onDismissRequest = { showCategoryPickerPopup = false }) {
+            androidx.activity.compose.BackHandler { showCategoryPickerPopup = false }
+            Column {
                 BerandaCategoryPicker(
                     title = "Pilih kategori anggaran",
                     options = expenseCategories.map { it.id to it.name },
@@ -1034,7 +1049,6 @@ internal fun MonthlyBudgetDialogContent(
                             selectedEnabledCategories.add(id)
                         } else {
                             selectedEnabledCategories.remove(id)
-                            localCategoryBudgets[id] = ""
                         }
                     },
                     actionLabel = "Selesai",
@@ -1140,8 +1154,11 @@ fun RecurringTransactionManagementDialog(
     onDeleteRecurring: (com.example.data.RecurringTransaction) -> Unit,
     onToggleRecurringActive: (com.example.data.RecurringTransaction) -> Unit,
     onDismissRequest: () -> Unit,
+    pendingOccurrences: suspend (com.example.data.RecurringTransaction) -> Int = { 0 },
     onInfoClick: (() -> Unit)? = null
 ) {
+    var selectedSchedule by remember { mutableStateOf<com.example.data.RecurringTransaction?>(null) }
+    var removeSchedule by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
     var choosingCategory by remember { mutableStateOf(false) }
     var showDayPicker by remember { mutableStateOf(false) }
@@ -1159,6 +1176,7 @@ fun RecurringTransactionManagementDialog(
 
     fun goBack() {
         when {
+            selectedSchedule != null -> selectedSchedule = null
             choosingCategory -> choosingCategory = false
             adding -> adding = false
             else -> onDismissRequest()
@@ -1167,10 +1185,46 @@ fun RecurringTransactionManagementDialog(
 
     val title = when {
         choosingCategory -> "Pilih kategori"
-        adding -> "Tambah rutinitas"
-        else -> "Transaksi berulang"
+        adding -> "Tambah jadwal"
+        else -> "Transaksi rutin"
+    }
+    if (showDayPicker) {
+        TanggalRutinitasDialog(day, { day = it; showDayPicker = false }, { showDayPicker = false })
+        return
     }
     EditorialDialog(onDismissRequest = ::goBack) {
+        val picked = selectedSchedule
+        if (picked != null) {
+            val live = recurringTransactions.firstOrNull { it.id == picked.id }
+            val count by produceState<Int?>(null, live) {
+                if (live != null && !live.isActive && !removeSchedule) {
+                    value = try { pendingOccurrences(live) }
+                    catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (_: Exception) { -1 }
+                } else value = 0
+            }
+            BerandaPanel(when {
+                removeSchedule -> "Hapus jadwal?"
+                picked.isActive -> "Jeda jadwal?"
+                else -> "Aktifkan lagi?"
+            }) {
+                Text(picked.description, style = MaterialTheme.typography.titleMedium)
+                Text(when {
+                    live != picked -> "Jadwal sudah berubah. Buka kembali untuk memeriksa."
+                    removeSchedule -> "Catatan yang sudah ada tetap tersimpan. Jadwal ini tidak membuat catatan baru."
+                    picked.isActive -> "Saat diaktifkan lagi, tanggal yang terlewat bisa membuat catatan susulan."
+                    count == null -> "Menghitung catatan susulan…"
+                    count == -1 -> "Jumlah belum bisa diperiksa. Coba lagi."
+                    else -> "$count transaksi susulan akan dicatat. Tidak ada uang yang ditransfer."
+                }, color = InkMuted)
+                BerandaAction(if (removeSchedule) "Hapus jadwal" else if (picked.isActive) "Jeda" else "Aktifkan", {
+                    selectedSchedule = null
+                    if (removeSchedule) onDeleteRecurring(picked) else onToggleRecurringActive(picked)
+                }, Modifier.fillMaxWidth(), enabled = live == picked && (count ?: -1) >= 0)
+                BerandaAction("Batal", ::goBack, Modifier.fillMaxWidth(), primary = false)
+            }
+            return@EditorialDialog
+        }
         if (choosingCategory) {
             BerandaCategoryPicker(
                 title = "Pilih kategori rutinitas",
@@ -1194,7 +1248,7 @@ fun RecurringTransactionManagementDialog(
                         Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text("Dicatat otomatis tiap bulan.", color = InkMuted, style = MaterialTheme.typography.bodySmall)
+                        Text("Catbit mencatatnya tiap bulan. Tidak ada uang yang ditransfer.", color = InkMuted, style = MaterialTheme.typography.bodySmall)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             BerandaAction("Pengeluaran", { type = "expense" }, Modifier.weight(1f), primary = type == "expense")
                             BerandaAction("Pemasukan", { type = "income" }, Modifier.weight(1f), primary = type == "income")
@@ -1235,17 +1289,13 @@ fun RecurringTransactionManagementDialog(
                                 }
                             }
                         }
-                        if (showDayPicker) {
-                            TanggalRutinitasDialog(
-                                initialDay = day,
-                                onSelected = { picked ->
-                                    day = picked
-                                    showDayPicker = false
-                                },
-                                onDismissRequest = { showDayPicker = false }
-                            )
-                        }
-                        Text("Berulang pada tanggal $day setiap bulan.", color = InkMuted, style = MaterialTheme.typography.bodySmall)
+                        val today = java.time.LocalDate.now()
+                        val thisMonth = java.time.YearMonth.from(today)
+                        val first = thisMonth.atDay(minOf(day, thisMonth.lengthOfMonth()))
+                        Text("Catatan pertama " + first.format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.forLanguageTag("id-ID"))) +
+                            (if (!first.isAfter(today)) " akan dibuat saat disimpan." else ".") +
+                            (if (day >= 29) " Di bulan pendek, dipakai hari terakhir." else ""),
+                            color = InkMuted, style = MaterialTheme.typography.bodySmall)
                         BerandaField("Catatan (opsional)") {
                             EditorialTextField(notes, { if (it.length <= 100) notes = it }, placeholder = "cth: token listrik", testTag = "recurring_notes_input")
                         }
@@ -1271,7 +1321,7 @@ fun RecurringTransactionManagementDialog(
                 }
                 else -> {
                     if (recurringTransactions.isEmpty()) {
-                        Text("Belum ada transaksi berulang.", color = InkMuted, style = MaterialTheme.typography.bodyMedium)
+                        Text("Belum ada transaksi rutin.", color = InkMuted, style = MaterialTheme.typography.bodyMedium)
                     } else {
                         Column(
                             Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
@@ -1295,12 +1345,12 @@ fun RecurringTransactionManagementDialog(
                                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                             Switch(
                                                 checked = item.isActive,
-                                                onCheckedChange = { onToggleRecurringActive(item) },
+                                                onCheckedChange = { removeSchedule = false; selectedSchedule = item },
                                                 colors = SwitchDefaults.colors(checkedThumbColor = Cream, checkedTrackColor = Ink,
                                                     uncheckedThumbColor = CreamRaised, uncheckedTrackColor = HairlineStrong),
                                                 modifier = Modifier.testTag("recurring_toggle_active_${item.id}")
                                             )
-                                            IconButton(onClick = { onDeleteRecurring(item) },
+                                            IconButton(onClick = { removeSchedule = true; selectedSchedule = item },
                                                 modifier = Modifier.testTag("delete_recurring_${item.id}")) {
                                                 Icon(Icons.Default.DeleteOutline, "Hapus ${item.description}", tint = BurntOrange)
                                             }
@@ -1312,7 +1362,7 @@ fun RecurringTransactionManagementDialog(
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         BerandaAction("Tutup", onDismissRequest, Modifier.weight(0.8f), primary = false)
-                        BerandaAction("Tambah rutinitas", { adding = true },
+                        BerandaAction("Tambah jadwal", { adding = true },
                             Modifier.weight(1.2f).testTag("add_recurring_trigger_button"))
                     }
                 }

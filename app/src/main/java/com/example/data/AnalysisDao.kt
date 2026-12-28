@@ -38,13 +38,13 @@ interface AnalysisDao {
     fun reportDates(): Flow<List<Long>>
 
     @Query("""
-        SELECT category, 
-               SUM(amount) as totalAmount, 
-               COUNT(id) as transactionCount, 
-               AVG(amount) as averageAmount 
-        FROM financial_records 
-        WHERE type = 'expense' AND date >= :startMs AND date <= :endMs AND isDeleted = 0
-        GROUP BY category 
+        SELECT COALESCE(c.name, r.category) AS category,
+               SUM(r.amount) AS totalAmount, COUNT(r.id) AS transactionCount,
+               AVG(r.amount) AS averageAmount
+        FROM financial_records r
+        LEFT JOIN categories c ON c.id = r.categoryId AND c.isDeleted = 0
+        WHERE r.type = 'expense' AND r.date >= :startMs AND r.date <= :endMs AND r.isDeleted = 0
+        GROUP BY COALESCE(c.name, r.category)
         ORDER BY totalAmount DESC
     """)
     fun getExpenseAggregation(startMs: Long, endMs: Long): Flow<List<CategoryAggregation>>

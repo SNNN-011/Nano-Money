@@ -3,8 +3,7 @@ package com.example
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.data.*
 import com.example.domain.LocalCategoryPreferences
-import com.example.util.BackupHelper
-import com.example.util.DriveBackupEncryption
+import com.example.util.AccountArchive
 import com.example.util.SecurePrefsHelper
 import java.io.File
 import kotlinx.coroutines.runBlocking
@@ -32,14 +31,9 @@ class PersonalCategoryRestoreTest {
         val transaction = FinancialRecord(description = "kopi", amount = 18000L, type = "expense",
             category = coffee.name, date = System.currentTimeMillis(), notes = "")
         records.insert(transaction)
-        val result = BackupHelper.performBackup(app)
-        check(result is BackupHelper.BackupResult.Success) { result.toString() }
-        val encrypted = File(app.cacheDir, "personal.enc")
-        val restored = File(app.cacheDir, "personal.zip")
-        val phrase = java.util.UUID.randomUUID().toString()
-        DriveBackupEncryption.encrypt(result.file, encrypted, phrase)
-        DriveBackupEncryption.decrypt(encrypted, restored, phrase)
-        check(result.file.readBytes().contentEquals(restored.readBytes()))
+        val restored = File(app.cacheDir, "personal.book")
+        val digest = AccountArchive.snapshot(db, prefs, restored)
+        check(AccountArchive.verify(restored).contentEquals(digest))
         local.forget(pet.id)
         local.forget(coffee.id)
         local.setKeywords(coffee.id, "stale")
@@ -47,9 +41,14 @@ class PersonalCategoryRestoreTest {
         records.insert(transaction.copy(description = "penanda"))
         check(db.financialRecordDao().getRecordCount() == 2)
         check(local.suggest(categories.getByType("expense"), "expense", "kopi", "kopi") == null)
-        android.util.Log.i("CatbitRestoreTest", "Archive encrypted round trip OK, marker inserted, rules cleared")
-        val response = BackupHelper.restoreBackup(app, restored)
-        check(response.success) { response.message }
+        val before = File(app.cacheDir, "check.book")
+        try {
+            AccountArchive.replace(db, prefs, restored, AccountArchive.snapshot(db, prefs, before)) { true }
+            AccountArchive.finish(app, db.openHelper.writableDatabase)
+        } finally {
+            restored.delete()
+            before.delete()
+        }
     }
 
     @Test fun verify() = runBlocking {

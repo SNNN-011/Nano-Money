@@ -27,9 +27,9 @@ class OnboardingHostTest {
 
     @Test
     fun anchor_baru_dicari_setelah_tab_tujuan_aktif() {
-        assertTrue(onboardingStepTabActive(OnboardingStep.ADD_TRANSACTION, "TRANSAKSI_BARU"))
+        assertTrue(onboardingStepTabActive(OnboardingStep.ADD_TRANSACTION, "BERANDA"))
         assertTrue(onboardingStepTabActive(OnboardingStep.SEED_DATA, "BERANDA"))
-        assertFalse(onboardingStepTabActive(OnboardingStep.ADD_TRANSACTION, "BERANDA"))
+        assertFalse(onboardingStepTabActive(OnboardingStep.ADD_TRANSACTION, "CHAT"))
         assertFalse(onboardingStepTabActive(OnboardingStep.SEED_DATA, null))
         assertFalse(onboardingStepTabActive(OnboardingStep.SAVE, "EKSPOR_IMPOR_LAMA"))
     }

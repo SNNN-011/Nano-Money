@@ -54,6 +54,7 @@ internal fun DatabaseBackupSection(
     autoBackupHour: Int,
     autoBackupMinute: Int,
     autoBackupDayOfWeek: Int,
+    changeSchedule: (String, Int, Int, Int) -> Unit,
     googleAccountUid: String?,
     googleAccountEmail: String?,
     connectedGoogleDrive: Boolean,
@@ -80,7 +81,6 @@ internal fun DatabaseBackupSection(
     var showDeleteCloudConfirm by remember { mutableStateOf(false) }
     var isDeletingCloud by remember { mutableStateOf(false) }
     var showFirestoreHelpInfo by remember { mutableStateOf(false) }
-    var showRecoveryPhrase by remember { mutableStateOf(false) }
     var showBackupInfo by remember { mutableStateOf(false) }
     var localRestoreCandidate by remember { mutableStateOf<Uri?>(null) }
     val localBackupPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
@@ -91,8 +91,9 @@ internal fun DatabaseBackupSection(
     var initialSyncSucceeded by remember(googleAccountUid) { mutableStateOf<Boolean?>(null) }
 
     val hasGoogleAccount = googleAccountUid != null
-    val workManager = remember(context, hasGoogleAccount) {
-        if (hasGoogleAccount) WorkManager.getInstance(context) else null
+    val observeSync = hasGoogleAccount && (page == SimpanPage.OVERVIEW || page == SimpanPage.CLOUD)
+    val workManager = remember(context, observeSync) {
+        if (observeSync) WorkManager.getInstance(context) else null
     }
     val liveData = remember(workManager) { workManager?.getWorkInfosForUniqueWorkLiveData("SyncUniqueWork") }
     var workInfos by remember { mutableStateOf<List<WorkInfo>>(emptyList()) }
@@ -140,10 +141,11 @@ internal fun DatabaseBackupSection(
 
     when (page) {
         SimpanPage.OVERVIEW -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SimpanHeading("Cadangan & pemulihan")
+            SimpanHeading("Akun dan data")
             SimpanPanel {
                 SimpanRow(
-                    title = "Sinkronisasi cloud",
+                    title = "Sinkronisasi",
+                    subtitle = googleAccountEmail ?: "Hubungkan akun Google",
                     icon = Icons.Default.CloudQueue,
                     onClick = { onPageChanged(SimpanPage.CLOUD) },
                     modifier = Modifier.testTag("cloud_detail_row"),
@@ -171,7 +173,7 @@ internal fun DatabaseBackupSection(
                     icon = Icons.Default.FolderOpen,
                     onClick = {
                         if (SyncCursors.isSyncEnabled(context)) {
-                            Toast.makeText(context, "Matikan sinkronisasi cloud sebelum memulihkan.", Toast.LENGTH_LONG).show()
+                            Toast.makeText(context, "Matikan sinkronisasi sebelum memulihkan.", Toast.LENGTH_LONG).show()
                         } else {
                             localBackupPicker.launch(arrayOf("*/*"))
                         }
@@ -273,7 +275,7 @@ internal fun DatabaseBackupSection(
                             onClick = { showDeleteCloudConfirm = true },
                             enabled = !isStartingSync && !isDeletingCloud && !deletingAccount,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("delete_cloud_data_button")
-                        ) { Text("Hapus data cloud", style = Typography.titleMedium, color = BurntOrange) }
+                        ) { Text("Hapus data sinkronisasi", style = Typography.titleMedium, color = BurntOrange) }
                     }
                 }
             }
@@ -322,6 +324,9 @@ internal fun DatabaseBackupSection(
                 }
             }
 
+            if (googleAccountEmail != null) Text(googleAccountEmail, style = Typography.titleMedium)
+            Text("Google Drive menyimpan cadangan di akun yang kamu pilih. Gunakan akun yang sama untuk memulihkan buku di HP lain.",
+                style = Typography.bodyMedium, color = InkMuted)
             SimpanPanel(tinted = true) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Row(
@@ -330,9 +335,10 @@ internal fun DatabaseBackupSection(
                     ) {
                         SimpanIcon(Icons.Default.Backup)
                         Column(Modifier.weight(1f)) {
-                            Text("Cadangan terakhir", style = Typography.bodySmall, color = InkMuted)
+                            Text(if (connectedGoogleDrive) "Cadangan terakhir" else "Google Drive", style = Typography.bodySmall, color = InkMuted)
                             SimpanHeading(
                                 when {
+                                    !connectedGoogleDrive -> "Belum terhubung"
                                     latestBackup != null -> FormatUtils.formatDriveTimestamp(latestBackup.createdTime)
                                     isDriveProcessing -> "Sedang memuat…"
                                     driveErrorDetailMessage != null -> "Cadangan belum dimuat"
@@ -344,11 +350,6 @@ internal fun DatabaseBackupSection(
                     }
                     if (!connectedGoogleDrive) {
                         val connectLabel = if (hasGoogleAccount) "Hubungkan Google Drive" else "Hubungkan akun Google"
-                        Text(
-                            "Google Drive menyimpan file cadangan Catbit di akun Google kamu.",
-                            style = Typography.bodyMedium,
-                            color = InkMuted
-                        )
                         SimpanAction(
                             text = connectLabel,
                             onClick = if (hasGoogleAccount) onConnectGoogleDrive else onSignInGoogle,
@@ -370,36 +371,17 @@ internal fun DatabaseBackupSection(
                             enabled = !isDriveProcessing,
                             modifier = Modifier.testTag("backup_to_drive_now_button"),
                             onClick = {
+                                val owner = GoogleDriveHelper.getConnectedDriveAccount(context)?.id
                                 onIsDriveProcessingChanged(true)
                                 coroutineScope.launch {
                                     try {
-                                        when (val backup = BackupHelper.performBackup(context)) {
-                                            is BackupHelper.BackupResult.Success -> {
-                                                try {
-                                                    when (val upload = GoogleDriveHelper.uploadBackupToDrive(context, backup.file)) {
-                                                        is GoogleDriveHelper.DriveResult.Success -> {
-                                                            Toast.makeText(
-                                                                context,
-                                                                "Cadangan berhasil diunggah ke Google Drive",
-                                                                Toast.LENGTH_LONG
-                                                            ).show()
-                                                            onDriveErrorDetailMessageChange(null)
-                                                            when (val refreshed = GoogleDriveHelper.listBackupsFromDrive(context)) {
-                                                                is GoogleDriveHelper.DriveResult.Success ->
-                                                                    onDriveBackupListChanged(refreshed.data)
-                                                                is GoogleDriveHelper.DriveResult.Error ->
-                                                                    onDriveErrorDetailMessageChange(refreshed.message)
-                                                            }
-                                                        }
-                                                        is GoogleDriveHelper.DriveResult.Error ->
-                                                            onDriveErrorDetailMessageChange(upload.message)
-                                                    }
-                                                } finally {
-                                                    if (backup.file.exists()) backup.file.delete()
-                                                }
+                                        when (val upload = GoogleDriveHelper.backup(context, owner)) {
+                                            is GoogleDriveHelper.DriveResult.Success -> {
+                                                Toast.makeText(context, "Cadangan tersimpan di Google Drive.", Toast.LENGTH_LONG).show()
+                                                onDriveErrorDetailMessageChange(null)
+                                                onReloadDriveBackups()
                                             }
-                                            is BackupHelper.BackupResult.Error ->
-                                                onDriveErrorDetailMessageChange("Gagal membuat cadangan: ${backup.message}")
+                                            is GoogleDriveHelper.DriveResult.Error -> onDriveErrorDetailMessageChange(upload.message)
                                         }
                                     } finally {
                                         onIsDriveProcessingChanged(false)
@@ -424,6 +406,7 @@ internal fun DatabaseBackupSection(
                         title = "Pencadangan otomatis",
                         subtitle = if (isAutoBackupEnabled) schedule else "Nonaktif",
                         checked = isAutoBackupEnabled,
+                        enabled = !isDriveProcessing,
                         onCheckedChange = { enabled ->
                             onAutoBackupEnabledChanged(enabled)
                             BackupScheduler.schedulePeriodicBackup(
@@ -438,6 +421,13 @@ internal fun DatabaseBackupSection(
                         },
                         modifier = Modifier.testTag("auto_backup_drive_switch")
                     )
+                }
+                var choosing by remember(googleAccountUid) { mutableStateOf(false) }
+                TextButton({ choosing = true }, enabled = !isDriveProcessing) { Text("Atur jadwal · $schedule") }
+                if (choosing) BackupTime(autoBackupInterval, autoBackupHour, autoBackupMinute, autoBackupDayOfWeek,
+                    { choosing = false }) { frequency, hour, minute, day ->
+                    changeSchedule(frequency, hour, minute, day)
+                    choosing = false
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SimpanHeading("Riwayat cadangan")
@@ -465,7 +455,6 @@ internal fun DatabaseBackupSection(
                     }
                 }
             }
-            TextButton(onClick = { showRecoveryPhrase = true }) { Text("Frasa pemulihan cadangan") }
             TextButton(onClick = { showBackupInfo = true }) { Text("Tentang cadangan Drive", color = InkMuted) }
         }
         SimpanPage.PERIOD, SimpanPage.TRASH -> Unit
@@ -476,7 +465,7 @@ internal fun DatabaseBackupSection(
         EditorialDialog(onDismissRequest = { showFirestoreHelpInfo = false }) {
             EditorialDialogCard(title = "Panduan sinkronisasi realtime") {
                 Text(
-                    text = "Sinkronkan catatan transaksi secara otomatis ke cloud, lalu data tersinkron antar perangkat yang memakai akun Google yang sama.\n\n" +
+                    text = "Sinkronkan catatan transaksi secara otomatis ke akun Google agar perubahan ikut muncul di perangkat yang memakai akun Google yang sama.\n\n" +
                         "Saat sakelar mati, tidak ada data yang diunggah; semuanya tetap di HP ini.\n\n" +
                         "Hubungkan akun Google dulu untuk memakai fitur ini.",
                     style = MaterialTheme.typography.bodyMedium,
@@ -495,58 +484,11 @@ internal fun DatabaseBackupSection(
     }
 
     // ── Dialog penjelasan cadangan Drive ─────────────────────────────────────
-    if (showRecoveryPhrase) {
-        var savingPhrase by remember { mutableStateOf(false) }
-        var phrase by remember { mutableStateOf("") }
-        var error by remember { mutableStateOf<String?>(null) }
-        AlertDialog(
-            onDismissRequest = { if (!savingPhrase) showRecoveryPhrase = false },
-            title = { Text("Frasa pemulihan cadangan") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Simpan frasa ini di tempat aman. Masukkan frasa yang sama pada perangkat lain untuk membuka cadangan.")
-                    OutlinedTextField(
-                        value = phrase,
-                        enabled = !savingPhrase,
-                        onValueChange = { phrase = it; error = null },
-                        label = { Text("Frasa pemulihan") },
-                        singleLine = true,
-                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                        isError = error != null
-                    )
-                    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                }
-            },
-            confirmButton = {
-                TextButton(enabled = !savingPhrase, onClick = {
-                    if (savingPhrase) return@TextButton
-                    val submitted = phrase
-                    savingPhrase = true
-                    coroutineScope.launch {
-                        try {
-                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                com.example.util.DriveBackupEncryption.savePhrase(context, submitted)
-                            }
-                            showRecoveryPhrase = false
-                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                            throw cancelled
-                        } catch (failure: Exception) {
-                            error = failure.message ?: "Frasa tidak dapat disimpan."
-                        } finally {
-                            savingPhrase = false
-                        }
-                    }
-                }) { Text("Simpan") }
-            },
-            dismissButton = { TextButton(enabled = !savingPhrase, onClick = { showRecoveryPhrase = false }) { Text("Batal") } }
-        )
-    }
-
     if (showBackupInfo) {
         EditorialDialog(onDismissRequest = { showBackupInfo = false }) {
             EditorialDialogCard(title = "Tentang cadangan Google Drive") {
                 Text(
-                    text = "Cadangan berisi transaksi, kategori, anggaran, dan pengaturan terpilih. PIN dan frasa tidak ikut. Aplikasi menyimpan lima cadangan rutin terenkripsi terbaru di Drive. Cadangan pengaman dan arsip lama dikelola terpisah.\n\n" +
+                    text = "Cadangan berisi transaksi, kategori, anggaran, dan pengaturan terpilih. Aturan kategori ikut disimpan. PIN dan izin tetap di HP. Drive menyimpan lima cadangan biasa terbaru. Cadangan baru memakai akun Google yang sama saat dipulihkan. Salinan pengaman disimpan hingga kamu menghapusnya.\n\n" +
                         "Pencadangan otomatis mengunggah cadangan secara berkala selama akun terhubung.\n\n" +
                         "Memulihkan cadangan akan menggantikan data di HP dengan isi cadangan. Sebelum menimpa, aplikasi membuat cadangan pengaman ke Drive.",
                     style = MaterialTheme.typography.bodyMedium,
@@ -597,7 +539,7 @@ internal fun DatabaseBackupSection(
                                 SyncManager.disableSync(context)
                                 firestoreSyncEnabled = false
                                 onDriveBackupListChanged(emptyList())
-                                Toast.makeText(context, "Akses Google dan sinkronisasi cloud terputus.", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "Akses Google dan sinkronisasi terputus.", Toast.LENGTH_SHORT).show()
                             }
                         },
                         modifier = Modifier.weight(1f),
@@ -633,14 +575,14 @@ internal fun DatabaseBackupSection(
                         testTag = "cancel_delete_drive_backup"
                     )
                     EditorialButton(
-                        text = "Hapus dari cloud",
+                        text = "Hapus dari Drive",
                         onClick = {
                             val driveFile = driveBackupFileToDelete
                             driveBackupFileToDelete = null
                             if (driveFile != null) {
                                 coroutineScope.launch {
                                     onIsDriveProcessingChanged(true)
-                                    when (val delRes = GoogleDriveHelper.deleteBackupFromDrive(context, driveFile.id)) {
+                                    when (val delRes = GoogleDriveHelper.deleteBackupFromDrive(context, driveFile)) {
                                         is GoogleDriveHelper.DriveResult.Success -> {
                                             Toast.makeText(context, "Berhasil menghapus berkas di Google Drive.", Toast.LENGTH_SHORT).show()
                                             // Pesan gagal sebelumnya sudah tidak berlaku.
@@ -671,11 +613,11 @@ internal fun DatabaseBackupSection(
     // ── Dialog peringatan menyalakan sinkronisasi Firestore ──────────────────
     if (showSyncWarning) {
         EditorialDialog(onDismissRequest = { showSyncWarning = false }) {
-            EditorialDialogCard(title = "Nyalakan sinkronisasi cloud?") {
+            EditorialDialogCard(title = "Nyalakan sinkronisasi?") {
                 Text(
-                    text = "Firestore menyinkronkan transaksi, transaksi berulang, kategori, anggaran per kategori, dan batas anggaran bulanan antarperangkat dengan akun Google yang sama. PIN tersimpan di HP ini.\n\n" +
-                        "Aplikasi menyimpan data Firestore tanpa enkripsi sisi klien. Admin proyek yang diberi akses dapat membaca data.\n\n" +
-                        "Sakelar ini menghentikan sinkronisasi saat dimatikan. Gunakan Hapus Data Cloud untuk menghapus salinan Firestore.",
+                    text = "Catbit menyinkronkan transaksi, transaksi berulang, kategori, anggaran per kategori, dan batas anggaran bulanan antarperangkat dengan akun Google yang sama. PIN tersimpan di HP ini.\n\n" +
+                        "Aplikasi menyimpan data sinkronisasi tanpa enkripsi sisi klien. Admin proyek yang diberi akses dapat membaca data.\n\n" +
+                        "Sakelar ini menghentikan sinkronisasi saat dimatikan. Gunakan Hapus data sinkronisasi untuk menghapus salinan di server.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = InkMuted,
                     lineHeight = 20.sp
@@ -727,12 +669,12 @@ internal fun DatabaseBackupSection(
         }
     }
 
-    // ── Dialog konfirmasi hapus data cloud ───────────────────────────────────
+    // ── Dialog konfirmasi hapus data sinkronisasi ───────────────────────────────────
     if (showDeleteCloudConfirm) {
-        EditorialDialog(onDismissRequest = { if (!isDeletingCloud) showDeleteCloudConfirm = false }) {
-            EditorialDialogCard(title = "Hapus data cloud?") {
+        EditorialDialog(onDismissRequest = { if (!isDeletingCloud) showDeleteCloudConfirm = false }, dismissible = !isDeletingCloud) {
+            EditorialDialogCard(title = "Hapus data sinkronisasi?") {
                 Text(
-                    text = "Data transaksi, transaksi berulang, kategori, anggaran per kategori, dan batas anggaran bulanan di Firestore akan dihapus. Sinkronisasi akan dimatikan.\n\n" +
+                    text = "Data transaksi, transaksi berulang, kategori, anggaran per kategori, dan batas anggaran bulanan di server akan dihapus. Sinkronisasi akan dimatikan.\n\n" +
                         "Data di HP ini dan cadangan di Google Drive tetap ada. Menyalakan lagi sinkronisasi akan mengunggah data yang masih ada di HP.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = InkMuted,
@@ -749,7 +691,7 @@ internal fun DatabaseBackupSection(
                             color = BurntOrange
                         )
                         Text(
-                            text = "Menghapus data cloud",
+                            text = "Menghapus data sinkronisasi",
                             style = MaterialTheme.typography.bodySmall,
                             color = InkMuted
                         )
@@ -780,9 +722,9 @@ internal fun DatabaseBackupSection(
                                 Toast.makeText(
                                     context,
                                     if (report.errors.isEmpty()) {
-                                        "Data cloud dihapus. Data di HP tidak disentuh."
+                                        "Data sinkronisasi dihapus. Data di HP tidak disentuh."
                                     } else {
-                                        "Sebagian data cloud gagal dihapus: ${report.errors.joinToString("; ")}"
+                                        "Sebagian data sinkronisasi gagal dihapus: ${report.errors.joinToString("; ")}"
                                     },
                                     Toast.LENGTH_LONG
                                 ).show()
@@ -800,7 +742,7 @@ internal fun DatabaseBackupSection(
     }
 
     localRestoreCandidate?.let { source ->
-        EditorialDialog(onDismissRequest = { if (!isRestoring) localRestoreCandidate = null }) {
+        EditorialDialog(onDismissRequest = { if (!isRestoring) localRestoreCandidate = null }, dismissible = !isRestoring) {
             EditorialDialogCard(title = "Pulihkan cadangan lokal?") {
                 Text(
                     PURGE_WARNING + "Buku dan pengaturan di HP ini akan digantikan isi cadangan. " +
@@ -819,7 +761,7 @@ internal fun DatabaseBackupSection(
                         enabled = !isRestoring
                     )
                     EditorialButton(
-                        text = "Pulihkan sekarang",
+                        text = "Pulihkan ZIP",
                         onClick = {
                             isRestoring = true
                             coroutineScope.launch {
@@ -849,8 +791,9 @@ internal fun DatabaseBackupSection(
     // & tukar database + kunci + pengaturan -> aplikasi mulai ulang sendiri.
     val restoreCandidate = selectedDriveBackupToRestore
     if (restoreCandidate != null) {
-        EditorialDialog(onDismissRequest = { if (!isRestoring) onSelectedDriveBackupToRestoreChange(null) }) {
-            EditorialDialogCard(title = "Pulihkan cadangan ini?") {
+
+        EditorialDialog(onDismissRequest = { if (!isRestoring) onSelectedDriveBackupToRestoreChange(null) }, dismissible = !isRestoring) {
+            EditorialDialogCard(title = "Ganti buku di HP?") {
                 Text(
                     text = restoreCandidate.name,
                     style = MaterialTheme.typography.labelMedium,
@@ -863,11 +806,7 @@ internal fun DatabaseBackupSection(
                     color = InkMuted
                 )
                 Text(
-                    text = PURGE_WARNING + "Seluruh data dan pengaturan di HP ini akan digantikan isi cadangan. " +
-                        "Aplikasi akan menyimpan cadangan pengaman terenkripsi di Drive. " +
-                        "Jika gagal, pemulihan dibatalkan. Arsip lama memerlukan frasa aslinya. " +
-                        "PIN perangkat tidak ikut dipulihkan. " +
-                        "Aplikasi akan dimulai ulang setelah selesai.",
+                    text = "Isi buku di HP ini akan diganti. Catbit akan memeriksa cadangan dan menyimpan salinan pengaman di Drive terlebih dahulu. PIN dan izin tetap di HP. Matikan sinkronisasi sebelum melanjutkan. Aplikasi akan dimulai ulang.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = InkMuted,
                     lineHeight = 20.sp
@@ -903,48 +842,25 @@ internal fun DatabaseBackupSection(
                         testTag = "cancel_restore_drive_backup"
                     )
                     EditorialButton(
-                        text = "Pulihkan sekarang",
+                        text = "Buat salinan dan pulihkan",
                         onClick = {
                             coroutineScope.launch {
                                 isRestoring = true
-                                val downloadTarget = File(context.cacheDir, "restore_download.zip")
                                 try {
-                                    val result = when (val download = GoogleDriveHelper.downloadBackupFromDrive(
-                                        context, restoreCandidate.id, downloadTarget
-                                    )) {
-                                        is GoogleDriveHelper.DriveResult.Error ->
-                                            BackupHelper.RestoreResult(false, download.message)
-                                        is GoogleDriveHelper.DriveResult.Success ->
-                                            com.example.util.BackupCompatibility.withSafetyCopy(
-                                                upload = {
-                                                    val safety = BackupHelper.performBackup(context)
-                                                    if (safety is BackupHelper.BackupResult.Success) {
-                                                        try {
-                                                            val safetyName = "Catbit_backup_safety_${java.util.UUID.randomUUID()}.zip"
-                                                            GoogleDriveHelper.uploadBackupToDrive(
-                                                                context, safety.file, safetyName
-                                                            ) is GoogleDriveHelper.DriveResult.Success
-                                                        } finally {
-                                                            safety.file.delete()
-                                                        }
-                                                    } else false
-                                                },
-                                                restore = { BackupHelper.restoreBackup(context, downloadTarget) }
-                                            )
-                                    }
+                                    val result = GoogleDriveHelper.restore(context, restoreCandidate)
+                                    if (result.success) BackupHelper.restartApplication(context)
                                     if (!result.success) {
                                         Toast.makeText(context, result.message, Toast.LENGTH_LONG).show()
                                         onDriveErrorDetailMessageChange(result.message)
                                     }
                                 } finally {
-                                    downloadTarget.delete()
                                     isRestoring = false
                                 }
                             }
                         },
                         modifier = Modifier.weight(1.2f),
                         trailingArrow = false,
-                        enabled = !isRestoring,
+                        enabled = !isRestoring && !firestoreSyncEnabled,
                         testTag = "confirm_restore_drive_backup"
                     )
                 }
@@ -974,7 +890,7 @@ private fun DriveBackupRow(
                 color = Ink
             )
             Text(
-                text = FormatUtils.formatFileSize(driveFile.sizeBytes),
+                text = (if ("_safety_" in driveFile.name) "Pengaman · " else "") + FormatUtils.formatFileSize(driveFile.sizeBytes),
                 style = Typography.bodySmall,
                 color = InkMuted
             )
@@ -1003,4 +919,37 @@ private fun DriveBackupRow(
 }
 
 internal const val PURGE_WARNING =
-    "Saat sinkronisasi, transaksi yang sudah dihapus permanen di cloud akan dihapus lagi dari buku yang dipulihkan. "
+    "Saat sinkronisasi, transaksi yang sudah dihapus permanen di perangkat lain akan dihapus lagi dari buku yang dipulihkan. "
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BackupTime(frequency: String, hour: Int, minute: Int, day: Int,
+    close: () -> Unit, save: (String, Int, Int, Int) -> Unit) {
+    val clock = rememberTimePickerState(hour, minute, is24Hour = true)
+    var weekly by remember { mutableStateOf(frequency == "weekly") }
+    var selected by remember { mutableIntStateOf(day) }
+    var expanded by remember { mutableStateOf(false) }
+    val days = listOf("Minggu","Senin","Selasa","Rabu","Kamis","Jumat","Sabtu")
+    EditorialDialog(close) {
+        EditorialDialogCard("Jadwal cadangan") {
+            Row {
+                FilterChip(!weekly, { weekly = false }, { Text("Harian") })
+                Spacer(Modifier.width(8.dp))
+                FilterChip(weekly, { weekly = true }, { Text("Mingguan") })
+            }
+            if (weekly) Box {
+                TextButton({ expanded = true }) { Text(days[selected - 1] + " ▾") }
+                DropdownMenu(expanded, { expanded = false }) {
+                    days.forEachIndexed { i, name ->
+                        DropdownMenuItem({ Text(name) }, { selected = i + 1; expanded = false })
+                    }
+                }
+            }
+            TimeInput(clock)
+            Text("Waktu bisa bergeser mengikuti koneksi dan pengaturan daya HP.", color = InkMuted)
+            EditorialButton("Simpan jadwal", {
+                save(if (weekly) "weekly" else "daily", clock.hour, clock.minute, selected)
+            }, Modifier.fillMaxWidth())
+        }
+    }
+}

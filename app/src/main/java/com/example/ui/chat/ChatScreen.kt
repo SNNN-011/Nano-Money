@@ -85,7 +85,11 @@ import com.example.ui.components.EditorialPill
 import com.example.ui.components.EditorialTextField
 import com.example.ui.components.HairlineDivider
 import com.example.ui.components.LabeledField
-import com.example.ui.components.NanoTabHeader
+import com.example.ui.components.*
+import androidx.compose.material.icons.outlined.*
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.unit.sp
 import com.example.ui.components.TapField
 import com.example.ui.components.editorialFieldColors
 
@@ -99,18 +103,16 @@ import com.example.ui.components.editorialFieldColors
 @Composable
 fun ChatScreen(
     viewModel: ChatViewModel,
-    modifier: Modifier = Modifier
-) {
-    MaterialTheme(typography = NanoTabTypography) {
-        ChatScreenContent(viewModel = viewModel, modifier = modifier)
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun ChatScreenContent(
-    viewModel: ChatViewModel,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    settings: () -> Unit = {},
+    manual: () -> Unit = {},
+    home: () -> Unit = {},
+    report: (Boolean) -> Unit = {},
+    detail: (FinancialRecord) -> Unit = {},
+    trash: () -> Unit = {},
+    history: () -> Unit = {},
+    privacyRequested: Boolean = false,
+    consumePrivacy: () -> Unit = {}
 ) {
     val messages by viewModel.messages.collectAsState()
     // Satu sumber kebenaran: bendera dari ViewModel, bukan hasil hitung ulang isi
@@ -118,7 +120,7 @@ private fun ChatScreenContent(
     val isAiProcessing by viewModel.isAiProcessing.collectAsState()
     val focusManager = LocalFocusManager.current
     val signedInUid by viewModel.signedInUid.collectAsState()
-    var inputText by rememberSaveable(signedInUid) { mutableStateOf("") }
+    val inputText by viewModel.draft.collectAsState()
     val listState = rememberLazyListState()
 
     val context = LocalContext.current
@@ -134,66 +136,42 @@ private fun ChatScreenContent(
                 coroutineScope.launch {
                     val firebaseResult = FirebaseSyncHelper.signInWithGoogleInFirebase(context, account)
                     if (firebaseResult.isSuccess) {
-                        Toast.makeText(context, "Berhasil masuk untuk fitur AI!", Toast.LENGTH_SHORT).show()
-                        FirebaseSyncHelper.syncFinancialRecordsWithFirestore(context)
+                        Toast.makeText(context, "Kamu sudah masuk.", Toast.LENGTH_SHORT).show()
+                        if (com.example.data.sync.SyncCursors.isSyncEnabled(context)) FirebaseSyncHelper.syncFinancialRecordsWithFirestore(context)
                     } else {
-                        Toast.makeText(context, "Gagal terhubung ke Firebase: ${firebaseResult.exceptionOrNull()?.localizedMessage}", Toast.LENGTH_LONG).show()
+                        Toast.makeText(context, "Belum bisa masuk. Coba lagi.", Toast.LENGTH_LONG).show()
                     }
                 }
             } catch (e: ApiException) {
                 val statusCode = e.statusCode
                 com.example.util.SecureLog.e("ChatScreen", "Google Sign-In failed: StatusCode=$statusCode", e)
                 if (statusCode != 12501) { // 12501 is user canceled
-                    Toast.makeText(context, "Gagal masuk: ${e.localizedMessage ?: statusCode}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, "Belum bisa masuk. Coba lagi.", Toast.LENGTH_LONG).show()
                 }
             } catch (e: Exception) {
                 com.example.util.SecureLog.e("ChatScreen", "Google Sign-In error", e)
-                Toast.makeText(context, "Kesalahan: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, "Belum bisa masuk. Coba lagi.", Toast.LENGTH_LONG).show()
             }
         }
     }
 
     if (signedInUid == null) {
-        Column(
-            modifier = modifier
-                .fillMaxSize()
-                .padding(24.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Icon(
-                imageVector = Icons.Default.AccountCircle,
-                contentDescription = "Perlu masuk",
-                tint = BurntOrange,
-                modifier = Modifier.size(80.dp)
-            )
-            Spacer(modifier = Modifier.height(24.dp))
-            Text(
-                text = "Masuk untuk memakai AI",
-                style = MaterialTheme.typography.headlineMedium,
-                color = Ink
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = "Masuk dengan akun Google untuk memakai asisten AI di tab ini.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = InkMuted,
-                textAlign = TextAlign.Center
-            )
-            Spacer(modifier = Modifier.height(32.dp))
-            EditorialButton(
-                text = "Masuk dengan Google",
-                onClick = {
-                    val client = com.example.util.GoogleDriveHelper.getGoogleSignInClient(context)
-                    googleSignInLauncher.launch(client.signInIntent)
-                },
-                modifier = Modifier.fillMaxWidth(),
-                expanded = true
-            )
-            if (com.example.util.ReleasePrivacy.hasPrivacyPolicy) {
-                TextButton(onClick = { com.example.util.ReleasePrivacy.openPrivacyPolicy(context) }) {
-                    Text("Kebijakan Privasi", color = InkMuted)
-                }
+        Column(modifier.fillMaxSize()) {
+            PageTitle("Chat", settings)
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically)) {
+                TeddyPrint(Modifier.width(94.dp))
+                Text("Catat lewat Chat", style = MaterialTheme.typography.headlineLarge, color = Ink, textAlign = TextAlign.Center)
+                Text("Masuk dengan Google untuk menggunakan Chat. Kamu tetap bisa mencatat sendiri.",
+                    color = InkMuted, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
+                EditorialButton("Masuk dengan Google", {
+                    googleSignInLauncher.launch(com.example.util.GoogleDriveHelper.getGoogleSignInClient(context).signInIntent)
+                }, Modifier.fillMaxWidth())
+                EditorialButton("Isi sendiri", manual, Modifier.fillMaxWidth(), EditorialButtonStyle.Ghost)
+                if (com.example.util.ReleasePrivacy.hasPrivacyPolicy) TextButton({
+                    com.example.util.ReleasePrivacy.openPrivacyPolicy(context)
+                }) { Text("Kebijakan privasi") }
             }
         }
         return
@@ -202,14 +180,24 @@ private fun ChatScreenContent(
     var showSourceSelector by rememberSaveable(signedInUid) { mutableStateOf(false) }
     var showPendingDatePicker by rememberSaveable { mutableStateOf(false) }
     var showReceiptDatePicker by rememberSaveable { mutableStateOf(false) }
-    var showModelInfo by rememberSaveable { mutableStateOf(false) }
+    var privacy by remember(signedInUid) { mutableStateOf(privacyRequested) }
+    var sendingContent by remember { mutableStateOf(false) }
+    var retryOnline by remember(signedInUid) { mutableStateOf<String?>(null) }
+    var editing by remember(signedInUid) { mutableStateOf(false) }
+    var receiptMinimized by rememberSaveable(signedInUid) { mutableStateOf(false) }
+    var event by remember { mutableIntStateOf(0) }
+    var motion by remember { mutableStateOf(PawMotion.Hello) }
+    var taps by remember { mutableIntStateOf(0) }
+    fun play(move: PawMotion) { motion = move; event++ }
+    val preview by viewModel.preview.collectAsState()
+    val review by viewModel.review.collectAsState()
+    val asking by viewModel.pendingClarificationContext.collectAsState()
+    LaunchedEffect(privacyRequested) {
+        if (privacyRequested) { privacy = true; consumePrivacy() }
+    }
     var showAiCloudConsent by remember(signedInUid) { mutableStateOf(false) }
-    var pendingCloudAction by remember(signedInUid) { mutableStateOf<(() -> Unit)?>(null) }
     var consentRefresh by remember { mutableIntStateOf(0) }
 
-    val engineMode by viewModel.engineMode.collectAsState()
-    val modelState by viewModel.modelState.collectAsState()
-    val hasCloudConsent = remember(consentRefresh, signedInUid) { viewModel.hasAiCloudConsent() }
     val cloudProviders = viewModel.aiCloudProviderNames()
     var checking by remember(signedInUid) { mutableStateOf(false) }
     // Restore the visible route after a cold start. Consent is rechecked at each cloud action.
@@ -231,11 +219,10 @@ private fun ChatScreenContent(
                     if (viewModel.signedInUid.value != uid) return@launch
                     consentRefresh++
                     when {
-                        !available -> Toast.makeText(context, "AI Cloud belum tersedia. Periksa koneksi dan coba lagi nanti.", Toast.LENGTH_LONG).show()
-                        viewModel.hasAiCloudConsent() -> action()
+                        !available -> Toast.makeText(context, "Bantuan internet belum tersedia. Periksa koneksi atau isi sendiri.", Toast.LENGTH_LONG).show()
+                        viewModel.hasAiCloudConsent() && !viewModel.withdrawalPending(uid) -> action()
                         else -> {
                             shownPolicy = CloudRoutes.identity(uid)
-                            pendingCloudAction = action
                             showAiCloudConsent = true
                         }
                     }
@@ -244,35 +231,10 @@ private fun ChatScreenContent(
         }
     }
 
-    val cameraLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.TakePicturePreview()
-    ) { bitmap: Bitmap? ->
-        bitmap?.let {
-            try {
-                val maxDimension = 2048
-                val scale = minOf(
-                    maxDimension / it.width.toFloat(),
-                    maxDimension / it.height.toFloat(),
-                    1f
-                )
-                val scaledBitmap = if (scale < 1f) {
-                    Bitmap.createScaledBitmap(it, (it.width * scale).toInt(), (it.height * scale).toInt(), true)
-                } else {
-                    it
-                }
-                val softwareBitmap = scaledBitmap.copy(Bitmap.Config.ARGB_8888, false)
-                viewModel.scanReceipt(softwareBitmap)
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-        }
-    }
-
+    var pickerUid by rememberSaveable { mutableStateOf<String?>(null) }
     var decodingReceipt by remember(signedInUid) { mutableStateOf(false) }
-    val imagePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        uri?.let { selected ->
+    var cameraName by rememberSaveable { mutableStateOf<String?>(null) }
+    fun decode(selected: Uri, temporary: java.io.File? = null) {
             decodingReceipt = true
             coroutineScope.launch {
                 try {
@@ -295,9 +257,28 @@ private fun ChatScreenContent(
                                 inSampleSize = sampleSize
                                 inPreferredConfig = Bitmap.Config.ARGB_8888
                             }
-                            context.contentResolver.openInputStream(selected)?.use { stream ->
+                            val decoded = context.contentResolver.openInputStream(selected)?.use { stream ->
                                 android.graphics.BitmapFactory.decodeStream(stream, null, decodeOptions)
                             } ?: throw IllegalStateException("Gagal memuat gambar.")
+                            val exif = runCatching {
+                                context.contentResolver.openInputStream(selected)?.use { android.media.ExifInterface(it) }
+                            }.getOrNull()
+                            val orientation = exif?.getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1) ?: 1
+                            if (orientation !in 2..8) decoded else {
+                                val matrix = android.graphics.Matrix().apply {
+                                    when (orientation) {
+                                        2 -> setScale(-1f, 1f)
+                                        3 -> setRotate(180f)
+                                        4 -> setScale(1f, -1f)
+                                        5 -> { setRotate(90f); postScale(-1f, 1f) }
+                                        6 -> setRotate(90f)
+                                        7 -> { setRotate(-90f); postScale(-1f, 1f) }
+                                        8 -> setRotate(-90f)
+                                    }
+                                }
+                                Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+                                    .also { if (it !== decoded) decoded.recycle() }
+                            }
                         } else {
                             val source = ImageDecoder.createSource(context.contentResolver, selected)
                             ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
@@ -315,39 +296,59 @@ private fun ChatScreenContent(
                             }
                         }
                     }
-                    viewModel.scanReceipt(bitmap)
+                    if (pickerUid == viewModel.signedInUid.value && uid == pickerUid) viewModel.preview.value = bitmap
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    com.example.util.SecureLog.e("ChatScreen", "Gagal membuka foto struk", e)
+                    Toast.makeText(context, "Foto tidak bisa dibuka. Pilih foto lain.", Toast.LENGTH_LONG).show()
                 } finally {
+                    temporary?.delete()
                     decodingReceipt = false
                 }
             }
+    }
+    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val name = cameraName
+        cameraName = null
+        if (name != null) {
+            val file = java.io.File(context.cacheDir, "receipts/$name")
+            if (ok && pickerUid == viewModel.signedInUid.value) decode(Uri.fromFile(file), file)
+            else file.delete()
         }
     }
-
-    if (showModelInfo) {
-        NanoAiModeDialog(
-            engineMode = engineMode,
-            cloudAvailable = viewModel.isAiCloudAvailable(),
-            modelState = modelState,
-            onSelect = viewModel::setEngine,
-            onDownload = viewModel::downloadModel,
-            onCancelDownload = viewModel::cancelDownload,
-            onDismiss = { showModelInfo = false }
-        )
+    fun launchCamera() {
+        pickerUid = uid
+        val dir = java.io.File(context.cacheDir, "receipts")
+        try {
+            dir.mkdirs()
+            val file = java.io.File.createTempFile("scan-", ".jpg", dir)
+            cameraName = file.name
+            cameraLauncher.launch(androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".receipts", file))
+        } catch (_: Exception) {
+            cameraName?.let { java.io.File(dir, it).delete() }
+            cameraName = null
+            Toast.makeText(context, "Kamera belum bisa dibuka. Pilih foto dari galeri.", Toast.LENGTH_LONG).show()
+        }
     }
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        if (it && viewModel.signedInUid.value == uid) launchCamera()
+        else Toast.makeText(context, "Kamera belum diizinkan. Kamu bisa memilih foto dari galeri.", Toast.LENGTH_LONG).show()
+    }
+    val imagePickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) decode(uri)
+    }
+
+    if (privacy && !showAiCloudConsent) PrivacyPanel(viewModel, uid, consentRefresh, checking,
+        { consentRefresh++ }, { sendingContent = false; runWithCloudConsent {} }, { privacy = false })
 
     if (showAiCloudConsent) {
         AiCloudConsentDialog(
+            sending = sendingContent,
             providerNames = cloudProviders,
             notice = CloudRoutes.current(uid)?.notice.orEmpty(),
             onAllow = {
                 if (!checking) {
-                    val action = pendingCloudAction
                     val expectedPolicy = shownPolicy
-                    pendingCloudAction = null
                     showAiCloudConsent = false
                     checking = true
                     coroutineScope.launch {
@@ -356,9 +357,9 @@ private fun ChatScreenContent(
                             consentRefresh++
                             if (saved && expectedPolicy == CloudRoutes.identity(uid) &&
                                 viewModel.signedInUid.value == uid && viewModel.hasAiCloudConsent()) {
-                                action?.invoke()
+                                if (sendingContent) Toast.makeText(context, "Izin tersimpan. Periksa lagi sebelum mengirim.", Toast.LENGTH_SHORT).show()
                             } else {
-                                Toast.makeText(context, "Izin belum dikonfirmasi server. Transaksi tidak dikirim.", Toast.LENGTH_LONG).show()
+                                Toast.makeText(context, "Izin belum dikonfirmasi. Data tidak dikirim.", Toast.LENGTH_LONG).show()
                             }
                         } finally { checking = false }
                     }
@@ -366,7 +367,6 @@ private fun ChatScreenContent(
             },
             onCancel = {
                 showAiCloudConsent = false
-                pendingCloudAction = null
             }
         )
     }
@@ -376,36 +376,27 @@ private fun ChatScreenContent(
             onDismiss = { showSourceSelector = false },
             onTakePhoto = {
                 showSourceSelector = false
-                cameraLauncher.launch(null)
+                val needsPermission = context.packageManager.getPackageInfo(context.packageName,
+                    android.content.pm.PackageManager.GET_PERMISSIONS).requestedPermissions
+                    ?.contains(android.Manifest.permission.CAMERA) == true
+                if (needsPermission) cameraPermission.launch(android.Manifest.permission.CAMERA)
+                else launchCamera()
             },
             onChoosePhoto = {
                 showSourceSelector = false
+                pickerUid = uid
                 imagePickerLauncher.launch("image/*")
             }
         )
     }
 
     val pendingConfirmation by viewModel.pendingConfirmation.collectAsState()
-    var reviewGeneration by remember { mutableIntStateOf(0) }
-    pendingConfirmation?.let { pending ->
-        key(reviewGeneration) {
-            TransactionReviewBottomSheet(
-                onCancel = {
-                    reviewGeneration++
-                    showPendingDatePicker = false
-                    viewModel.cancelPendingTransaction()
-                },
-                onConfirm = {
-                    reviewGeneration++
-                    showPendingDatePicker = false
-                    viewModel.confirmPendingTransaction()
-                }
-            ) {
-                PendingTransactionFields(
-                    pending = pending,
-                    viewModel = viewModel,
-                    onPickDate = { showPendingDatePicker = true }
-                )
+    if (editing && !showPendingDatePicker) pendingConfirmation?.let { pending ->
+        EditorialDialog({ editing = false }) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 18.dp)) {
+                SheetTitle("Ubah transaksi") { editing = false }
+                PendingTransactionFields(pending, viewModel) { showPendingDatePicker = true }
+                EditorialButton("Selesai", { editing = false }, Modifier.fillMaxWidth())
             }
         }
     }
@@ -437,134 +428,72 @@ private fun ChatScreenContent(
     }
 
     val hasPending = pendingConfirmation != null || pendingReceiptConfirmation != null
-    val reviewingReceipt = pendingConfirmation == null && pendingReceiptConfirmation != null
-    val canAttach = !hasPending && !isAiProcessing && !checking && !decodingReceipt
-    val composerEnabled = !hasPending && !isAiProcessing && !decodingReceipt &&
-        (!checking || engineMode == LocalAiConfig.ENGINE_LOCAL)
+    val reviewingReceipt = pendingReceiptConfirmation != null && !receiptMinimized
+    val canSend = !hasPending && !isAiProcessing && !decodingReceipt && !review.writing
     val openPhotoDialog: () -> Unit = {
         focusManager.clearFocus()
-        runWithCloudConsent { showSourceSelector = true }
+        showSourceSelector = true
     }
-
     val submitText: () -> Unit = {
-        if (inputText.trim().isNotEmpty() && composerEnabled) {
-            val text = inputText
-            val send = {
-                viewModel.sendMessage(text)
-                inputText = ""
-                focusManager.clearFocus()
-            }
-            if (engineMode == LocalAiConfig.ENGINE_LOCAL) send() else runWithCloudConsent(send)
+        if (canSend && viewModel.sendMessage(inputText.trim())) {
+            focusManager.clearFocus()
+            play(PawMotion.Send)
         }
     }
-
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = Cream
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .windowInsetsPadding(WindowInsets.ime)
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.lg)
-                    .padding(top = Spacing.lg)
-            ) {
-                if (reviewingReceipt) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = viewModel::cancelPendingReceipt) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = Ink)
-                        }
-                        Text(
-                            text = "Periksa struk",
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = Ink,
-                            modifier = Modifier.semantics { heading() }
-                        )
-                    }
-                    HairlineDivider()
+    val photo = preview
+    val online = retryOnline
+    if (!showAiCloudConsent && !showSourceSelector && (photo != null || online != null)) {
+        val close = { viewModel.preview.value = null; retryOnline = null }
+        EditorialDialog(close, dismissible = !checking) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 22.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                SheetTitle(if (photo != null) "Foto struk" else "Coba lewat internet") { if (!checking) close() }
+                if (photo != null) {
+                    Image(photo.asImageBitmap(), "Pratinjau struk", Modifier.fillMaxWidth().heightIn(max = 290.dp), contentScale = ContentScale.Fit)
+                    Text("Foto belum dikirim. Tutupi informasi pribadi. Foto dan nama kategori pengeluaran akan dikirim lewat internet.", color = InkMuted)
+                    TextButton({ showSourceSelector = true }, enabled = !checking) { Text("Ganti foto") }
                 } else {
-                    NanoTabHeader(title = "Chat")
-                    val usingLocalAi = engineMode == LocalAiConfig.ENGINE_LOCAL
-                    val cloudAvailable = viewModel.isAiCloudAvailable()
-                    val ready = usingLocalAi || (cloudAvailable && hasCloudConsent)
-                    val status = when {
-                        usingLocalAi && ready -> "AI lokal siap"
-                        usingLocalAi -> "AI lokal belum siap"
-                        checking -> "Memeriksa penyedia…"
-                        !cloudAvailable -> "AI Cloud belum tersedia"
-                        !hasCloudConsent -> "AI Cloud menunggu izin"
-                        else -> cloudProviders.firstOrNull() ?: "AI Cloud siap"
-                    }
-                    val statusColor = if (ready) ForestGreen else InkMuted
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.md),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
-                    ) {
-                        Box(
-                            Modifier.size(36.dp).background(Ink, CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Default.SmartToy, contentDescription = null, tint = Cream,
-                                modifier = Modifier.size(20.dp))
-                        }
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                            Text("Catbit AI", style = MaterialTheme.typography.titleMedium, color = Ink)
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
-                            ) {
-                                Box(Modifier.size(6.dp).background(statusColor, CircleShape))
-                                Text(status, style = MaterialTheme.typography.bodySmall, color = statusColor)
-                            }
-                        }
-                        IconButton(onClick = {
-                            focusManager.clearFocus()
-                            showModelInfo = true
-                        }, modifier = Modifier.testTag("nano_ai_info_button")) {
-                            Icon(Icons.Outlined.Info, contentDescription = "Info Catbit AI", tint = InkMuted)
-                        }
-                    }
-                    val pendingRevoke = viewModel.withdrawalPending(uid)
-                    val canWithdraw = viewModel.canWithdraw(uid)
-                    if (cloudAvailable || canWithdraw) {
-                        TextButton(
-                            onClick = {
-                                if (canWithdraw) {
-                                    pendingCloudAction = null
-                                    val blocked = viewModel.blockCloud(uid)
-                                    consentRefresh++
-                                    checking = true
-                                    coroutineScope.launch {
-                                        try {
-                                            val synced = blocked && viewModel.syncWithdrawal(uid)
-                                            consentRefresh++
-                                            val message = if (synced) "Izin AI Cloud dicabut."
-                                                else "AI diblokir di HP ini. Buka Chat saat online untuk menyelesaikan pencabutan."
-                                            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
-                                        } finally { checking = false }
-                                    }
-                                } else {
-                                    runWithCloudConsent {}
-                                }
-                            },
-                            enabled = !checking && !isAiProcessing,
-                            modifier = Modifier.align(Alignment.End).testTag("ai_cloud_consent_button")
-                        ) {
-                            Text(when {
-                                pendingRevoke -> "Sinkronkan pencabutan izin"
-                                canWithdraw -> "Cabut izin AI Cloud"
-                                else -> "Izin AI Cloud"
-                            }, color = InkMuted)
-                        }
-                    }
-                    HairlineDivider()
+                    Text(online.orEmpty())
+                    Text("Pesan ini dan nama kategori pemasukan serta pengeluaran akan dikirim lewat internet.", color = InkMuted)
                 }
+                EditorialButton(if (checking) "Memeriksa izin…" else if (photo != null) "Kirim struk" else "Kirim pesan", {
+                    sendingContent = true
+                    runWithCloudConsent {
+                        if (photo != null && viewModel.preview.value === photo) {
+                            receiptMinimized = false
+                            viewModel.scanReceipt(photo)
+                        } else if (online != null) {
+                            viewModel.requestOnline(online, uid)
+                            retryOnline = null
+                        }
+                    }
+                }, Modifier.fillMaxWidth(), enabled = !checking && canSend)
+                TextButton({ close(); manual() }, enabled = !checking) { Text("Isi sendiri") }
             }
-
+        }
+    }
+    var initialized by remember { mutableStateOf(false) }
+    LaunchedEffect(messages.size, pendingConfirmation != null, pendingReceiptConfirmation != null, isAiProcessing) {
+        if (initialized && !isAiProcessing) {
+            val last = messages.lastOrNull()
+            play(if (last is ChatMessage.ReceiptSaved || last is ChatMessage.AiMessage && last.record != null && !hasPending)
+                PawMotion.Saved else PawMotion.Reply)
+        }
+        initialized = true
+    }
+    val scrolled by remember { derivedStateOf { listState.canScrollBackward } }
+    Column(modifier.fillMaxSize()) {
+        if (reviewingReceipt) {
+            BackHandler { receiptMinimized = true }
+            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton({ receiptMinimized = true }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Kembali") }
+                Text("Periksa struk", style = MaterialTheme.typography.headlineSmall)
+            }
+        } else {
+            ChatHeader(scrolled, motion, event, {
+                play(listOf(PawMotion.Spin, PawMotion.Hello, PawMotion.Saved, PawMotion.Sway)[taps++ % 4])
+            }, { privacy = true }, settings)
+        }
             val receipt = pendingReceiptConfirmation
             if (reviewingReceipt && receipt != null) {
                 Column(Modifier.weight(1f).fillMaxWidth()) {
@@ -589,127 +518,51 @@ private fun ChatScreenContent(
                             modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm)
                         )
                     }
-                    val count = receipt.grouped.count { it.amount > 0 }
+                    val count = receipt.grouped.size
+                    val writing by viewModel.receiptWriting.collectAsState()
+                    if (writing) LinearProgressIndicator(Modifier.fillMaxWidth())
                     ConfirmFooter(
                         onCancel = viewModel::cancelPendingReceipt,
                         onConfirm = viewModel::confirmPendingReceipt,
-                        confirmText = if (count <= 1) "Simpan transaksi" else "Simpan ${count} transaksi",
+                        confirmText = if (writing) "Menyimpan…" else "Catat $count transaksi",
                         confirmTag = "confirm_receipt_yes_button",
                         cancelTag = "confirm_receipt_no_button"
                     )
                 }
             } else {
-                ChatMessageList(
-                    messages = messages,
-                    isAiProcessing = isAiProcessing,
-                    listState = listState,
-                    onCancelProcessing = viewModel::cancelAiProcessing,
-                    onRetryMessage = { failed ->
-                        val retry = { viewModel.retryMessage(failed) }
-                        if (engineMode == LocalAiConfig.ENGINE_LOCAL) retry() else runWithCloudConsent(retry)
+                ChatMessageList(messages, isAiProcessing, listState, viewModel::cancelAiProcessing,
+                    { failed -> if (canSend) viewModel.retryMessage(failed) }, openPhotoDialog,
+                    modifier = Modifier.weight(1f), onExample = { viewModel.draft.value = "Beli bakso 15k" },
+                    onManual = manual, onInternet = { retryOnline = it }, onHome = home, onReport = report,
+                    onHistory = history, onRecord = { record ->
+                        coroutineScope.launch {
+                            val latest = runCatching { viewModel.latest(record) }.getOrNull()
+                            when {
+                                latest == null -> Toast.makeText(context, "Transaksi tidak ditemukan.", Toast.LENGTH_SHORT).show()
+                                latest.isDeleted -> trash()
+                                else -> detail(latest)
+                            }
+                        }
                     },
-                    onChooseReceiptPhoto = openPhotoDialog,
-                    cloudAvailable = viewModel.isAiCloudAvailable(),
-                    modifier = Modifier.weight(1f)
+                    extraKey = pendingConfirmation != null || receiptMinimized,
+                    footer = {
+                        pendingConfirmation?.let { proposal ->
+                            Proposal(proposal, review, { editing = true }, viewModel::cancelPendingTransaction, viewModel::confirmPendingTransaction)
+                        }
+                        if (pendingReceiptConfirmation != null && receiptMinimized)
+                            EditorialButton("Lanjutkan periksa struk", { receiptMinimized = false }, Modifier.fillMaxWidth())
+                    }
                 )
+                if (decodingReceipt) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (!reviewingReceipt) ChatComposer(inputText, { viewModel.draft.value = it; play(PawMotion.Type) },
+                    canSend, openPhotoDialog.takeIf { canSend && !checking }, submitText, asking != null)
             }
-
-            if (!reviewingReceipt) {
-                HairlineDivider()
-
-                // Input Bar
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(CreamRaised)
-                        .padding(horizontal = Spacing.md, vertical = Spacing.sm),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
-                ) {
-                    if (viewModel.isAiCloudAvailable()) IconButton(
-                        onClick = openPhotoDialog,
-                        enabled = canAttach,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(RoundedCornerShape(CornerRadius.md))
-                            .background(Hairline)
-                            .testTag("chat_receipt_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.PhotoCamera,
-                            contentDescription = "Tambahkan foto struk",
-                            tint = if (canAttach) Ink else InkMuted
-                        )
-                    }
-
-                    OutlinedTextField(
-                        value = inputText,
-                        onValueChange = { inputText = it },
-                        enabled = composerEnabled,
-                        placeholder = {
-                            val isScanning = decodingReceipt || messages.any { it is ChatMessage.ScanningReceiptIndicator }
-                            val placeholderText = when {
-                                isAiProcessing && isScanning -> "Menganalisis struk"
-                                isAiProcessing -> "AI sedang memproses"
-                                else -> "Tulis transaksi…"
-                            }
-                            Text(
-                                placeholderText,
-                                color = InkMuted,
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("chat_input_field"),
-                        // Gaya kolom isian editorial: latar krem, bingkai rambut yang
-                        // menyala jingga saat fokus, sama seperti kolom di dialog.
-                        colors = editorialFieldColors(),
-                        shape = RoundedCornerShape(CornerRadius.md),
-                        maxLines = 3,
-                        keyboardOptions = KeyboardOptions(
-                            imeAction = ImeAction.Send
-                        ),
-                        keyboardActions = KeyboardActions(
-                            onSend = { submitText() }
-                        )
-                    )
-
-                    IconButton(
-                        onClick = { submitText() },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(RoundedCornerShape(CornerRadius.md))
-                            .background(
-                                if (inputText.trim().isEmpty() || !composerEnabled) {
-                                    Hairline
-                                } else {
-                                    Ink
-                                }
-                            )
-                            .testTag("chat_send_button"),
-                        enabled = composerEnabled && inputText.trim().isNotEmpty()
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Send,
-                            contentDescription = "Kirim",
-                            tint = if (inputText.trim().isEmpty() || !composerEnabled) {
-                                InkMuted
-                            } else {
-                                Cream
-                            }
-                        )
-                    }
-                }
-            }
-        }
     }
 }
 
-
-
 @Composable
 private fun AiCloudConsentDialog(
+    sending: Boolean,
     providerNames: List<String>,
     notice: List<String>,
     onAllow: () -> Unit,
@@ -728,14 +581,14 @@ private fun AiCloudConsentDialog(
                 verticalArrangement = Arrangement.spacedBy(Spacing.md)
             ) {
                 Text(
-                    "Izinkan AI Cloud?",
+                    "Izinkan bantuan lewat internet?",
                     style = MaterialTheme.typography.headlineSmall,
                     color = Ink,
                     modifier = Modifier.semantics { heading() }
                 )
                 Text(
-                    "Catbit akan mengirim teks transaksi, konteks klarifikasi, dan kategori yang relevan. " +
-                        "Foto struk diproses di cloud meski mode teks lokal dipilih. Tutupi data pribadi dan nomor rekening sebelum mengirim.",
+                    "Izin mencakup pesan, jawaban terkait, nama kategori dan foto struk. Kamu memilih setiap pengiriman. " +
+                        "Foto struk perlu internet. Tutupi data pribadi dan nomor rekening sebelum mengirim.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Ink
                 )
@@ -781,53 +634,22 @@ private fun AiCloudConsentDialog(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("ai_cloud_consent_allow"),
                     shape = RoundedCornerShape(CornerRadius.sm),
                     colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = Cream)
-                ) { Text("Izinkan dan lanjutkan") }
+                ) { Text("Izinkan") }
             }
         }
     }
 }
 
 @Composable
-internal fun NanoAiModeDialog(
-    engineMode: String,
-    modelState: ModelState,
-    cloudAvailable: Boolean = true,
-    onSelect: (String) -> Unit,
-    onDownload: () -> Unit,
-    onCancelDownload: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    val localSelected = engineMode == LocalAiConfig.ENGINE_LOCAL
-    EditorialDialog(onDismissRequest = onDismiss) {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(CornerRadius.lg),
-            colors = CardDefaults.cardColors(containerColor = CreamRaised),
-            border = BorderStroke(1.dp, Hairline)
-        ) {
-            Column(
-                Modifier.verticalScroll(rememberScrollState()).padding(Spacing.card),
-                verticalArrangement = Arrangement.spacedBy(Spacing.md)
-            ) {
-                Text("Mode Catbit AI", style = MaterialTheme.typography.headlineSmall, color = Ink,
-                    modifier = Modifier.semantics { heading() })
-                Text(if (cloudAvailable) "Pilih cara Catbit AI membaca transaksi." else "AI Cloud dan foto struk belum tersedia. Teks diproses di perangkat.", style = MaterialTheme.typography.bodyMedium, color = InkMuted)
-                Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                    if (cloudAvailable) NanoAiModeOption(
-                        "AI Cloud", "Butuh internet. Bisa membaca foto struk.",
-                        !localSelected
-                    ) { onSelect(LocalAiConfig.ENGINE_CLOUD) }
-                    NanoAiModeOption(
-                        "AI Lokal", "Teks saja. IndoBERT tersedia langsung di perangkat.",
-                        localSelected
-                    ) { onSelect(LocalAiConfig.ENGINE_LOCAL) }
-                }
-                if (localSelected || modelState is ModelState.Downloading || modelState is ModelState.Verifying) {
+internal fun ChatUpdateDialog(modelState: ModelState, onDownload: () -> Unit, onCancelDownload: () -> Unit, onDismiss: () -> Unit) {
+    EditorialDialog(onDismiss) {
+        EditorialDialogCard("Pembaruan Chat") {
+            Text("Pembaca pesan sudah tersedia di HP. Pembaruan bersifat pilihan.", color = InkMuted)
                     when (modelState) {
                         is ModelState.Ready -> {
-                            Text("IndoBERT Lite · v" + modelState.version, color = ForestGreen)
+                            Text("Pembaca saat ini · v" + modelState.version, color = ForestGreen)
                             if (modelState.message.isNotBlank()) Text(modelState.message, color = InkMuted)
-                            TextButton(onClick = onDownload) { Text("Cek pembaruan model", color = Ink) }
+                            TextButton(onClick = onDownload) { Text("Cek pembaruan Chat", color = Ink) }
                         }
                         is ModelState.Available -> TextButton(onClick = onDownload) {
                             Text("Unduh v" + modelState.update.version + " (" +
@@ -844,42 +666,10 @@ internal fun NanoAiModeDialog(
                                 Text("Batal unduh (${(modelState.fraction * 100).toInt()}%)", color = Ink)
                             }
                         }
-                        ModelState.Verifying -> Text("Memeriksa model", color = InkMuted)
+                        ModelState.Verifying -> Text("Memeriksa pembaruan", color = InkMuted)
                     }
-                }
-                Button(
-                    onClick = onDismiss,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("model_info_understand_button"),
-                    shape = RoundedCornerShape(CornerRadius.sm),
-                    colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = Cream)
-                ) { Text("Tutup") }
-            }
+            TextButton(onDismiss) { Text("Tutup") }
         }
-    }
-}
-
-@Composable
-private fun NanoAiModeOption(title: String, detail: String, selected: Boolean, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(CornerRadius.md)
-    Row(
-        modifier = Modifier.fillMaxWidth()
-            .clip(shape)
-            .background(if (selected) CardCore else CreamRaised)
-            .border(1.dp, if (selected) HairlineStrong else Hairline, shape)
-            .selectable(selected, role = Role.RadioButton, onClick = onClick)
-            .padding(Spacing.md),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Spacing.md)
-    ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, color = Ink)
-            Text(detail, style = MaterialTheme.typography.bodySmall, color = InkMuted)
-        }
-        RadioButton(
-            selected = selected,
-            onClick = null,
-            colors = RadioButtonDefaults.colors(selectedColor = Ink, unselectedColor = InkMuted)
-        )
     }
 }
 
@@ -907,7 +697,8 @@ internal fun ChatReviewCategoryField(
         val current = CategoryIconMapper.extractEmojiAndLabel(category).second
         val selected = options.firstOrNull { it.first == category }
             ?: options.firstOrNull { it.second.equals(current, ignoreCase = true) }
-        EditorialDialog(onDismissRequest = { choosing = false }) {
+        androidx.activity.compose.BackHandler { choosing = false }
+        Box(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
             BerandaCategoryPicker(
                 title = "Pilih kategori",
                 options = options,
@@ -948,6 +739,7 @@ internal fun ReceiptPhotoDialog(
                 )
                 Spacer(Modifier.height(Spacing.lg))
                 HairlineDivider()
+                Text("Perlu internet untuk membaca struk. Periksa foto sebelum mengirim.", color = InkMuted)
                 ReceiptPhotoOption("Ambil foto", "Buka kamera", Icons.Default.PhotoCamera, "camera_button", onTakePhoto)
                 HairlineDivider()
                 ReceiptPhotoOption(
@@ -1011,31 +803,26 @@ internal fun ChatMessageList(
     onRetryMessage: (ChatMessage.AiMessage) -> Unit,
     onChooseReceiptPhoto: () -> Unit,
     cloudAvailable: Boolean = true,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onExample: () -> Unit = {}, onManual: () -> Unit = {}, onInternet: (String) -> Unit = {},
+    onHome: () -> Unit = {}, onReport: (Boolean) -> Unit = {}, onRecord: (FinancialRecord) -> Unit = {},
+    onHistory: () -> Unit = {}, extraKey: Boolean = false, footer: @Composable () -> Unit = {}
 ) {
-    LaunchedEffect(messages.size, isAiProcessing) {
-        if (messages.isNotEmpty()) {
-            listState.animateScrollToItem(messages.size + if (isAiProcessing) 1 else 0)
-        }
+    LaunchedEffect(messages.size, isAiProcessing, extraKey) {
+        if (messages.isNotEmpty()) listState.scrollToItem(messages.lastIndex + if (isAiProcessing || extraKey) 1 else 0)
     }
     LazyColumn(
-        state = listState,
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = Spacing.md)
-            .testTag("chat_messages_list"),
-        verticalArrangement = Arrangement.spacedBy(Spacing.md),
-        contentPadding = PaddingValues(top = Spacing.lg, bottom = Spacing.lg)
+        state = listState, modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("chat_messages_list"),
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Bottom),
+        contentPadding = PaddingValues(vertical = 12.dp)
     ) {
-        item(key = "chat_greeting") {
-            AiMessageBubble(
-                text = "Halo! Coba tulis ‘beli es krim 5 ribu’." +
-                    (if (cloudAvailable) " Kamu juga bisa memindai struk lewat AI Cloud." else "") +
-                    " Hasil AI bisa salah. Periksa sebelum menyimpan.",
-                record = null
-            )
+        if (messages.isEmpty()) item("chat_greeting") {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                AiMessageBubble("Ada yang mau dicatat?", null)
+                EditorialButton("Beli bakso 15k  ↗", onExample, style = EditorialButtonStyle.Ghost)
+            }
         }
-        items(messages) { message ->
+        itemsIndexed(messages, key = { index, _ -> index }, contentType = { _, line -> line.javaClass.name }) { _, message ->
             when (message) {
                 is ChatMessage.UserMessage -> {
                     UserMessageBubble(text = message.text)
@@ -1044,14 +831,29 @@ internal fun ChatMessageList(
                     UserImageMessageBubble(bitmap = message.bitmap)
                 }
                 is ChatMessage.AiMessage -> {
-                    AiMessageBubble(
-                        text = message.text,
-                        record = message.record,
-                        isError = message.isError,
-                        // Tombol "Coba lagi" hanya untuk kegagalan yang
-                        // teks aslinya masih tersimpan.
-                        onRetry = message.retryText?.let { { onRetryMessage(message) } }
-                    )
+                    when {
+                        message.record != null -> {
+                            val row = message.record
+                            BezelCard(contentPadding = 14.dp) {
+                                Text(row.description + " · " + (if (row.type == "income") "+" else "−") + rupiah(row.amount),
+                                    style = MaterialTheme.typography.titleMedium, color = Ink)
+                                Text("Tercatat", color = ForestGreen)
+                                TextButton({ onRecord(row) }) { Text("Lihat transaksi") }
+                            }
+                        }
+                        message.text == "Lihat saldo di Beranda" -> TextButton(onHome) { Text(message.text) }
+                        message.text == "Lihat laporan bulan lalu" || message.text == "Buka Laporan" ->
+                            TextButton({ onReport(message.text.endsWith("lalu")) }) { Text(message.text) }
+                        else -> Column {
+                            AiMessageBubble(message.text, null, message.isError,
+                                message.retryText?.takeIf { !isAiProcessing && !extraKey && message === messages.lastOrNull() }?.let { { onRetryMessage(message) } })
+                            if (message.isError && !isAiProcessing && !extraKey && message === messages.lastOrNull()) {
+                                TextButton(onManual) { Text("Isi sendiri") }
+                                if (message.retryText != null && !message.text.startsWith("Pisahkan"))
+                                    TextButton({ onInternet(message.retryText) }) { Text("Coba lewat internet") }
+                            }
+                        }
+                    }
                 }
                 is ChatMessage.TypingIndicator -> {
                     TypingIndicatorRow()
@@ -1063,15 +865,18 @@ internal fun ChatMessageList(
                     success = false,
                     onChoosePhoto = onChooseReceiptPhoto.takeUnless { isAiProcessing || !cloudAvailable }
                 )
-                is ChatMessage.ReceiptSaved -> ReceiptStatusCard(
+                is ChatMessage.ReceiptSaved -> Column { ReceiptStatusCard(
                     title = "Struk tersimpan",
                     detail = "${message.count} transaksi",
                     success = true,
                     receiptTitle = message.title,
                     receiptTotal = message.total
                 )
+                    TextButton(onHistory) { Text("Lihat transaksi") }
+                }
             }
         }
+        if (extraKey) item("active_review") { footer() }
         if (isAiProcessing) {
             item(key = "cancel_ai_request") {
                 Row(
@@ -1173,7 +978,7 @@ private fun PendingTransactionFields(
             EditorialPill(
                 text = "Pengeluaran",
                 selected = !isIncome,
-                onClick = { viewModel.updatePendingTransaction(pending.copy(type = "expense")) },
+                onClick = { viewModel.updatePendingTransaction(pending.copy(type = "expense", category = expenseCategories.firstOrNull() ?: "Lainnya")) },
                 modifier = Modifier.weight(1f),
                 textStyle = MaterialTheme.typography.labelLarge,
                 contentPadding = Spacing.sm
@@ -1181,7 +986,7 @@ private fun PendingTransactionFields(
             EditorialPill(
                 text = "Pemasukan",
                 selected = isIncome,
-                onClick = { viewModel.updatePendingTransaction(pending.copy(type = "income")) },
+                onClick = { viewModel.updatePendingTransaction(pending.copy(type = "income", category = incomeCategories.firstOrNull() ?: "Lainnya")) },
                 modifier = Modifier.weight(1f),
                 textStyle = MaterialTheme.typography.labelLarge,
                 contentPadding = Spacing.sm
@@ -1204,13 +1009,16 @@ private fun PendingTransactionFields(
             BasicTextField(
                 value = amtFieldValue,
                 onValueChange = { field ->
-                    FormatUtils.formatAmountInput(field)?.let { next ->
+                    FormatUtils.formatAmountInput(field, previous = amtFieldValue)?.let { next ->
                         amtFieldValue = next
                         viewModel.updatePendingTransaction(
                             pending.copy(
                                 amount = FormatUtils.amountDigits(next.text).toLongOrNull() ?: 0L
                             )
                         )
+                    } ?: run {
+                        amtFieldValue = TextFieldValue("")
+                        viewModel.updatePendingTransaction(pending.copy(amount = 0L))
                     }
                 },
                 textStyle = MaterialTheme.typography.displaySmall.copy(color = Ink, textAlign = TextAlign.Center),
@@ -1243,7 +1051,7 @@ private fun PendingTransactionFields(
         DashedDivider()
 
         // Urutan isian detail: deskripsi - kategori - tanggal - catatan.
-        LabeledField(label = "Deskripsi") {
+        LabeledField(label = "Nama transaksi") {
             EditorialTextField(
                 value = pending.description ?: "",
                 onValueChange = { if (it.length <= 20) viewModel.updatePendingTransaction(pending.copy(description = it)) },
@@ -1313,7 +1121,7 @@ private fun PendingReceiptSheet(
                 color = Ink
             )
             Text(
-                "${receipt.grouped.size} kelompok",
+                "${receipt.grouped.size} transaksi",
                 style = MaterialTheme.typography.bodySmall,
                 color = InkMuted
             )
@@ -1436,7 +1244,7 @@ private fun PendingReceiptSheet(
                                 selected = !isItemIncome,
                                 onClick = {
                                     val updated = receipt.grouped.toMutableList()
-                                    updated[index] = grp.copy(type = "expense")
+                                    updated[index] = grp.copy(type = "expense", category = expenseCategories.firstOrNull() ?: "Lainnya")
                                     viewModel.updatePendingReceipt(receipt.copy(grouped = updated))
                                 },
                                 modifier = Modifier.weight(1f),
@@ -1448,7 +1256,7 @@ private fun PendingReceiptSheet(
                                 selected = isItemIncome,
                                 onClick = {
                                     val updated = receipt.grouped.toMutableList()
-                                    updated[index] = grp.copy(type = "income")
+                                    updated[index] = grp.copy(type = "income", category = incomeCategories.firstOrNull() ?: "Lainnya")
                                     viewModel.updatePendingReceipt(receipt.copy(grouped = updated))
                                 },
                                 modifier = Modifier.weight(1f),
@@ -1483,7 +1291,7 @@ private fun PendingReceiptSheet(
                             )
                         }
 
-                        LabeledField(label = "Deskripsi") {
+                        LabeledField(label = "Nama transaksi") {
                             EditorialTextField(
                                 value = grp.description,
                                 onValueChange = { newValue ->
@@ -1527,7 +1335,7 @@ private fun ConfirmFooter(
             shape = shape,
             colors = ButtonDefaults.filledTonalButtonColors(containerColor = CardCore, contentColor = Ink)
         ) {
-            Text("Batal", textAlign = TextAlign.Center)
+            Text(if (cancelTag == "confirm_receipt_no_button") "Buang hasil" else "Batal", textAlign = TextAlign.Center)
         }
         Button(
             onClick = onConfirm,

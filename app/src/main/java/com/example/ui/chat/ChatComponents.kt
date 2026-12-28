@@ -38,7 +38,7 @@ fun UserMessageBubble(text: String) {
     // Palet editorial: pesan pengguna jadi bidang tinta penuh (teks krem),
     // jawaban AI tetap kartu inti terang. Pembedanya jadi kontras warna isi,
     // bukan lagi gelembung kaca bergradien.
-    val bubbleShape = RoundedCornerShape(CornerRadius.bezelCore)
+    val bubbleShape = RoundedCornerShape(23.dp, 23.dp, 6.dp, 23.dp)
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -52,12 +52,12 @@ fun UserMessageBubble(text: String) {
             Box(
                 modifier = Modifier
                     .clip(bubbleShape)
-                    .background(Ink)
+                    .background(Mango)
                     .padding(horizontal = Spacing.md, vertical = Spacing.sm)
             ) {
                 Text(
                     text = text,
-                    color = Cream,
+                    color = Cocoa,
                     style = MaterialTheme.typography.bodyMedium
                 )
             }
@@ -145,7 +145,7 @@ fun AiMessageBubble(
             Box(
                 modifier = Modifier
                     .clip(bubbleShape)
-                    .background(if (isError) BurntOrange.copy(alpha = 0.08f) else CardCore)
+                    .background(if (isError) BurntOrange.copy(alpha = 0.08f) else InputFill)
                     .then(bubbleBorder)
                     .padding(horizontal = Spacing.md, vertical = Spacing.sm)
             ) {
@@ -184,7 +184,7 @@ fun AiMessageBubble(
                     )
                     Spacer(modifier = Modifier.width(Spacing.xs))
                     Text(
-                        text = "Coba lagi",
+                        text = "Coba lagi di HP",
                         style = MaterialTheme.typography.labelLarge
                     )
                 }

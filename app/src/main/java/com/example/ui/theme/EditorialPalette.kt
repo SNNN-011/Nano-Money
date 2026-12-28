@@ -46,37 +46,37 @@ data class EditorialPalette(
 )
 
 val LightEditorialPalette = EditorialPalette(
-    bg = Color(0xFFF3EEE4),
-    bgRaised = Color(0xFFFBF7EF),
-    fg = Color(0xFF18130E),
-    fgMuted = Color(0xFF6B6357),
-    line = Color(0xFF18130E).copy(alpha = 0.12f),
-    lineStrong = Color(0xFF18130E).copy(alpha = 0.22f),
+    bg = Color(0xFFFFF4DF),
+    bgRaised = Color(0xFFFFFCF6),
+    fg = Color(0xFF382113),
+    fgMuted = Color(0xFF695D53),
+    line = Color(0xFF382113).copy(alpha = 0.12f),
+    lineStrong = Color(0xFF382113).copy(alpha = 0.22f),
     cardVeil = Color(0xFFFFFFFF).copy(alpha = 0.55f),
-    cardCore = Color(0xFFFFFDF8),
+    cardCore = Color(0xFFFFFCF6),
     bezelHighlight = Color(0xFFFFFFFF).copy(alpha = 0.85f),
-    accent = Color(0xFFD63F1A),
-    accent2 = Color(0xFF264136),
-    accent3 = Color(0xFFB8922E),
-    onAccent = Color(0xFFF3EEE4),
-    scrim = Color(0xFF18130E),
+    accent = Color(0xFFA0430A),
+    accent2 = Color(0xFF25705B),
+    accent3 = Color(0xFFFFAE46),
+    onAccent = Color(0xFFFFF4DF),
+    scrim = Color(0xFF382113),
     isDark = false
 )
 
 val DarkEditorialPalette = EditorialPalette(
-    bg = Color(0xFF101114),
-    bgRaised = Color(0xFF1C1E23),
-    fg = Color(0xFFFAF8F4),
-    fgMuted = Color(0xFFD0D2DB),
-    line = Color(0xFF454953),
-    lineStrong = Color(0xFF777D8B),
-    cardVeil = Color(0xFF202228),
-    cardCore = Color(0xFF282B32),
-    bezelHighlight = Color(0xFF535966),
-    accent = Color(0xFFFF967C),
-    accent2 = Color(0xFFA6DCBA),
-    accent3 = Color(0xFFF5D178),
-    onAccent = Color(0xFF101114),
+    bg = Color(0xFF1C1816),
+    bgRaised = Color(0xFF352C26),
+    fg = Color(0xFFFFF4DF),
+    fgMuted = Color(0xFFCFBFB1),
+    line = Color(0xFF51433B),
+    lineStrong = Color(0xFF978375),
+    cardVeil = Color(0xFF2C2521),
+    cardCore = Color(0xFF352C26),
+    bezelHighlight = Color(0xFF59483C),
+    accent = Color(0xFFFFAE46),
+    accent2 = Color(0xFF9BDAB8),
+    accent3 = Color(0xFFFFAE46),
+    onAccent = Color(0xFF1C1816),
     scrim = Color(0xFF000000),
     isDark = true
 )
@@ -88,3 +88,11 @@ val LocalEditorial: EditorialPalette
     @Composable
     @ReadOnlyComposable
     get() = LocalEditorialPalette.current
+
+val Cocoa = Color(0xFF382113)
+val Mango = Color(0xFFFFAE46)
+val Orange = Color(0xFFE3762A)
+val InputFill: Color @Composable @ReadOnlyComposable get() =
+    if (LocalEditorial.isDark) Color(0xFF2C2521) else Color(0xFFF8E9CF)
+val ActionFill: Color @Composable @ReadOnlyComposable get() = if (LocalEditorial.isDark) Mango else Cocoa
+val ActionText: Color @Composable @ReadOnlyComposable get() = if (LocalEditorial.isDark) Cocoa else Cream

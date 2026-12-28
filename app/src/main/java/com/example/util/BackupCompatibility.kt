@@ -2,15 +2,14 @@ package com.example.util
 
 import java.io.File
 
-/** Classify by file contents. Old Drive names may end in .db even for a ZIP. */
+/** Classify by file contents. Local ZIP compatibility is independent of Drive. */
 internal object BackupCompatibility {
     private val sqlite = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
-    private val regularName = Regex("""(?:NanoMoney|Catbit)_backup_\d{8}_\d{6}(?:_\d{3})?\.zip\.nmbackup""")
+    private val regularName = Regex("""Catbit_1_book_[a-f0-9-]{36}[.]book""")
+    private val safetyName = Regex("""Catbit_1_safety_[a-f0-9-]{36}[.]book""")
 
-    fun listable(name: String, size: Long): Boolean =
-        size > 0 && (name == "Cadangan_Data_NanoMoney.db" ||
-            (listOf("Catbit_backup_", "NanoMoney_backup_", "DataNanoMoney_", "backup_").any { name.startsWith(it) } &&
-                listOf(".db", ".zip", ".zip.nmbackup").any { name.endsWith(it, ignoreCase = true) }))
+    fun listable(name: String, size: Long): Boolean = size in 40..AccountArchive.MAX_BYTES &&
+        (regularName.matches(name) || safetyName.matches(name))
 
     fun isLegacyDatabase(file: File): Boolean {
         if (file.length() < 100) return false
@@ -37,7 +36,7 @@ internal object BackupCompatibility {
             false
         }
         if (!ready) return BackupHelper.RestoreResult(false,
-            "Pemulihan dihentikan. Cadangan pengaman belum terunggah. Periksa frasa pemulihan, koneksi, akun dan ruang Drive.")
+            "Pemulihan dihentikan. Cadangan pengaman belum terunggah. Periksa koneksi, akun dan ruang Drive.")
         return restore()
     }
 }

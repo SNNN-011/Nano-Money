@@ -17,7 +17,7 @@ class GoogleDriveSignInTest {
         val context = RuntimeEnvironment.getApplication()
         org.junit.Assert.assertEquals(context.getString(com.example.R.string.default_web_client_id),
             GoogleDriveHelper.signInOptions(context).serverClientId)
-        val driveScope = Scope("https://www.googleapis.com/auth/drive.file")
+        val driveScope = Scope("https://www.googleapis.com/auth/drive.appdata")
 
         assertFalse(GoogleDriveHelper.signInOptions(context).scopes.contains(driveScope))
         assertFalse(GoogleDriveHelper.signInOptions(context, "user@example.com").scopes.contains(driveScope))
