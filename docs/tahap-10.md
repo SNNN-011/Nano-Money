@@ -1,3 +1,5 @@
+> Catatan historis. [Hasil final beta dan integrasi staging](finalisasi-tahap-10.md) memperbarui status pengujian di bawah ini.
+
 > [Hasil terbaru setelah optimasi](optimasi-tahap-10.md) memuat pengujian lanjutan, risiko RAM, dan status integrasi.
 
 > **Pembaruan 28 Desember.** [Hasil fisik Redmi dan 150 cold start](redmi-tahap-10.md) menggantikan status perangkat dan benchmark awal di bawah ini.

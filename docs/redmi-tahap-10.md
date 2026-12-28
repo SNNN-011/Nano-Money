@@ -1,3 +1,5 @@
+> Catatan historis. [Hasil final beta dan integrasi staging](finalisasi-tahap-10.md) memperbarui status pengujian di bawah ini.
+
 # Catbit Tahap 10 — hasil fisik Redmi Note 8 Pro
 
 Pengukuran dilakukan pada 28 Desember 2026. Laporan ini menggantikan status ADB tertahan di laporan awal. **Belum siap rilis** karena masih ada pekerjaan aksesibilitas, verifikasi integrasi, memori dan pengujian gerak.

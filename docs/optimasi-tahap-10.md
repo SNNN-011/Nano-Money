@@ -1,3 +1,5 @@
+> Catatan historis. [Hasil final beta dan integrasi staging](finalisasi-tahap-10.md) memperbarui status pengujian di bawah ini.
+
 # Tahap 10 · validasi sesudah optimasi
 
 **Draf lokal, belum siap rilis.** Audit awal dan hasil fisik sebelum optimasi disimpan sebagai riwayat. Tidak ada perubahan skema, konfigurasi produksi maupun pelonggaran FLAG_SECURE. Data dan angka berikut berasal dari paket uji terpisah.
