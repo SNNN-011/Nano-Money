@@ -34,6 +34,47 @@ class BookIntegrityTest {
 
     @After fun close() = AppDatabase.resetDatabaseInstance()
 
+    @Test fun localBookRoundTrip() = roundTrip(false)
+    @Test fun passwordBookRoundTrip() = roundTrip(true)
+
+    private fun roundTrip(locked: Boolean) = runBlocking {
+        val sql = db.openHelper.writableDatabase
+        sql.execSQL("INSERT INTO categories VALUES ('food','Makan','expense',0,1,'food',0)")
+        sql.execSQL("INSERT INTO category_budgets VALUES ('food',55000,0,2,'food',0)")
+        sql.execSQL("INSERT INTO recurring_transactions VALUES (2,'Roti',5000,'expense','Makan',31,'',0,100,1,5,'rec',0)")
+        sql.execSQL("INSERT INTO app_settings VALUES ('monthly_budget_limit',NULL,100000,NULL,7,'monthly_budget_limit',0)")
+        val rows = (1..3).map { i ->
+            FinancialRecord(i, "Kopi ☕", 15000, "expense", "Makan", 100, "uji\n$i",
+                isDeleted = i == 3, categoryId = "food", updatedAt = 7, syncKey = "tx:$i")
+        }
+        val dao = db.financialRecordDao()
+        rows.forEach { dao.insertRecord(it) }
+        store.edit().putString("local_category_keywords:food", "kopi").commit()
+        val scratch = File(app.cacheDir, "compare.book")
+        val expected = AccountArchive.snapshot(db, store, scratch)
+        val uri = android.net.Uri.fromFile(file)
+        fun password() = if (locked) "synthetic-qa".toCharArray() else null
+        val write = LocalBackup.write(app, uri, password())
+        assertTrue(write.message, write.success)
+        sql.execSQL("DELETE FROM financial_records")
+        sql.execSQL("UPDATE category_budgets SET budgetLimit=1")
+        store.edit().remove("local_category_keywords:food").commit()
+        val staged = LocalBackup.stage(app, uri)
+        assertEquals(if (locked) LocalBackup.Kind.ENCRYPTED else LocalBackup.Kind.BOOK, staged.kind)
+        if (locked) {
+            val changed = AccountArchive.snapshot(db, store, scratch)
+            assertFalse(LocalBackup.restore(app, staged.staged, "wrong-test".toCharArray()).success)
+            assertArrayEquals(changed, AccountArchive.snapshot(db, store, scratch))
+        }
+        val result = LocalBackup.restore(app, staged.staged, password())
+        assertTrue(result.message, result.success)
+        assertArrayEquals(expected, AccountArchive.snapshot(db, store, scratch))
+        assertEquals(rows, rows.map { dao.findById(it.id) })
+        assertEquals(55000L, db.categoryBudgetDao().findByCategoryId("food")!!.budgetLimit)
+        assertEquals("kopi", store.getString("local_category_keywords:food", null))
+        assertTrue(RestoreSyncMarker.isPending(app))
+    }
+
     @Test fun searchKeepsLiteralCharactersAndGlobalOrdering() = runBlocking {
         val dao = db.financialRecordDao()
         val repo = FinancialRecordRepository.create(db)

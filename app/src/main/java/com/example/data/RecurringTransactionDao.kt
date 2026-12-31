@@ -47,10 +47,12 @@ interface RecurringTransactionDao {
 
     // Read the stored revision inside the write transaction, even for a stale caller.
     @androidx.room.Transaction
-    suspend fun writePending(item: RecurringTransaction) {
+    suspend fun writePending(item: RecurringTransaction, now: Long = item.updatedAt) {
         val previous = findBySyncKey(item.syncKey)
+        check(previous != null && previous.id == item.id && !previous.isDeleted &&
+            previous.updatedAt == item.updatedAt) { "Jadwal berubah. Buka kembali jadwal." }
         val next = item.copy(
-            updatedAt = maxOf(item.updatedAt, (previous?.updatedAt ?: 0L) + 1),
+            updatedAt = maxOf(now, previous.updatedAt + 1),
             syncStatus = SyncStatus.PENDING
         )
         updateRecurring(next)
