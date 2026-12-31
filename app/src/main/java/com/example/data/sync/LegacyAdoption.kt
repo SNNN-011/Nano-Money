@@ -4,7 +4,7 @@ import android.util.Log
 import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
-import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Source
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
 
@@ -65,21 +65,22 @@ object LegacyAdoption {
         prefix: String,
         hasLocalKey: suspend (String) -> Boolean
     ): Int {
-        val snapshot = withTimeout(CollectionSync.OP_TIMEOUT_MS) { collectionRef.get().await() }
+        val snapshot = withTimeout(CollectionSync.OP_TIMEOUT_MS) {
+            session.dispatch { collectionRef.get(Source.SERVER) }.await()
+        }
         val orphans = snapshot.documents.filter { it.id.startsWith(prefix) }
         if (orphans.isEmpty()) return 0
 
         var deleted = 0
         orphans.forEach { doc ->
             val target = doc.id.removePrefix(prefix)
-            val hasLocal = runCatching { hasLocalKey(target) }.getOrDefault(false)
+            val hasLocal = hasLocalKey(target)
             if (!hasLocal) {
                 Log.w(TAG, "Dokumen '${doc.id}' tidak punya pasangan lokal '$target', disimpan.")
                 return@forEach
             }
-            runCatching { withTimeout(CollectionSync.OP_TIMEOUT_MS) { session.dispatch { doc.reference.delete() }.await() } }
-                .onSuccess { deleted++ }
-                .onFailure { Log.w(TAG, "Hapus duplikat ${doc.id} gagal: ${it.message}") }
+            withTimeout(CollectionSync.OP_TIMEOUT_MS) { session.dispatch { doc.reference.delete() }.await() }
+            deleted++
         }
         Log.i(TAG, "Menghapus $deleted dokumen duplikat berawalan '$prefix'")
         return deleted
@@ -92,13 +93,16 @@ object LegacyAdoption {
      * dokumen yang gagal mapping atau gagal ditulis sengaja tidak ikut, supaya tidak
      * ikut terhapus nanti dan tetap bisa dicoba ulang pada sync berikutnya.
      */
-    suspend fun <T> adopt(
+    internal suspend fun <T> adopt(
+        session: SyncSession,
         collectionRef: CollectionReference,
         fromLegacyDocument: (DocumentSnapshot) -> T?,
         onAdopt: suspend (T) -> Unit,
         newDocIdOf: (T) -> String
     ): List<Adopted> {
-        val snapshot = withTimeout(CollectionSync.OP_TIMEOUT_MS) { collectionRef.get().await() }
+        val snapshot = withTimeout(CollectionSync.OP_TIMEOUT_MS) {
+            session.dispatch { collectionRef.get(Source.SERVER) }.await()
+        }
         val legacyDocs = snapshot.documents.filter { isLegacyDocument(it.data ?: emptyMap()) }
         if (legacyDocs.isEmpty()) return emptyList()
 
@@ -109,9 +113,9 @@ object LegacyAdoption {
                 Log.w(TAG, "Dokumen legacy ${doc.id} tidak bisa dipetakan, dilewati.")
                 return@forEach
             }
-            runCatching { onAdopt(entity) }
-                .onSuccess { adopted += Adopted(doc.reference, newDocIdOf(entity)) }
-                .onFailure { Log.w(TAG, "Adopsi gagal untuk ${doc.id}: ${it.message}") }
+            session.dispatch { Unit }
+            onAdopt(entity)
+            adopted += Adopted(doc.reference, newDocIdOf(entity))
         }
         Log.i(TAG, "Adopsi ${adopted.size}/${legacyDocs.size} dokumen legacy dari ${collectionRef.id}")
         return adopted

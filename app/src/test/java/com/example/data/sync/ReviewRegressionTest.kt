@@ -137,6 +137,46 @@ class ReviewRegressionTest {
             db.appSettingDao().getPendingSync().size)
     }
 
+    @Test fun repeatedPullKeepsLocalChangesAndDistinctIdenticalPurchases() = runBlocking {
+        val first = initial.copy(id = 0, syncKey = "tx:1")
+        val second = first.copy(syncKey = "tx:2")
+        suspend fun pull(vararg rows: FinancialRecord) =
+            mergeRemoteBatch(db, rows.toList(), repo::findBySyncKey) { check(repo.applyRemote(it)) }
+        assertEquals(2, pull(first, second, first))
+        assertEquals(0, pull(first, second))
+        val local = repo.findBySyncKey(first.syncKey)!!
+        repo.update(local.copy(amount = 25000))
+        val edited = repo.findBySyncKey(first.syncKey)!!
+        val deleted = second.copy(isDeleted = true, updatedAt = second.updatedAt + 1)
+        val stale = first.copy(updatedAt = edited.updatedAt + 1)
+        assertEquals(1, pull(stale, deleted))
+        assertEquals(0, pull(stale, deleted))
+        assertEquals(edited, repo.findBySyncKey(first.syncKey))
+        assertEquals(SyncStatus.PENDING, edited.syncStatus)
+        assertEquals(25000L, edited.amount)
+        assertEquals(deleted, repo.findBySyncKey(second.syncKey)!!.copy(id = 0))
+        assertEquals(1, dao.getRecordCount())
+    }
+
+    @Test fun staleScheduleCannotOverwriteRestoredRowOrNewerRevision() = runBlocking {
+        val schedules = db.recurringTransactionDao()
+        val repository = RecurringTransactionRepository(schedules)
+        val old = RecurringTransaction(1, "Sewa", 15000, "expense", "Rumah", 3,
+            updatedAt = 10, syncKey = "r:old")
+        val restored = old.copy(description = "Air", syncKey = "r:restored")
+        schedules.insertRecurring(restored)
+        assertTrue(runCatching { repository.softDelete(old) }.exceptionOrNull() is IllegalStateException)
+        assertEquals(restored, schedules.findBySyncKey(restored.syncKey))
+        repository.update(restored.copy(amount = 22000))
+        val latest = schedules.findBySyncKey(restored.syncKey)!!
+        assertEquals(22000L, latest.amount)
+        assertTrue(runCatching { repository.softDelete(restored) }.exceptionOrNull() is IllegalStateException)
+        assertEquals(latest, schedules.findBySyncKey(restored.syncKey))
+        repository.softDelete(latest)
+        assertTrue(repository.getActive().isEmpty())
+        assertTrue(repository.getPendingSync().single().isDeleted)
+    }
+
     @Test fun sameClockCannotReuseOtherCollectionsRevisions() = runBlocking {
         val settings = db.appSettingDao()
         val budgets = db.categoryBudgetDao()

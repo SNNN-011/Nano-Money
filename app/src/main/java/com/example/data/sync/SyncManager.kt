@@ -407,8 +407,10 @@ object SyncManager {
                     prefix = LEGACY_KEY_PREFIX
                 ) { key -> recurringRepo.findBySyncKey(key) != null }
                 Log.i(TAG, "Pembersihan duplikat: $removedRecords transaksi, $removedRecurring recurring")
-            }.onFailure { Log.w(TAG, "Pembersihan dokumen duplikat gagal: ${it.message}") }
-            if (session.isActive()) SyncCursors.markAdopted(context, CLEANUP_RENAMED_FLAG)
+            }.getOrElse {
+                return@withContext Report(errors = listOf("Pembersihan duplikat tertunda: ${it.message}"))
+            }
+            session.dispatch { SyncCursors.markAdopted(context, CLEANUP_RENAMED_FLAG) }
         }
 
         // --- Adopsi dokumen legacy (sekali per koleksi) ---
@@ -421,26 +423,20 @@ object SyncManager {
         if (legacyPending && session.isActive()) {
             runCatching {
                 legacyRefs += LegacyAdoption.adopt(
+                    session = session,
                     collectionRef = userCollection(COLLECTION_RECORDS, uid),
                     fromLegacyDocument = ::mapLegacyRecord,
                     onAdopt = { entity ->
-                        // Id dokumen legacy = syncKey, jadi baris yang sama bisa sudah
-                        // ada di lokal. Edit lokal yang belum terkirim (PENDING) tidak
-                        // boleh tertimpa data cloud; selain itu aturan konflik tetap
-                        // dipakai supaya versi lokal yang lebih baru tidak kalah.
-                        val local = recordRepo.findBySyncKey(entity.syncKey)
-                        if (local?.syncStatus == SyncStatus.PENDING) return@adopt
-                        if (!ConflictResolver.shouldApplyRemote(local?.updatedAt, entity.updatedAt)) {
-                            return@adopt
+                        mergeRemoteBatch(db, listOf(entity), recordRepo::findBySyncKey) {
+                            if (recordRepo.applyRemote(it)) adopted++
                         }
-                        // Kalau validasi menolak, dokumen legacy jangan dihitung
-                        // teradopsi supaya tidak ikut terhapus dari cloud.
-                        if (!recordRepo.applyRemote(entity)) return@adopt
-                        adopted++
                     },
                     newDocIdOf = { it.syncKey }
                 )
-            }.onFailure { errors += "Adopsi data lama: ${it.localizedMessage ?: "gagal"}" }
+            }.onFailure {
+                legacyPending = false
+                errors += "Adopsi data lama: ${it.localizedMessage ?: "gagal"}"
+            }
         }
 
         // H6: dokumen recurring_transactions lama (tanpa updatedAt/syncKey) juga harus
@@ -451,20 +447,20 @@ object SyncManager {
         if (legacyRecurringPending && session.isActive()) {
             runCatching {
                 legacyRecurringRefs += LegacyAdoption.adopt(
+                    session = session,
                     collectionRef = userCollection(COLLECTION_RECURRING, uid),
                     fromLegacyDocument = ::mapLegacyRecurring,
                     onAdopt = { entity ->
-                        val local = recurringRepo.findBySyncKey(entity.syncKey)
-                        if (local?.syncStatus == SyncStatus.PENDING) return@adopt
-                        if (!ConflictResolver.shouldApplyRemote(local?.updatedAt, entity.updatedAt)) {
-                            return@adopt
+                        mergeRemoteBatch(db, listOf(entity), recurringRepo::findBySyncKey) {
+                            if (recurringRepo.applyRemote(it)) adopted++
                         }
-                        if (!recurringRepo.applyRemote(entity)) return@adopt
-                        adopted++
                     },
                     newDocIdOf = { it.syncKey }
                 )
-            }.onFailure { errors += "Adopsi data berulang lama: ${it.localizedMessage ?: "gagal"}" }
+            }.onFailure {
+                legacyRecurringPending = false
+                errors += "Adopsi data berulang lama: ${it.localizedMessage ?: "gagal"}"
+            }
         }
 
         var recordsPushed = 0

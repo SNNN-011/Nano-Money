@@ -27,25 +27,12 @@ class RecurringTransactionRepository(private val dao: RecurringTransactionDao) {
         )
 
     suspend fun update(recurring: RecurringTransaction) {
-        dao.writePending(
-            recurring.copy(
-                updatedAt = System.currentTimeMillis(),
-                syncStatus = SyncStatus.PENDING,
-                syncKey = recurring.syncKey.ifBlank { SyncKeys.newRecurringKey() }
-            )
-        )
+        dao.writePending(recurring, System.currentTimeMillis())
     }
 
     /** Soft delete. */
     suspend fun softDelete(recurring: RecurringTransaction) {
-        dao.writePending(
-            recurring.copy(
-                isDeleted = true,
-                updatedAt = System.currentTimeMillis(),
-                syncStatus = SyncStatus.PENDING,
-                syncKey = recurring.syncKey.ifBlank { SyncKeys.newRecurringKey() }
-            )
-        )
+        update(recurring.copy(isDeleted = true))
     }
 
     // ---- Jalur sinkronisasi ----

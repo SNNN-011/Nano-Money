@@ -8,7 +8,6 @@ import com.example.data.CategoryRepository
 import com.example.data.FinancialRecordRepository
 import com.example.domain.LocalCategoryPreferences
 import com.example.ui.chat.ChatViewModel
-import com.example.ui.config.LocalAiConfig
 import com.example.util.PrefsBackupCodec
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -31,7 +30,6 @@ class PersonalCategoryDeviceTest {
             val pet = checkNotNull(repo.add("expense", "Kucing"))
             val hobby = checkNotNull(repo.add("expense", "Hobi"))
             choices.setKeywords(hobby.id, "bakso, roti")
-            withContext(Dispatchers.Main) { vm.setEngine(LocalAiConfig.ENGINE_LOCAL) }
             suspend fun ask(text: String, expected: String, edit: String? = null, save: Boolean = false) {
                 delay(700)
                 withContext(Dispatchers.Main) { vm.sendMessage(text) }
