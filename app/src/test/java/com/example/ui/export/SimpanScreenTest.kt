@@ -85,6 +85,7 @@ class SimpanScreenTest {
             CompositionLocalProvider(LocalDensity provides Density(density, fontScale = 1.5f)) {
                 MyApplicationTheme(darkTheme = true) {
                     EksporImporTabContent(
+                        accountTab = true,
                         page = page,
                         onPageChanged = { page = it },
                         availableMonths = emptyList(),
@@ -98,9 +99,11 @@ class SimpanScreenTest {
             }
         }
 
+        compose.onNodeWithText("Data dan cadangan").assertExists()
         compose.onNodeWithTag("drive_section_toggle").performScrollTo().performClick()
         compose.onNodeWithText("Hubungkan akun Google").assertExists()
-        compose.onNodeWithText("Pengaturan").performClick()
+        compose.onNodeWithTag("account_detail_back").performClick()
+        compose.onNodeWithTag("drive_section_toggle").assertExists()
         compose.onNodeWithTag("trash_detail_row").performScrollTo().performClick()
         compose.onNodeWithTag("restore_record_button_5").performClick()
         compose.runOnIdle { assertEquals(listOf(record), restored) }

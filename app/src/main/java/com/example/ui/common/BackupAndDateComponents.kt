@@ -31,7 +31,18 @@ fun CustomDatePickerDialog(
     onDateSelected: (Long) -> Unit,
     onDismissRequest: () -> Unit
 ) {
-    val calendar = remember { Calendar.getInstance().apply { timeInMillis = initialTimeMs } }
+    EditorialDialog(onDismissRequest = onDismissRequest) {
+        TransactionDatePicker(initialTimeMs, onDateSelected, onDismissRequest)
+    }
+}
+
+@Composable
+internal fun TransactionDatePicker(
+    initialTimeMs: Long,
+    onDateSelected: (Long) -> Unit,
+    onDismissRequest: () -> Unit
+) {
+    val calendar = remember(initialTimeMs) { Calendar.getInstance().apply { timeInMillis = initialTimeMs } }
     var selectedDay by remember { mutableIntStateOf(calendar.get(Calendar.DAY_OF_MONTH)) }
     var selectedMonth by remember { mutableIntStateOf(calendar.get(Calendar.MONTH)) }
     var selectedYear by remember { mutableIntStateOf(calendar.get(Calendar.YEAR)) }
@@ -50,8 +61,7 @@ fun CustomDatePickerDialog(
         if (selectedDay > maxDay) selectedDay = maxDay
     }
 
-    EditorialDialog(onDismissRequest = onDismissRequest) {
-        EditorialDialogCard(title = "Atur tanggal") {
+    EditorialDialogCard(title = "Atur tanggal") {
                 Text(
                     text = String.format(
                         Locale.forLanguageTag("id-ID"),
@@ -131,7 +141,6 @@ fun CustomDatePickerDialog(
                         trailingArrow = false
                     )
                 }
-        }
     }
 }
 
@@ -199,60 +208,6 @@ fun PilihBulanDialog(
     }
 }
 
-/** Varian satu hari dalam bulan untuk transaksi berulang: ringkasan jadwal, satu kontrol Hari. */
-@Composable
-fun TanggalRutinitasDialog(
-    initialDay: Int,
-    onSelected: (Int) -> Unit,
-    onDismissRequest: () -> Unit
-) {
-    var selectedDay by remember { mutableIntStateOf(initialDay.coerceIn(1, 31)) }
-
-    EditorialDialog(onDismissRequest = onDismissRequest) {
-        EditorialDialogCard(title = "Tanggal rutinitas") {
-            Text(
-                text = "Tanggal $selectedDay setiap bulan",
-                style = MaterialTheme.typography.headlineSmall,
-                fontFamily = SerifFamily,
-                color = Ink
-            )
-            HairlineDivider()
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center
-            ) {
-                NumberPickerColumn(
-                    label = "Hari",
-                    value = selectedDay,
-                    range = 1..31,
-                    onValueChange = { selectedDay = it },
-                    valueFormatter = { "%02d".format(it) },
-                    boxed = true
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
-            ) {
-                EditorialButton(
-                    text = "Batal",
-                    onClick = onDismissRequest,
-                    modifier = Modifier.weight(1f),
-                    style = EditorialButtonStyle.Ghost,
-                    trailingArrow = false,
-                    accent = InkMuted
-                )
-                EditorialButton(
-                    text = "Pilih tanggal",
-                    onClick = { onSelected(selectedDay) },
-                    modifier = Modifier.weight(1f),
-                    trailingArrow = false
-                )
-            }
-        }
-    }
-}
-
 @Composable
 fun NumberPickerColumn(
     label: String,
@@ -292,7 +247,7 @@ internal fun PickerColumn(
         }
         if (boxed) {
             val shape = RoundedCornerShape(CornerRadius.md)
-            val boxColor = if (LocalEditorial.isDark) CardCore else Cream
+            val boxColor = androidx.compose.ui.graphics.lerp(Cream, CardCore, LocalEditorial.night)
             Box(
                 modifier = Modifier
                     .width(80.dp)

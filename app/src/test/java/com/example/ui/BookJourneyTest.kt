@@ -39,10 +39,13 @@ class BookJourneyTest {
 
     @After fun close() = AppDatabase.resetDatabaseInstance()
 
-    private fun shot(name: String) {
+    private fun shot(name: String, panel: Boolean = false) {
         ui.waitForIdle()
         val image = ui.runOnIdle {
-            Bitmap.createBitmap(host.width, host.height, Bitmap.Config.ARGB_8888).also { host.draw(Canvas(it)) }
+            val view = if (panel) {
+                android.view.inspector.WindowInspector.getGlobalWindowViews().last { it !== host.rootView && it.width > 0 && it.height > 0 }
+            } else host
+            Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) }
         }
         File("build/catbit-preview/$name.png").apply { parentFile?.mkdirs() }.outputStream().use {
             check(image.compress(Bitmap.CompressFormat.PNG, 100, it))
@@ -80,7 +83,7 @@ class BookJourneyTest {
                     date = month.atDay(day).atTime(12, 0).atZone(zone).toInstant().toEpochMilli(), notes = "")
             })
         }
-        ui.onNodeWithText("Lihat semua").performClick()
+        ui.onNodeWithContentDescription("Lihat semua transaksi").performClick()
         ui.onNodeWithTag("history_search_input").performTextInput("Kopi istimewa")
         awaitText("1 ditampilkan")
         ui.onNode(hasText("Kopi istimewa") and !hasSetTextAction()).performClick()
@@ -91,47 +94,56 @@ class BookJourneyTest {
         ui.onNodeWithContentDescription("Tutup").performClick()
         ui.onNodeWithTag("nav_kalender").performClick()
         ui.onNodeWithTag("calendar_day_4").assertExists()
-        awaitText("Laporan bulan ini")
-        shot("10-kalender")
-        ui.onNodeWithTag("nav_laporan").performClick()
+        awaitText("Hari ini")
         awaitText("83 transaksi")
-        shot("11-laporan")
+        shot("10-kalender")
+        ui.onNodeWithTag("calendar_chart_background").assertExists()
+        awaitText("83 transaksi")
+        ui.onNodeWithText("Rincian grafik").performScrollTo().performClick()
+        ui.onNodeWithText("1–7").assertExists()
+        shot("11-laporan", true)
+        ui.onNodeWithContentDescription("Tutup").performClick()
+        ui.onNodeWithText("7 hari").performScrollTo()
         ui.onNodeWithText("7 hari").performClick()
-        awaitText("Selisih")
+        awaitText("Selisih ·")
         shot("12-harian")
+        ui.onNodeWithTag("calendar_scroll").performScrollToIndex(0)
         ui.onNodeWithContentDescription("Pengaturan").performClick()
         awaitText("Transaksi rutin")
         shot("13-pengaturan")
+        ui.onNodeWithContentDescription("Tutup").performClick()
+        ui.onNodeWithTag("nav_akun").performClick()
+        ui.onNodeWithText("Data dan cadangan").assertExists()
         ui.onNodeWithTag("drive_section_toggle").performScrollTo().performClick()
         awaitText("Hubungkan akun Google")
         shot("14-drive")
-        ui.onNodeWithText("Pengaturan").performClick()
-        ui.onNodeWithContentDescription("Tutup").performClick()
+        ui.onNodeWithTag("account_detail_back").performClick()
+        ui.onNodeWithTag("drive_section_toggle").assertExists()
         ui.onNodeWithTag("nav_chat").performClick()
         awaitText("Catat lewat Chat")
         shot("15-chat-tamu")
         ui.onNodeWithTag("nav_beranda").performClick()
-        awaitText("Lihat semua")
+        ui.waitUntil(15000) { ui.onAllNodesWithContentDescription("Lihat semua transaksi").fetchSemanticsNodes().isNotEmpty() }
         shot("16-beranda")
-        for (target in listOf("chat","kalender","laporan","kalender","chat","laporan")) {
+        for (target in listOf("chat","kalender","akun","kalender","chat","akun")) {
             ui.onNodeWithTag("nav_$target").performTouchInput { click(center) }
             ui.onNodeWithTag("nav_$target").assertIsSelected()
             ui.onNodeWithTag("nav_beranda").performTouchInput {
                 click(androidx.compose.ui.geometry.Offset(center.x, height * if (target == "chat") .29f else .78f))
             }
             ui.onNodeWithTag("nav_beranda").assertIsSelected()
-            awaitText("Lihat semua")
+            ui.waitUntil(15000) { ui.onAllNodesWithContentDescription("Lihat semua transaksi").fetchSemanticsNodes().isNotEmpty() }
         }
         ui.mainClock.autoAdvance = false
         try {
-            for (tab in listOf("kalender","laporan","chat","beranda")) {
+            for (tab in listOf("kalender","akun","chat","beranda")) {
                 ui.onNodeWithTag("nav_$tab").performTouchInput { click(center) }
                 ui.mainClock.advanceTimeByFrame()
             }
         } finally { ui.mainClock.autoAdvance = true }
         ui.onNodeWithTag("nav_beranda").assertIsSelected()
-        awaitText("Lihat semua")
-        ui.onNodeWithText("Lihat semua").performClick()
+        ui.waitUntil(15000) { ui.onAllNodesWithContentDescription("Lihat semua transaksi").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithContentDescription("Lihat semua transaksi").performClick()
         ui.onNodeWithTag("history_search_input").assertTextContains("Kopi istimewa")
         ui.onNodeWithTag("history_search_input").performTextReplacement("Kopi pagi")
         awaitText("1 ditampilkan")

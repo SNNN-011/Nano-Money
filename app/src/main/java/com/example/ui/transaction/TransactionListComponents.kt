@@ -131,19 +131,8 @@ fun TransactionListItem(
                             modifier = Modifier.size(16.dp)
                         )
                     }
-                    IconButton(
-                        onClick = onDelete,
-                        modifier = Modifier
-                            .size(36.dp)
-                            .testTag("delete_record_button"),
-                        colors = IconButtonDefaults.iconButtonColors(contentColor = InkMuted)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Delete,
-                            contentDescription = "Hapus transaksi",
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
+                    com.example.ui.components.DangerIcon("Hapus transaksi",
+                        Modifier.testTag("delete_record_button"), onClick = onDelete)
                 }
             }
 

@@ -22,7 +22,7 @@ class CalendarViewModel(
     val currentMonthYear = MutableStateFlow<YearMonth>(YearMonth.now())
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    val transactionsByDate: StateFlow<Map<LocalDate, List<FinancialRecord>>> = currentMonthYear
+    val calendarData: StateFlow<Pair<YearMonth, Map<LocalDate, List<FinancialRecord>>>?> = currentMonthYear
         .flatMapLatest { ym ->
             repository.getTransactionsByMonth(ym.year, ym.monthValue)
                 .map { list ->
@@ -52,15 +52,15 @@ class CalendarViewModel(
                         }
                         if (date != null) days.getOrPut(date) { mutableListOf() }.add(record)
                     }
-                    days.toMap()
+                    ym to days.toMap()
                 }
         }
         .flowOn(kotlinx.coroutines.Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000, replayExpirationMillis = 0), emptyMap())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000, replayExpirationMillis = 0), null)
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    val selectedDateTransactions = kotlinx.coroutines.flow.combine(transactionsByDate, selectedDate) { days, day ->
-        days[day].orEmpty()
+    val selectedDateTransactions = kotlinx.coroutines.flow.combine(calendarData, selectedDate) { data, day ->
+        data?.second?.get(day).orEmpty()
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun setSelectedDate(date: LocalDate) {

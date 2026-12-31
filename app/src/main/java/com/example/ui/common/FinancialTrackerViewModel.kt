@@ -222,8 +222,8 @@ class FinancialTrackerViewModel(
 
     val formDescription = MutableStateFlow("")
     val formAmount = MutableStateFlow("")
-    val formType = MutableStateFlow("income") // "income" or "expense"
-    val formCategory = MutableStateFlow("Gaji") // Default based on type
+    val formType = MutableStateFlow("expense") // "income" or "expense"
+    val formCategory = MutableStateFlow("Makanan & Minuman") // Default based on type
     val formDate = MutableStateFlow(System.currentTimeMillis())
     val formNotes = MutableStateFlow("")
 
@@ -512,6 +512,17 @@ class FinancialTrackerViewModel(
 
     private val localCategories = com.example.domain.LocalCategoryPreferences(prefs)
 
+    private val iconUpdates = kotlinx.coroutines.flow.MutableStateFlow(0)
+    internal val iconRevision = iconUpdates as kotlinx.coroutines.flow.StateFlow<Int>
+    internal fun iconForId(id: String) = prefs.getInt("category_art:$id", -1)
+    private fun setIcon(id: String, icon: Int?) {
+        if (icon == null) return
+        val editor = prefs.edit()
+        if (icon < 0) editor.remove("category_art:$id") else editor.putInt("category_art:$id", icon)
+        editor.apply()
+        iconUpdates.value++
+    }
+
     fun categoryKeywords(type: String, name: String): String {
         val categories = if (type == "income") incomeCategoryEntities else expenseCategoryEntities
         return categories.value.firstOrNull { it.name == name }?.let { localCategories.keywords(it.id) }.orEmpty()
@@ -521,7 +532,7 @@ class FinancialTrackerViewModel(
      * Menambah kategori. Hasil nyata dikembalikan (bukan selalu `true`) supaya
      * dialog bisa menampilkan kegagalan, mis. duplikat beda huruf besar-kecil.
      */
-    suspend fun addCategory(type: String, category: String, keywords: String = ""): Boolean {
+    suspend fun addCategory(type: String, category: String, keywords: String = "", icon: Int? = null): Boolean {
         val (_, cleanName) = com.example.ui.util.CategoryIconMapper.extractEmojiAndLabel(category.trim())
         val trimmed = cleanName.ifBlank { category.trim() }.trim()
         if (trimmed.isEmpty()) return false
@@ -530,6 +541,7 @@ class FinancialTrackerViewModel(
             val added = created != null
             if (created != null) {
                 localCategories.setKeywords(created.id, keywords)
+                setIcon(created.id, icon)
                 pushPendingToCloud()
                 uiEvent.emit(UiEvent.ShowToast("Kategori \"$trimmed\" ditambahkan."))
             }
@@ -558,6 +570,7 @@ class FinancialTrackerViewModel(
             val ok = deletedId != null
             if (deletedId != null) {
                 localCategories.forget(deletedId)
+                setIcon(deletedId, -1)
                 if (formCategory.value == trimmed) {
                     val replacement = categoryRepository.getByType(type).firstOrNull()
                     if (replacement != null) formCategory.value = replacement.name
@@ -583,7 +596,7 @@ class FinancialTrackerViewModel(
      * dijalankan dalam satu transaksi Room supaya gagal di tengah tidak
      * meninggalkan nama kategori baru dengan transaksi yang masih nama lama.
      */
-    suspend fun renameCategory(type: String, currentName: String, newName: String, keywords: String? = null): Boolean {
+    suspend fun renameCategory(type: String, currentName: String, newName: String, keywords: String? = null, icon: Int? = null): Boolean {
         val trimmed = newName.trim()
         if (trimmed.isEmpty()) return false
 
@@ -599,6 +612,7 @@ class FinancialTrackerViewModel(
             }
             val renamed = renamedId != null
             if (renamedId != null) {
+                setIcon(renamedId, icon)
                 if (keywords != null) localCategories.setKeywords(renamedId, keywords)
                 if (currentName == trimmed) return true
                 if (formCategory.value == currentName.trim()) formCategory.value = trimmed
@@ -655,8 +669,8 @@ class FinancialTrackerViewModel(
         _editingRecordId.value = null
         formDescription.value = ""
         formAmount.value = ""
-        formType.value = "income"
-        formCategory.value = "Gaji"
+        formType.value = "expense"
+        formCategory.value = expenseCategories.value.firstOrNull { it == "Makanan & Minuman" } ?: expenseCategories.value.firstOrNull() ?: "Makanan & Minuman"
         formDate.value = System.currentTimeMillis()
         formNotes.value = ""
         clearFormErrors()

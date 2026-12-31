@@ -1,5 +1,7 @@
 package com.example.ui.transaction
 
+import androidx.compose.animation.animateContentSize
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -20,6 +22,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material3.Card
@@ -71,6 +75,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
+import androidx.compose.material.icons.outlined.*
 
 @Composable
 fun CategorySelectionChip(
@@ -156,13 +161,18 @@ fun TransactionFormCard(
     onDateClick: () -> Unit,
     onNotesChanged: (String) -> Unit,
     onSave: () -> Unit,
+    onChat: (() -> Unit)? = null,
     onReset: () -> Unit
 ) {
     val income = type == "income"
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
     var notesOpen by rememberSaveable { mutableStateOf(notes.isNotBlank()) }
     var badAmount by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxWidth().animateContentSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (expanded) {
+            PickCategory(categories,category,type,{onCategoryChanged(it);expanded=false},
+                {expanded=false;onManageCategoriesClick()},{expanded=false})
+        } else {
         Segments(listOf("Pengeluaran", "Pemasukan"), if (income) 1 else 0) {
             onTypeChanged(if (it == 0) "expense" else "income")
         }
@@ -179,7 +189,7 @@ fun TransactionFormCard(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(Modifier.weight(1f)) {
                 LabeledField("Kategori") {
-                    TapField(category.ifBlank { "Pilih kategori" }, { expanded = !expanded }, "form_category_selection_grid")
+                    TapField(category.ifBlank { "Pilih kategori" }, { expanded = !expanded }, "form_category_selection_grid", symbol = LocalCategoryIcons.current[type to category] ?: defaultSymbol(category))
                 }
             }
             Column(Modifier.weight(1f)) {
@@ -188,22 +198,28 @@ fun TransactionFormCard(
                 }
             }
         }
-        if (expanded) {
-            categories.forEach { choice ->
-                TextButton({ onCategoryChanged(choice); expanded = false }, Modifier.fillMaxWidth()) {
-                    Text(if (choice == category) "✓  $choice" else choice)
-                }
+
+        dateError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        Surface(onClick = { notesOpen = !notesOpen }, shape = RoundedCornerShape(14.dp),
+            color = InputFill, contentColor = Ink, modifier = Modifier.fillMaxWidth()) {
+            Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(Icons.Outlined.Description, null, Modifier.size(20.dp))
+                Text("Catatan", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                Icon(if (notesOpen) Icons.Outlined.Remove else Icons.Outlined.Add,
+                    if (notesOpen) "Tutup catatan" else "Tambah catatan")
             }
         }
-        dateError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            TextButton(onManageCategoriesClick, Modifier.testTag("manage_categories_button")) { Text("Kelola kategori", color = BurntOrange) }
-            TextButton({ notesOpen = !notesOpen }) { Text(if (notesOpen) "Tutup catatan" else "+ Catatan", color = BurntOrange) }
-        }
         if (notesOpen) EditorialTextField(notes, onNotesChanged, "Catatan", "form_notes_input")
-        EditorialButton(if (isEditing) "Simpan perubahan" else "Catat", onSave, Modifier.fillMaxWidth(),
-            enabled = !badAmount, testTag = "form_submit_button")
+        Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            EditorialButton(if (isEditing) "Simpan perubahan" else "Catat", onSave, Modifier.weight(1f).fillMaxHeight(),
+                enabled = !badAmount, testTag = "form_submit_button")
+            if (!isEditing && onChat != null) EditorialButton("Catat lewat Chat",onChat,
+                Modifier.weight(1f).fillMaxHeight(),style=EditorialButtonStyle.Ghost,leadingIcon=Icons.Outlined.ChatBubbleOutline)
+        }
         if (description.isNotBlank() || notes.isNotBlank() || amount.isNotBlank() || isEditing)
-            TextButton(onReset, Modifier.fillMaxWidth().testTag("form_reset_button")) { Text("Buang draf") }
+            EditorialButton("Buang draf",onReset,Modifier.fillMaxWidth(),style=EditorialButtonStyle.Ghost,
+                testTag="form_reset_button",leadingIcon=Icons.Outlined.DeleteOutline)
+        }
     }
 }

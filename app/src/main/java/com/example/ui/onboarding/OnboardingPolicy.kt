@@ -31,11 +31,11 @@ internal fun OnboardingStep.requiredTab(): TrackerTab = when (this) {
     OnboardingStep.DASHBOARD,
     OnboardingStep.MONTHLY_BUDGET,
     OnboardingStep.CATEGORY_BUDGET,
-    OnboardingStep.RECURRING,
-    OnboardingStep.SEED_DATA -> TrackerTab.BERANDA
+    OnboardingStep.RECURRING -> TrackerTab.BERANDA
+    OnboardingStep.SEED_DATA -> TrackerTab.AKUN
     OnboardingStep.CHAT -> TrackerTab.CHAT
     OnboardingStep.CALENDAR -> TrackerTab.KALENDER
-    OnboardingStep.SAVE -> TrackerTab.LAPORAN
+    OnboardingStep.SAVE -> TrackerTab.KALENDER
 }
 
 /**

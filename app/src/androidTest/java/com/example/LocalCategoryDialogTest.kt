@@ -26,12 +26,14 @@ class LocalCategoryDialogTest {
                 CategoryManagementDialog(
                     formType = "expense", currentCategories = listOf("Hobi"),
                     onDismissRequest = {}, keywordsFor = { "buku" },
-                    onAddCategory = { name, words -> added = "$name/$words"; true },
+                    onAddCategory = { name, words, _ -> added = "$name/$words"; true },
                     onDeleteCategory = { false },
-                    onRenameCategory = { old, name, words -> edited = "$old/$name/$words"; true }
+                    onRenameCategory = { old, name, words, _ -> edited = "$old/$name/$words"; true }
                 )
             }
         }
+        compose.onNodeWithTag("new_category_button").performClick()
+        compose.onNodeWithTag("toggle_keywords").performClick()
         compose.onNodeWithTag("new_category_input").performTextInput("Kucing")
         compose.onNodeWithTag("new_category_keywords").performTextInput("whiskas, pasir")
         compose.onNodeWithTag("add_category_confirm_button").performClick()

@@ -19,6 +19,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.outlined.RamenDining
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.automirrored.filled.*
@@ -75,7 +76,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.example.util.FirebaseSyncHelper
 import com.example.data.remote.ExtractionResult
-import com.example.ui.common.BerandaCategoryPicker
 import com.example.ui.common.CustomDatePickerDialog
 import com.example.ui.components.DashedDivider
 import com.example.ui.components.EditorialButton
@@ -112,7 +112,8 @@ fun ChatScreen(
     trash: () -> Unit = {},
     history: () -> Unit = {},
     privacyRequested: Boolean = false,
-    consumePrivacy: () -> Unit = {}
+    consumePrivacy: () -> Unit = {},
+    onPrivacyClosed: () -> Unit = {}
 ) {
     val messages by viewModel.messages.collectAsState()
     // Satu sumber kebenaran: bendera dari ViewModel, bukan hasil hitung ulang isi
@@ -339,7 +340,7 @@ fun ChatScreen(
     }
 
     if (privacy && !showAiCloudConsent) PrivacyPanel(viewModel, uid, consentRefresh, checking,
-        { consentRefresh++ }, { sendingContent = false; runWithCloudConsent {} }, { privacy = false })
+        { consentRefresh++ }, { sendingContent = false; runWithCloudConsent {} }, { privacy = false; onPrivacyClosed() })
 
     if (showAiCloudConsent) {
         AiCloudConsentDialog(
@@ -451,7 +452,7 @@ fun ChatScreen(
                 if (photo != null) {
                     Image(photo.asImageBitmap(), "Pratinjau struk", Modifier.fillMaxWidth().heightIn(max = 290.dp), contentScale = ContentScale.Fit)
                     Text("Foto belum dikirim. Tutupi informasi pribadi. Foto dan nama kategori pengeluaran akan dikirim lewat internet.", color = InkMuted)
-                    TextButton({ showSourceSelector = true }, enabled = !checking) { Text("Ganti foto") }
+                    EditorialButton("Ganti foto", { showSourceSelector = true }, enabled = !checking, style = EditorialButtonStyle.Ghost)
                 } else {
                     Text(online.orEmpty())
                     Text("Pesan ini dan nama kategori pemasukan serta pengeluaran akan dikirim lewat internet.", color = InkMuted)
@@ -468,7 +469,7 @@ fun ChatScreen(
                         }
                     }
                 }, Modifier.fillMaxWidth(), enabled = !checking && canSend)
-                TextButton({ close(); manual() }, enabled = !checking) { Text("Isi sendiri") }
+                EditorialButton("Isi sendiri", { close(); manual() }, enabled = !checking, style = EditorialButtonStyle.Ghost)
             }
         }
     }
@@ -649,7 +650,7 @@ internal fun ChatUpdateDialog(modelState: ModelState, onDownload: () -> Unit, on
                         is ModelState.Ready -> {
                             Text("Pembaca saat ini · v" + modelState.version, color = ForestGreen)
                             if (modelState.message.isNotBlank()) Text(modelState.message, color = InkMuted)
-                            TextButton(onClick = onDownload) { Text("Cek pembaruan Chat", color = Ink) }
+                            EditorialButton("Cek pembaruan Chat", onDownload, style = EditorialButtonStyle.Ghost)
                         }
                         is ModelState.Available -> TextButton(onClick = onDownload) {
                             Text("Unduh v" + modelState.update.version + " (" +
@@ -668,7 +669,7 @@ internal fun ChatUpdateDialog(modelState: ModelState, onDownload: () -> Unit, on
                         }
                         ModelState.Verifying -> Text("Memeriksa pembaruan", color = InkMuted)
                     }
-            TextButton(onDismiss) { Text("Tutup") }
+            EditorialButton("Tutup", onDismiss, style = EditorialButtonStyle.Ghost)
         }
     }
 }
@@ -678,18 +679,20 @@ internal fun ChatReviewCategoryField(
     category: String,
     categories: List<String>,
     testTag: String,
+    type: String = "expense",
     onCategory: (String) -> Unit
 ) {
     var choosing by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     LabeledField(label = "Kategori") {
         TapField(
-            text = category.ifBlank { "Pilih kategori" },
+            text = category.ifBlank { "Belum dipilih" },
             onClick = {
                 focus.clearFocus()
                 choosing = true
             },
-            testTag = testTag
+            testTag = testTag,
+            symbol = if (category.isBlank()) null else LocalCategoryIcons.current[type to category] ?: defaultSymbol(category)
         )
     }
     if (choosing) {
@@ -698,19 +701,12 @@ internal fun ChatReviewCategoryField(
         val selected = options.firstOrNull { it.first == category }
             ?: options.firstOrNull { it.second.equals(current, ignoreCase = true) }
         androidx.activity.compose.BackHandler { choosing = false }
-        Box(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
-            BerandaCategoryPicker(
-                title = "Pilih kategori",
-                options = options,
-                selectedKeys = setOfNotNull(selected?.first),
-                multiple = false,
-                onSelect = { key, _ ->
-                    choosing = false
-                    onCategory(CategoryIconMapper.extractEmojiAndLabel(key).second)
-                },
-                actionLabel = "Batal",
-                onAction = { choosing = false }
-            )
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            CategoryPickerTitle("Pilih kategori", "Kembali", { choosing = false })
+            CategoryPickerGrid(options, setOfNotNull(selected?.first), type) { key, _ ->
+                choosing = false
+                onCategory(CategoryIconMapper.extractEmojiAndLabel(key).second)
+            }
         }
     }
 }
@@ -819,7 +815,8 @@ internal fun ChatMessageList(
         if (messages.isEmpty()) item("chat_greeting") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 AiMessageBubble("Ada yang mau dicatat?", null)
-                EditorialButton("Beli bakso 15k  ↗", onExample, style = EditorialButtonStyle.Ghost)
+            EditorialButton("Beli bakso 15k", onExample, style = EditorialButtonStyle.Ghost,
+                leadingIcon = Icons.Outlined.RamenDining)
             }
         }
         itemsIndexed(messages, key = { index, _ -> index }, contentType = { _, line -> line.javaClass.name }) { _, message ->
@@ -838,19 +835,19 @@ internal fun ChatMessageList(
                                 Text(row.description + " · " + (if (row.type == "income") "+" else "−") + rupiah(row.amount),
                                     style = MaterialTheme.typography.titleMedium, color = Ink)
                                 Text("Tercatat", color = ForestGreen)
-                                TextButton({ onRecord(row) }) { Text("Lihat transaksi") }
+                                EditorialButton("Lihat transaksi", { onRecord(row) }, style = EditorialButtonStyle.Ghost)
                             }
                         }
-                        message.text == "Lihat saldo di Beranda" -> TextButton(onHome) { Text(message.text) }
+                        message.text == "Lihat saldo di Beranda" -> EditorialButton(message.text, onHome, style = EditorialButtonStyle.Ghost)
                         message.text == "Lihat laporan bulan lalu" || message.text == "Buka Laporan" ->
-                            TextButton({ onReport(message.text.endsWith("lalu")) }) { Text(message.text) }
+                            EditorialButton(message.text, { onReport(message.text.endsWith("lalu")) }, style = EditorialButtonStyle.Ghost)
                         else -> Column {
                             AiMessageBubble(message.text, null, message.isError,
                                 message.retryText?.takeIf { !isAiProcessing && !extraKey && message === messages.lastOrNull() }?.let { { onRetryMessage(message) } })
                             if (message.isError && !isAiProcessing && !extraKey && message === messages.lastOrNull()) {
-                                TextButton(onManual) { Text("Isi sendiri") }
+                                EditorialButton("Isi sendiri", onManual, style = EditorialButtonStyle.Ghost)
                                 if (message.retryText != null && !message.text.startsWith("Pisahkan"))
-                                    TextButton({ onInternet(message.retryText) }) { Text("Coba lewat internet") }
+                                    EditorialButton("Coba lewat internet", { onInternet(message.retryText) }, style = EditorialButtonStyle.Ghost)
                             }
                         }
                     }
@@ -872,7 +869,7 @@ internal fun ChatMessageList(
                     receiptTitle = message.title,
                     receiptTotal = message.total
                 )
-                    TextButton(onHistory) { Text("Lihat transaksi") }
+                    EditorialButton("Lihat transaksi", onHistory, style = EditorialButtonStyle.Ghost)
                 }
             }
         }
@@ -1064,6 +1061,7 @@ private fun PendingTransactionFields(
             category = pending.category.orEmpty(),
             categories = cats,
             testTag = "pending_transaction_category_field",
+            type = if (isIncome) "income" else "expense",
             onCategory = { viewModel.updatePendingTransaction(pending.copy(category = it)) }
         )
 
@@ -1269,6 +1267,7 @@ private fun PendingReceiptSheet(
                             category = grp.category,
                             categories = itemCats,
                             testTag = "receipt_item_category_field_${index}",
+                            type = if (isItemIncome) "income" else "expense",
                             onCategory = { category ->
                                 val updated = receipt.grouped.toMutableList()
                                 updated[index] = grp.copy(category = category)

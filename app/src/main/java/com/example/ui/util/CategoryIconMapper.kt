@@ -12,6 +12,11 @@ import androidx.compose.material.icons.filled.TheaterComedy
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.Work
+import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.LocalCafe
+import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.Spa
+import androidx.compose.material.icons.filled.TwoWheeler
 import androidx.compose.ui.graphics.vector.ImageVector
 import java.util.Locale
 
@@ -40,7 +45,12 @@ object CategoryIconMapper {
         val (_, cleanCategory) = extractEmojiAndLabel(category)
         return when (cleanCategory.lowercase(Locale.getDefault()).trim()) {
             "makanan", "kuliner", "makan", "food", "restaurant" -> Icons.Default.Restaurant
-            "transportasi", "transport", "travel", "grab", "gojek", "mobil", "motor" -> Icons.Default.DirectionsCar
+            "motor" -> Icons.Default.TwoWheeler
+            "pulsa", "paket data", "internet" -> Icons.Default.PhoneAndroid
+            "kopi", "jajan" -> Icons.Default.LocalCafe
+            "pendidikan", "kuliah", "sekolah" -> Icons.Default.School
+            "perawatan tubuh", "perawatan" -> Icons.Default.Spa
+            "transportasi", "transport", "travel", "grab", "gojek", "mobil" -> Icons.Default.DirectionsCar
             "gaji", "bonus", "gaji bulanan", "pendapatan", "income", "payments" -> Icons.Default.Payments
             "belanja", "shopping", "keperluan" -> Icons.Default.ShoppingBag
             "utilitas", "tagihan", "listrik", "air", "bills" -> Icons.AutoMirrored.Filled.ReceiptLong

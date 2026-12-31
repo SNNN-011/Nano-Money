@@ -25,9 +25,9 @@ internal val DarkColorScheme = darkColorScheme(
     onTertiary = DarkEditorialPalette.bg,
     onBackground = DarkEditorialPalette.fg,
     onSurface = DarkEditorialPalette.fg,
-    surfaceVariant = Color(0xFF2C2521),
+    surfaceVariant = Color(0xFF30333B),
     primaryContainer = Mango, onPrimaryContainer = Cocoa,
-    secondaryContainer = Color(0xFF51433B), onSecondaryContainer = DarkEditorialPalette.fg,
+    secondaryContainer = Color(0xFF42454E), onSecondaryContainer = DarkEditorialPalette.fg,
     surfaceContainerHigh = DarkEditorialPalette.bgRaised,
     surfaceContainer = DarkEditorialPalette.bgRaised,
     onSurfaceVariant = DarkEditorialPalette.fgMuted,
@@ -74,6 +74,7 @@ fun MyApplicationTheme(
         darkTheme -> DarkColorScheme
         else -> LightColorScheme
     }
+    // Change palette once. The previous frame blends out in the draw phase.
     val editorialPalette = if (darkTheme) DarkEditorialPalette else LightEditorialPalette
 
     val customTextSelectionColors = remember(editorialPalette) {
@@ -83,12 +84,24 @@ fun MyApplicationTheme(
         )
     }
 
+    val materialColors = remember(colorScheme, editorialPalette, dynamicColor) {
+        if (dynamicColor) colorScheme else with(editorialPalette) {
+            colorScheme.copy(
+                primary = action, onPrimary = actionText, secondary = fgMuted,
+                tertiary = accent2, background = bg, onBackground = fg,
+                surface = bgRaised, onSurface = fg, surfaceVariant = input, onSurfaceVariant = fgMuted,
+                surfaceContainer = bgRaised, surfaceContainerHigh = bgRaised,
+                secondaryContainer = input, onSecondaryContainer = fg, outline = lineStrong
+            )
+        }
+    }
+
     CompositionLocalProvider(
         LocalEditorialPalette provides editorialPalette,
         LocalTextSelectionColors provides customTextSelectionColors
     ) {
         MaterialTheme(
-            colorScheme = colorScheme,
+            colorScheme = materialColors,
             typography = Typography,
             content = content
         )

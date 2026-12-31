@@ -238,9 +238,7 @@ fun ImportCsvConfirmDialog(
                 text = "Ganti semua",
                 onClick = onReplace,
                 modifier = Modifier.fillMaxWidth(),
-                style = EditorialButtonStyle.Ghost,
-                // Aksi paling berisiko di dialog ini: aksen jingga.
-                accent = BurntOrange,
+                style = EditorialButtonStyle.Danger,
                 trailingArrow = false,
                 expanded = true,
                 testTag = "import_confirm_replace"

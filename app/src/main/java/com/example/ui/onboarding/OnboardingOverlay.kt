@@ -3,7 +3,6 @@ package com.example.ui.onboarding
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -33,6 +32,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
@@ -51,18 +51,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.example.ui.theme.ActionFill
+import com.example.ui.theme.ActionText
 import com.example.ui.theme.BurntOrange
 import com.example.ui.theme.CornerRadius as EditorialCornerRadius
-import com.example.ui.theme.Cream
-import com.example.ui.theme.CreamRaised
+import com.example.ui.theme.CardCore
 import com.example.ui.theme.EditorialTypography
 import com.example.ui.theme.EyebrowTextStyle
 import com.example.ui.theme.HairlineStrong
 import com.example.ui.theme.Ink
 import com.example.ui.theme.InkMuted
+import com.example.ui.theme.InputFill
+import com.example.ui.theme.LocalEditorial
 import com.example.ui.theme.SerifFamily
 import com.example.ui.theme.Scrim
-import com.example.ui.theme.Spacing
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -136,12 +138,12 @@ internal fun OnboardingOverlay(
         val hostHeight = constraints.maxHeight.toFloat()
         val hostSize = Size(hostWidth, hostHeight)
 
-        val holePaddingPx = with(density) { 8.dp.toPx() }
+        val holePaddingPx = with(density) { 5.dp.toPx() }
         val holeRadiusPx = with(density) { 12.dp.toPx() }
         val outlineWidthPx = with(density) { 1.5.dp.toPx() }
-        val gapPx = with(density) { 12.dp.toPx() }
-        val marginPx = with(density) { 16.dp.toPx() }
-        val minUsablePx = with(density) { 220.dp.toPx() }
+        val gapPx = with(density) { 8.dp.toPx() }
+        val marginPx = with(density) { 12.dp.toPx() }
+        val minUsablePx = with(density) { (155 * fontScale.coerceAtLeast(1f)).dp.toPx() }
 
         val hole = remember(target, hostWidth, hostHeight, holePaddingPx) {
             clampSpotlightRect(
@@ -167,16 +169,15 @@ internal fun OnboardingOverlay(
             marginPx = marginPx
         )
 
-        val scrollWholeBalloon = maxBalloonHeightPx < with(density) { 220.dp.toPx() }
+        val scrollWholeBalloon = maxBalloonHeightPx < minUsablePx
         MaterialTheme(typography = EditorialTypography) {
-            val scrimBase = Scrim
+            val scrimColor = Scrim.copy(alpha = if (LocalEditorial.isDark) 0.38f else 0.25f)
             val holeOutline = BurntOrange
             // The scrim is a sibling, not a pointer-input ancestor of the card.
             // It shields the screen without stealing the card's click/scroll gestures.
             Canvas(modifier = Modifier.matchParentSize().pointerInput(Unit) {
                 awaitEachGesture { awaitFirstDown(requireUnconsumed = false).consume() }
             }) {
-                val scrimColor = scrimBase.copy(alpha = 0.74f)
                 if (hole == null) {
                     drawRect(color = scrimColor)
                 } else {
@@ -216,13 +217,13 @@ internal fun OnboardingOverlay(
                     .align(Alignment.TopCenter)
                     .offset { IntOffset(0, balloonTopPx.roundToInt()) }
                     .padding(horizontal = with(density) { marginPx.toDp() })
-                    .widthIn(max = 480.dp)
+                    .widthIn(max = 344.dp)
                     .fillMaxWidth()
                     .heightIn(max = with(density) { maxBalloonHeightPx.toDp() })
                     .onSizeChanged { balloonHeightPx = it.height }
                     .testTag(OnboardingOverlayTags.BALLOON),
                 shape = RoundedCornerShape(EditorialCornerRadius.card),
-                colors = CardDefaults.cardColors(containerColor = CreamRaised),
+                colors = CardDefaults.cardColors(containerColor = CardCore),
                 border = BorderStroke(1.dp, HairlineStrong),
                 elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
             ) {
@@ -230,65 +231,66 @@ internal fun OnboardingOverlay(
                     modifier = Modifier
                         .fillMaxWidth()
                         .then(if (scrollWholeBalloon) Modifier.verticalScroll(bodyScroll) else Modifier)
-                        .padding(Spacing.card),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "$stepNumber dari $stepCount",
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag(OnboardingOverlayTags.PROGRESS),
-                            style = EyebrowTextStyle,
-                            color = BurntOrange
-                        )
-                        OverlayTextAction(
-                            text = "Lewati",
-                            onClick = onSkip,
-                            testTag = OnboardingOverlayTags.SKIP,
-                            filled = false,
-                            showBorder = false
-                        )
-                    }
-
-                    Column(
-                        modifier = if (scrollWholeBalloon) Modifier else Modifier
-                            .weight(1f, fill = false)
-                            .verticalScroll(bodyScroll),
-                        verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
                             text = copy.title,
-                            modifier = Modifier.testTag(OnboardingOverlayTags.TITLE),
-                            style = MaterialTheme.typography.headlineSmall,
+                            modifier = Modifier.weight(1f).testTag(OnboardingOverlayTags.TITLE),
+                            style = MaterialTheme.typography.titleLarge,
                             fontFamily = SerifFamily,
-                            fontWeight = FontWeight.Medium,
                             color = Ink
                         )
-
                         Text(
-                            text = copy.body,
-                            modifier = Modifier.testTag(OnboardingOverlayTags.BODY),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = InkMuted
+                            text = "$stepNumber dari $stepCount",
+                            modifier = Modifier
+                                .background(InputFill, RoundedCornerShape(EditorialCornerRadius.pill))
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                .testTag(OnboardingOverlayTags.PROGRESS),
+                            style = EyebrowTextStyle,
+                            color = Ink
                         )
                     }
 
+                    Text(
+                        text = copy.body,
+                        modifier = Modifier
+                            .then(
+                                if (scrollWholeBalloon) Modifier
+                                else Modifier.weight(1f, fill = false).verticalScroll(bodyScroll)
+                            )
+                            .padding(horizontal = 2.dp)
+                            .testTag(OnboardingOverlayTags.BODY),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = InkMuted
+                    )
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
+                        OverlayTextAction(
+                            text = "Lewati",
+                            onClick = onSkip,
+                            modifier = Modifier.weight(1f),
+                            testTag = OnboardingOverlayTags.SKIP,
+                            container = Color.Transparent,
+                            color = InkMuted
+                        )
                         if (!isFirst) {
                             OverlayTextAction(
                                 text = "Kembali",
                                 onClick = onPrevious,
                                 modifier = Modifier.weight(1f),
                                 testTag = OnboardingOverlayTags.PREVIOUS,
-                                filled = false,
-                                showBorder = true
+                                container = InputFill,
+                                color = Ink
                             )
                         }
                         OverlayTextAction(
@@ -296,8 +298,8 @@ internal fun OnboardingOverlay(
                             onClick = onNext,
                             modifier = Modifier.weight(1f),
                             testTag = OnboardingOverlayTags.NEXT,
-                            filled = true,
-                            showBorder = false
+                            container = ActionFill,
+                            color = ActionText
                         )
                     }
                 }
@@ -312,30 +314,26 @@ private fun OverlayTextAction(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     testTag: String,
-    filled: Boolean,
-    showBorder: Boolean
+    container: Color,
+    color: Color
 ) {
     val shape = RoundedCornerShape(EditorialCornerRadius.pill)
-    val container = if (filled) Ink else Color.Transparent
-    val content = if (filled) Cream else if (showBorder) Ink else InkMuted
 
     Box(
         modifier = modifier
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-            .background(color = container, shape = shape)
-            .then(
-                if (showBorder) Modifier.border(1.dp, HairlineStrong, shape) else Modifier
-            )
+            .clip(shape)
+            .background(container)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .padding(horizontal = 4.dp, vertical = 6.dp)
             .testTag(testTag),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = text,
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold,
-            color = content,
+            color = color,
             textAlign = TextAlign.Center
         )
     }
@@ -358,42 +356,42 @@ internal fun onboardingCopy(step: OnboardingStep): OnboardingStepCopy = when (st
 
     OnboardingStep.DASHBOARD -> OnboardingStepCopy(
         title = "Beranda",
-        body = "Lihat saldo di Beranda. Ketuk Lihat semua untuk mencari transaksi."
+        body = "Lihat saldo dan transaksi terbaru. Untuk mencari transaksi, buka Lihat semua transaksi."
     )
 
     OnboardingStep.MONTHLY_BUDGET -> OnboardingStepCopy(
         title = "Atur anggaran bulanan",
-        body = "Tentukan batas belanja setiap bulan."
+        body = "Atur batas pengeluaran untuk bulan yang dipilih dan pantau sisanya."
     )
 
     OnboardingStep.CATEGORY_BUDGET -> OnboardingStepCopy(
         title = "Pilih kategori anggaran",
-        body = "Isi batas total di kolom Batas Anggaran (Rupiah). Untuk batas khusus yang opsional, buka Pilih Kategori Anggaran, pilih kategori seperti Makanan, lalu isi batasnya."
+        body = "Buka Pilih kategori untuk mengatur batas dan memantau pengeluaran, misalnya belanja."
     )
 
     OnboardingStep.RECURRING -> OnboardingStepCopy(
         title = "Transaksi rutin",
-        body = "Rutin mencatat tagihan yang sama setiap bulan? Buat jadwal di sini."
+        body = "Catbit mencatat pemasukan atau pengeluaran otomatis setiap bulan sesuai jadwal."
     )
 
     OnboardingStep.CHAT -> OnboardingStepCopy(
-        title = "Chat Catbit AI",
-        body = "Setelah masuk dengan Google, kamu bisa mencatat transaksi lewat percakapan dengan Catbit AI."
+        title = "Catat lewat Chat",
+        body = "Masuk dengan Google, lalu coba “beli bakso 15 ribu”. Periksa usulannya, lalu ketuk Catat."
     )
 
     OnboardingStep.CALENDAR -> OnboardingStepCopy(
-        title = "Kalender per tanggal",
-        body = "Buka Kalender untuk melihat transaksi per tanggal."
+        title = "Kalender",
+        body = "Pilih tanggal untuk melihat transaksinya atau menambah catatan di hari itu."
     )
 
     OnboardingStep.SAVE -> OnboardingStepCopy(
-        title = "Laporan",
-        body = "Bandingkan uang masuk dan keluar. Ketuk Simpan untuk membuat PDF atau CSV."
+        title = "Laporan di Kalender",
+        body = "Bandingkan pemasukan dan pengeluaran. Di Ekspor, pilih bulan untuk disimpan sebagai PDF atau CSV."
     )
 
     OnboardingStep.SEED_DATA -> OnboardingStepCopy(
-        title = "Isi data contoh",
-        body = "Buka Pengaturan untuk menambahkan transaksi contoh ke buku kosong."
+        title = "Tambahkan data contoh",
+        body = "Di tab Akun, pilih Tambahkan data contoh. Buku harus kosong."
     )
 }
 

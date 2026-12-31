@@ -1,0 +1,2 @@
+<inset xmlns:android="http://schemas.android.com/apk/res/android" android:drawable="@drawable/pillow_v4"
+    android:insetLeft="94dp" android:insetRight="94dp" android:insetTop="129dp" android:insetBottom="129dp"/>

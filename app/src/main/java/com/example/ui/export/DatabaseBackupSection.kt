@@ -11,7 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -33,6 +33,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.example.data.sync.SyncCursors
 import com.example.data.sync.SyncManager
+import com.example.ui.components.ActionRowIcon
 import com.example.ui.components.EditorialButton
 import com.example.ui.components.EditorialButtonStyle
 import com.example.ui.components.EditorialDialog
@@ -76,7 +77,8 @@ internal fun DatabaseBackupSection(
     onDriveErrorDetailMessageChange: (String?) -> Unit,
     onSignInGoogle: () -> Unit,
     onConnectGoogleDrive: () -> Unit,
-    onReloadDriveBackups: () -> Unit
+    onReloadDriveBackups: () -> Unit,
+    overview: @Composable (disconnect: (() -> Unit)?, sync: String, backup: String) -> Unit = { _, _, _ -> }
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -209,41 +211,16 @@ internal fun DatabaseBackupSection(
     val latestBackup = driveBackupList.maxByOrNull { it.createdTime.orEmpty() }
 
     when (page) {
-        SimpanPage.OVERVIEW -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SimpanHeading("Akun dan data")
-            SimpanPanel {
-                SimpanRow(
-                    title = "Sinkronisasi",
-                    subtitle = googleAccountEmail ?: "Hubungkan akun Google",
-                    icon = Icons.Default.CloudQueue,
-                    onClick = { onPageChanged(SimpanPage.CLOUD) },
-                    modifier = Modifier.testTag("cloud_detail_row"),
-                    supportingContent = { SimpanStatus(syncStatus, active = syncStatus == "Aktif") }
-                )
-                HorizontalDivider(color = Hairline, modifier = Modifier.padding(start = 56.dp, end = 12.dp))
-                SimpanRow(
-                    title = "Cadangan",
-                    subtitle = when {
-                        isDriveProcessing || localBusy -> "Memproses cadangan…"
-                        !connectedGoogleDrive -> "Perangkat atau Google Drive"
-                        driveErrorDetailMessage != null -> "Cadangan perlu diperiksa"
-                        latestBackup == null -> "Perangkat atau Google Drive"
-                        else -> "Drive · ${driveBackupList.size} cadangan · Terbaru " +
-                            FormatUtils.formatDriveTimestamp(latestBackup.createdTime)
-                    },
-                    icon = Icons.Default.Backup,
-                    onClick = { onPageChanged(SimpanPage.DRIVE) },
-                    modifier = Modifier.testTag("drive_section_toggle")
-                )
-                HorizontalDivider(color = Hairline, modifier = Modifier.padding(start = 56.dp, end = 12.dp))
-                SimpanRow(
-                    title = "Sampah",
-                    subtitle = if (deletedCount == 0) "Sampah kosong" else "$deletedCount transaksi dapat dipulihkan",
-                    icon = Icons.Default.DeleteOutline,
-                    onClick = { onPageChanged(SimpanPage.TRASH) },
-                    modifier = Modifier.testTag("trash_detail_row")
-                )
-            }
+        SimpanPage.OVERVIEW -> {
+            val canDisconnect = hasGoogleAccount && !isDriveProcessing && !isStartingSync &&
+                !isDeletingCloud && !deletingAccount
+            val disconnect: (() -> Unit)? = if (canDisconnect) ({ showDisconnectConfirmation = true }) else null
+            overview(if (showDisconnectConfirmation) null else disconnect, syncStatus, when {
+                localBusy || isDriveProcessing -> "Memproses cadangan…"
+                driveErrorDetailMessage != null -> "Cadangan perlu diperiksa"
+                connectedGoogleDrive -> "Perangkat · Drive terhubung"
+                else -> "Perangkat atau Google Drive"
+            })
         }
         SimpanPage.CLOUD -> {
             if (!hasGoogleAccount) {
@@ -265,7 +242,7 @@ internal fun DatabaseBackupSection(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            SimpanIcon(Icons.Default.CloudQueue)
+                            ActionRowIcon(Icons.Outlined.CloudQueue)
                             Column(Modifier.weight(1f)) {
                                 Text("Akun Google terhubung", color = Ink, style = Typography.titleMedium)
                                 googleAccountEmail?.let {
@@ -294,7 +271,7 @@ internal fun DatabaseBackupSection(
                         )
                         SimpanAction(
                             text = "Sinkronkan sekarang",
-                            icon = Icons.Default.Sync,
+                            icon = Icons.Outlined.Sync,
                             primary = false,
                             onClick = {
                                 initialSyncSucceeded = null
@@ -320,23 +297,24 @@ internal fun DatabaseBackupSection(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SimpanHeading("Kelola akun & data")
                     SimpanPanel {
-                        TextButton(
+                        EditorialButton("Putuskan akun Google",
+                            style=EditorialButtonStyle.Ghost,leadingIcon=Icons.Outlined.LinkOff,
                             onClick = { showDisconnectConfirmation = true },
                             enabled = !isDriveProcessing && !isStartingSync && !isDeletingCloud && !deletingAccount,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        ) { Text("Putuskan akun Google", style = Typography.titleMedium, color = Ink) }
+                        )
                         HorizontalDivider(color = Hairline)
-                        TextButton(
-                            onClick = { showDeleteCloudConfirm = true },
+                        EditorialButton(
+                            text = "Hapus data sinkronisasi", onClick = { showDeleteCloudConfirm = true },
                             enabled = !isStartingSync && !isDeletingCloud && !deletingAccount,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("delete_cloud_data_button")
-                        ) { Text("Hapus data sinkronisasi", style = Typography.titleMedium, color = BurntOrange) }
+                            modifier = Modifier.fillMaxWidth(), style = EditorialButtonStyle.Danger,
+                            testTag = "delete_cloud_data_button"
+                        )
                     }
                 }
             }
-            TextButton(onClick = { showFirestoreHelpInfo = true }) {
-                Text("Panduan sinkronisasi", color = InkMuted)
-            }
+            EditorialButton("Panduan sinkronisasi",{ showFirestoreHelpInfo = true },Modifier.fillMaxWidth(),
+                style=EditorialButtonStyle.Ghost, leadingIcon=Icons.Outlined.Info)
         }
         SimpanPage.DRIVE -> {
             SimpanHeading("Di perangkat")
@@ -349,7 +327,7 @@ internal fun DatabaseBackupSection(
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     SimpanAction(
                         text = if (localBusy) "Memproses cadangan…" else "Cadangkan ke perangkat",
-                        icon = Icons.Default.SaveAlt,
+                        icon = Icons.Outlined.SaveAlt,
                         enabled = !localBusy && !isDriveProcessing,
                         modifier = Modifier.testTag("local_backup_button"),
                         onClick = {
@@ -362,7 +340,7 @@ internal fun DatabaseBackupSection(
                     )
                     SimpanAction(
                         text = "Pulihkan dari berkas",
-                        icon = Icons.Default.FolderOpen,
+                        icon = Icons.Outlined.FolderOpen,
                         primary = false,
                         enabled = !localBusy && !isDriveProcessing && !isRestoring,
                         modifier = Modifier.testTag("local_restore_button"),
@@ -392,7 +370,7 @@ internal fun DatabaseBackupSection(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Default.ErrorOutline,
+                        imageVector = Icons.Outlined.ErrorOutline,
                         contentDescription = null,
                         tint = BurntOrange,
                         modifier = Modifier.size(18.dp)
@@ -409,7 +387,7 @@ internal fun DatabaseBackupSection(
                         modifier = Modifier.size(28.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Close,
+                            imageVector = Icons.Outlined.Close,
                             contentDescription = "Tutup pesan kesalahan",
                             tint = InkMuted,
                             modifier = Modifier.size(16.dp)
@@ -427,7 +405,7 @@ internal fun DatabaseBackupSection(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        SimpanIcon(Icons.Default.Backup)
+                        ActionRowIcon(Icons.Outlined.Backup)
                         Column(Modifier.weight(1f)) {
                             Text(if (connectedGoogleDrive) "Cadangan terakhir" else "Google Drive", style = Typography.bodySmall, color = InkMuted)
                             SimpanHeading(
@@ -461,7 +439,7 @@ internal fun DatabaseBackupSection(
                         }
                         SimpanAction(
                             text = if (isDriveProcessing) "Memproses cadangan…" else "Cadangkan sekarang",
-                            icon = Icons.Default.CloudUpload,
+                            icon = Icons.Outlined.CloudUpload,
                             enabled = !isDriveProcessing,
                             modifier = Modifier.testTag("backup_to_drive_now_button"),
                             onClick = {
@@ -517,7 +495,8 @@ internal fun DatabaseBackupSection(
                     )
                 }
                 var choosing by remember(googleAccountUid) { mutableStateOf(false) }
-                TextButton({ choosing = true }, enabled = !isDriveProcessing) { Text("Atur jadwal · $schedule") }
+                EditorialButton("Atur jadwal · $schedule", { choosing = true }, enabled = !isDriveProcessing,
+                    style = EditorialButtonStyle.Ghost, leadingIcon = Icons.Outlined.Schedule)
                 if (choosing) BackupTime(autoBackupInterval, autoBackupHour, autoBackupMinute, autoBackupDayOfWeek,
                     { choosing = false }) { frequency, hour, minute, day ->
                     changeSchedule(frequency, hour, minute, day)
@@ -525,6 +504,8 @@ internal fun DatabaseBackupSection(
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SimpanHeading("Riwayat cadangan")
+                    if (isDriveProcessing && driveBackupList.isEmpty())
+                        com.example.ui.components.PawLoading("Memuat cadangan")
                     Text(
                         text = if (isDriveProcessing && driveBackupList.isEmpty()) "Memuat riwayat cadangan…"
                             else "${driveBackupList.size} cadangan tersimpan",
@@ -545,11 +526,12 @@ internal fun DatabaseBackupSection(
                         }
                     }
                     if (driveErrorDetailMessage != null && !isDriveProcessing) {
-                        TextButton(onClick = onReloadDriveBackups) { Text("Muat ulang daftar", color = BurntOrange) }
+                        EditorialButton("Muat ulang daftar", onReloadDriveBackups, style = EditorialButtonStyle.Ghost,
+                            leadingIcon = Icons.Outlined.Refresh)
                     }
                 }
             }
-            TextButton(onClick = { showBackupInfo = true }) { Text("Tentang cadangan", color = InkMuted) }
+            EditorialButton("Tentang cadangan", { showBackupInfo = true }, style = EditorialButtonStyle.Ghost, leadingIcon = Icons.Outlined.Info)
         }
         SimpanPage.PERIOD, SimpanPage.TRASH -> Unit
     }
@@ -696,7 +678,7 @@ internal fun DatabaseBackupSection(
                             }
                         },
                         modifier = Modifier.weight(1.2f),
-                        accent = BurntOrange,
+                        style = EditorialButtonStyle.Danger,
                         trailingArrow = false,
                         testTag = "confirm_delete_drive_backup"
                     )
@@ -730,7 +712,7 @@ internal fun DatabaseBackupSection(
                         testTag = "cancel_enable_sync"
                     )
                     EditorialButton(
-                        text = "Paham, konfirmasi",
+                    text = "Aktifkan sinkronisasi",
                         onClick = {
                             showSyncWarning = false
                             firestoreSyncEnabled = true
@@ -743,7 +725,7 @@ internal fun DatabaseBackupSection(
                                     initialSyncSucceeded = result.isSuccess
                                     Toast.makeText(
                                         context,
-                                        result.getOrElse { "Sinkronisasi awal gagal: ${it.localizedMessage}" },
+                                        result.getOrElse { "Sinkronisasi belum berhasil. Periksa koneksi dan coba lagi." },
                                         Toast.LENGTH_LONG
                                     ).show()
                                 } catch (error: IllegalStateException) {
@@ -806,7 +788,7 @@ internal fun DatabaseBackupSection(
                         testTag = "cancel_delete_cloud_data"
                     )
                     EditorialButton(
-                        text = "Paham, konfirmasi",
+                    text = "Hapus data sinkronisasi",
                         onClick = {
                             coroutineScope.launch {
                                 isDeletingCloud = true
@@ -826,7 +808,7 @@ internal fun DatabaseBackupSection(
                             }
                         },
                         modifier = Modifier.weight(1.2f),
-                        accent = BurntOrange,
+                        style = EditorialButtonStyle.Danger,
                         trailingArrow = false,
                         enabled = !isDeletingCloud,
                         testTag = "confirm_delete_cloud_data"
@@ -1205,7 +1187,7 @@ private fun DriveBackupRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        SimpanIcon(Icons.Default.Description)
+        ActionRowIcon(Icons.Outlined.Description)
         Column(Modifier.weight(1f)) {
             Text(
                 text = FormatUtils.formatDriveTimestamp(driveFile.createdTime),
@@ -1218,24 +1200,20 @@ private fun DriveBackupRow(
                 color = InkMuted
             )
         }
-        TextButton(
-            onClick = onRestore,
-            enabled = enabled,
-            modifier = Modifier.testTag("restore_drive_backup_${driveFile.id}"),
-            colors = ButtonDefaults.textButtonColors(contentColor = BurntOrange, disabledContentColor = InkMuted)
-        ) { Text("Pulihkan", style = Typography.labelMedium) }
-        Box {
-            IconButton(onClick = { showActions = true }, enabled = enabled) {
-                Icon(Icons.Default.MoreHoriz, contentDescription = "Kelola cadangan ${driveFile.name}", tint = InkMuted)
-            }
-            DropdownMenu(expanded = showActions, onDismissRequest = { showActions = false }) {
-                DropdownMenuItem(
-                    text = { Text("Hapus cadangan", color = BurntOrange) },
-                    onClick = {
-                        showActions = false
-                        onDelete()
-                    }
-                )
+        IconButton(onClick={showActions=true},enabled=enabled) {
+            Icon(Icons.Outlined.MoreHoriz,"Kelola cadangan ${driveFile.name}",tint=Ink)
+        }
+    }
+    if(showActions) EditorialDialog({ showActions=false }) {
+        EditorialDialogCard("Detail cadangan") {
+            ActionRowIcon(Icons.Outlined.CloudUpload)
+            Text(FormatUtils.formatDriveTimestamp(driveFile.createdTime),style=Typography.titleMedium,color=Ink)
+            Text(FormatUtils.formatFileSize(driveFile.sizeBytes),style=Typography.bodySmall,color=InkMuted)
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                EditorialButton("Pulihkan",{showActions=false;onRestore()},Modifier.weight(1f),enabled=enabled,
+                    testTag="restore_drive_backup_${driveFile.id}",leadingIcon=Icons.Outlined.Restore)
+                EditorialButton("Hapus cadangan",{showActions=false;onDelete()},Modifier.weight(1f),enabled=enabled,
+                    style=EditorialButtonStyle.Danger,leadingIcon=Icons.Outlined.DeleteOutline)
             }
         }
     }
@@ -1282,7 +1260,7 @@ private fun LocalPasswordField(
         )
         IconButton(onClick = onToggleVisibility, modifier = Modifier.testTag("${testTag}_visibility")) {
             Icon(
-                imageVector = if (visible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                imageVector = if (visible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
                 contentDescription = if (visible) "Sembunyikan password" else "Tampilkan password",
                 tint = InkMuted
             )
@@ -1307,7 +1285,7 @@ private fun BackupTime(frequency: String, hour: Int, minute: Int, day: Int,
                 FilterChip(weekly, { weekly = true }, { Text("Mingguan") })
             }
             if (weekly) Box {
-                TextButton({ expanded = true }) { Text(days[selected - 1] + " ▾") }
+                androidx.compose.material3.FilledTonalButton({ expanded = true }) { Text(days[selected - 1] + " ▾") }
                 DropdownMenu(expanded, { expanded = false }) {
                     days.forEachIndexed { i, name ->
                         DropdownMenuItem({ Text(name) }, { selected = i + 1; expanded = false })

@@ -142,3 +142,22 @@ fun Teddy(motion: PawMotion, event: Int, name: String, onTap: () -> Unit) {
         }
     }
 }
+
+@Composable
+internal fun PawLoading(label: String) {
+    val parts by teddyImage(false)
+    val phase = if (motionEnabled()) {
+        rememberInfiniteTransition(label = "Paw").animateFloat(
+            0f, 1f, infiniteRepeatable(tween(1280, easing = LinearEasing)), label = "Jari")
+    } else remember { mutableFloatStateOf(0f) }
+    Box(Modifier.fillMaxWidth().padding(vertical = 10.dp).semantics { contentDescription = label },
+        contentAlignment = Alignment.Center) {
+        Canvas(Modifier.width(44.dp).aspectRatio(144f / 128).graphicsLayer {
+            val bounce = sin(phase.value * PI.toFloat()).let { it * it }
+            translationY = -5.dp.toPx() * bounce
+            rotationY = 16f * sin(phase.value * 2f * PI.toFloat())
+            scaleX = 1f + .04f * bounce
+            scaleY = scaleX
+        }) { parts?.let { pads(it, phase.value * 1020f) } }
+    }
+}

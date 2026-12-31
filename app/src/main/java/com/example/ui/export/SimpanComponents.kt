@@ -13,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -20,6 +21,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.components.ActionRowIcon
 import com.example.ui.theme.*
 import com.example.ui.theme.Typography
 
@@ -45,12 +47,12 @@ internal fun SimpanHeading(text: String, size: Int = 22) {
 }
 
 @Composable
-internal fun SimpanDetailHeader(title: String, onBack: () -> Unit) {
+internal fun SimpanDetailHeader(title: String, parent: String = "Pengaturan", onBack: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextButton(onClick = onBack, contentPadding = PaddingValues(horizontal = 4.dp)) {
+        TextButton(onClick = onBack, modifier = Modifier.testTag("account_detail_back"), contentPadding = PaddingValues(horizontal = 4.dp)) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = Ink)
             Spacer(Modifier.width(8.dp))
-            Text("Pengaturan", color = InkMuted, style = Typography.bodyMedium)
+            Text(parent, color = InkMuted, style = Typography.bodyMedium)
         }
         SimpanHeading(title, size = 30)
         HorizontalDivider(color = Hairline)
@@ -75,17 +77,6 @@ internal fun SimpanPanel(
 }
 
 @Composable
-internal fun SimpanIcon(icon: ImageVector) {
-    Box(
-        modifier = Modifier.size(32.dp)
-            .background(Ink.copy(alpha = 0.06f), RoundedCornerShape(8.dp)),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(icon, contentDescription = null, tint = InkMuted, modifier = Modifier.size(18.dp))
-    }
-}
-
-@Composable
 internal fun SimpanRow(
     title: String,
     icon: ImageVector,
@@ -103,16 +94,14 @@ internal fun SimpanRow(
         shape = RoundedCornerShape(12.dp)
     ) {
         Row(
-            modifier = Modifier.heightIn(
-                min = if (subtitle != null || labelAboveTitle != null || supportingContent != null) 60.dp else 52.dp
-            ).padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier = Modifier.heightIn(min = 62.dp).padding(horizontal = 12.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            SimpanIcon(icon)
+            ActionRowIcon(icon)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (labelAboveTitle != null) Text(labelAboveTitle, style = Typography.bodySmall, color = InkMuted)
-                Text(title, style = Typography.titleMedium, fontWeight = FontWeight.SemiBold, color = Ink)
+                Text(title, style = MaterialTheme.typography.labelLarge, color = Ink)
                 if (subtitle != null) Text(subtitle, style = Typography.bodySmall, color = InkMuted)
                 supportingContent?.invoke()
             }
@@ -138,39 +127,12 @@ internal fun SimpanAction(
     enabled: Boolean = true,
     primary: Boolean = true
 ) {
-    val shape = RoundedCornerShape(12.dp)
-    val content: @Composable RowScope.() -> Unit = {
-        if (icon != null) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-        }
-        Text(text, style = Typography.titleMedium, fontWeight = FontWeight.SemiBold)
-    }
-    if (primary) {
-        Button(
-            onClick = onClick,
-            enabled = enabled,
-            modifier = modifier.fillMaxWidth().heightIn(min = 48.dp),
-            shape = shape,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Ink,
-                contentColor = Cream,
-                disabledContainerColor = Hairline,
-                disabledContentColor = InkMuted
-            ),
-            content = content
-        )
-    } else {
-        OutlinedButton(
-            onClick = onClick,
-            enabled = enabled,
-            modifier = modifier.fillMaxWidth().heightIn(min = 48.dp),
-            shape = shape,
-            border = BorderStroke(1.dp, Hairline),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = Ink, disabledContentColor = InkMuted),
-            content = content
-        )
-    }
+    com.example.ui.components.EditorialButton(
+        text, onClick, modifier.fillMaxWidth(),
+        style = if (primary) com.example.ui.components.EditorialButtonStyle.Filled
+            else com.example.ui.components.EditorialButtonStyle.Ghost,
+        enabled = enabled, leadingIcon = icon
+    )
 }
 
 @Composable
@@ -200,15 +162,15 @@ internal fun SimpanToggleRow(
     enabled: Boolean = true
 ) {
     Row(
-        modifier = modifier.fillMaxWidth().heightIn(min = if (subtitle == null) 52.dp else 60.dp)
+        modifier = modifier.fillMaxWidth().heightIn(min = 62.dp)
             .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        if (icon != null) SimpanIcon(icon)
+        if (icon != null) ActionRowIcon(icon)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, color = Ink, style = Typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(title, color = Ink, style = MaterialTheme.typography.labelLarge)
             if (subtitle != null) Text(subtitle, color = InkMuted, style = Typography.bodySmall)
         }
         SimpanSwitch(checked)
