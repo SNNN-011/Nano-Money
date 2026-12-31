@@ -41,7 +41,6 @@ internal fun ThemeBlend(route: String, content: @Composable (Modifier) -> Unit) 
     Box {
         content(Modifier.graphicsLayer().drawWithContent {
             if (drawContext.canvas.nativeCanvas.isHardwareAccelerated) {
-                current.alpha = 1f
                 current.record { this@drawWithContent.drawContent() }
                 recordedRoutes[index] = route
                 drawLayer(current)
@@ -49,13 +48,13 @@ internal fun ThemeBlend(route: String, content: @Composable (Modifier) -> Unit) 
                 drawContent()
             }
         })
-        // Read progress here so animation ticks invalidate only this retained layer.
-        Canvas(Modifier.matchParentSize().graphicsLayer()) {
-            val opacity = kotlin.math.abs(target - blend.value) * .78f
-            if (opacity > 0f && recordedRoutes[1 - index] == route &&
+        // Animate the layer property without re-recording the overlay each frame.
+        Canvas(Modifier.matchParentSize().graphicsLayer {
+            alpha = kotlin.math.abs(target - blend.value) * .78f
+        }) {
+            if (recordedRoutes[1 - index] == route &&
                 previous.size == current.size && drawContext.canvas.nativeCanvas.isHardwareAccelerated
             ) {
-                previous.alpha = opacity
                 drawLayer(previous)
             }
         }

@@ -39,7 +39,7 @@ import kotlin.math.*
 private fun path(data: String) = PathParser().parsePathString(data).toPath()
 
 // Coordinates from the 400 × 130 drawing. Paths are immutable between frames.
-private class Hills {
+private object Hills {
     val moon = path("M259 10a23 23 0 1 0 25 32A25 25 0 0 1 259 10Z")
     val clouds = path("M140 43q3-10 15-9 9-24 30-5 15-2 19 14M303 28q2-8 12-7 10-15 20 0 12 0 12 7")
     val back = path("M0 81Q60 9 173 77T400 56V130H0")
@@ -54,7 +54,6 @@ private class Hills {
     val front = path("M0 81Q86 58 201 130H0")
     val road = path("M82 73q110 17 37 33t-6 25H48q-9-19 55-28t-21-30")
     val curve = path("M0 130C32 96 368 96 400 130V135H0Z")
-    val wing = Path()
 }
 
 @Composable
@@ -90,7 +89,7 @@ internal fun BalanceLandscape(
             }
         }
     }
-    val hills = remember { Hills() }
+    val wing = remember { Path() }
     val fg = readableInk(sky, if (night < .5f) Cocoa else DarkEditorialPalette.fg)
     val bg = Cream
     val button = Color.White.copy(alpha = .36f - .25f * night)
@@ -115,7 +114,7 @@ internal fun BalanceLandscape(
             }
             translate(top = size.height - h) {
                 scale(size.width / 400, size.width / 400, Offset.Zero) {
-                    with(hills) {
+                    with(Hills) {
                         drawCircle(Color(0xFFFFDF96), 46f, Offset(267f, 62 + t*84), alpha = 1 - t)
                         translate(top = (1 - t)*79) { drawPath(moon, Color(0xFFFFF2C8), alpha = t) }
                         translate(left = t * 38) { drawPath(clouds, Color(0xFFFFF3CD), alpha = 1 - t) }

@@ -68,6 +68,10 @@ private val names = listOf("Makan", "Belanja", "Kereta", "Video", "Tiket", "Wi-F
 private val groups = listOf(listOf(0, 1, 22, 23, 24, 7, 12, 28, 29, 10),listOf(2, 9, 31, 32, 33, 34, 11, 36, 37, 40),listOf(3, 4, 25, 26, 27, 30, 8, 15, 18, 20),listOf(14, 16, 17, 19, 38, 39, 6, 5, 35, 13))
 private val colors = listOf(0xFFFFB456,0xFFFA9B7E,0xFF8DC9C6,0xFFB5A2E6,0xFFF598A3,0xFF8ABFE9,0xFFFFCE74,0xFF94D2AB)
 private val aliases = listOf("makan|kuliner|jajan","belanja","transpor|kereta|ojek","langgan|netflix","hibur|bioskop","internet|pulsa|wifi","tagihan","sehat|obat","pendidikan|kuliah","motor","donasi","rumah","perawatan","lainnya","gaji","bonus","bisnis","freelance","hadiah","investasi","saku","","kopi","pizza","pakaian","foto","musik","game","tanaman","kucing","olahraga","mobil","bensin","pesawat","liburan","ponsel","listrik","air","kartu","bank","paket").map { it.split("|").filter(String::isNotBlank) }
+private val symbolPaths = outlines.map { data ->
+    lazy { androidx.core.graphics.PathParser.createPathFromPathData(data)!!.asComposePath() }
+}
+
 internal fun defaultSymbol(name:String):Int {
     val key = name.lowercase()
     return aliases.indexOfFirst { words -> words.any { it in key } }.takeIf { it >= 0 } ?: 13
@@ -94,9 +98,7 @@ internal fun SymbolArt(
     onAccent: Boolean = false
 ) {
     val index = id.takeIf { it in outlines.indices } ?: 13
-    val path = remember(index) {
-        androidx.core.graphics.PathParser.createPathFromPathData(outlines[index])!!.asComposePath()
-    }
+    val path = symbolPaths[index].value
     val paint = categorySymbolPaint(index, LocalEditorial, onAccent)
     val artModifier = if (tile) {
         modifier.background(paint.tile, RoundedCornerShape(13.dp)).padding(6.dp)
