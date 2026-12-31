@@ -191,27 +191,44 @@ class OnboardingOverlayTest {
     }
 
     @Test
-    fun chat_ensina_a_registrar_transacoes_depois_do_login_google() {
-        val body = onboardingCopy(OnboardingStep.CHAT).body
-        assertTrue(body.contains("Google") && body.contains("mencatat transaksi"))
+    fun kartu_ringkas_menyisakan_ruang_dan_tidak_menutupi_sorotan() {
+        setHostContent(step = OnboardingStep.CATEGORY_BUDGET)
+
+        val balloon = compose.onNodeWithTag(OnboardingOverlayTags.BALLOON).fetchSemanticsNode().boundsInRoot
+        val target = compose.onNodeWithTag(UNDERLYING).fetchSemanticsNode().boundsInRoot
+        with(compose.density) {
+            assertTrue(balloon.width <= 344.dp.toPx())
+            assertTrue(balloon.height <= 148.dp.toPx())
+            assertTrue(balloon.bottom < target.top)
+        }
     }
 
     @Test
-    fun batas_total_diisikan_di_field_terpisah_dari_pemilih_opsional() {
+    fun chat_memberi_contoh_dan_meminta_tinjau_sebelum_mencatat() {
+        val body = onboardingCopy(OnboardingStep.CHAT).body
+        assertTrue(body.contains("Masuk dengan Google"))
+        assertTrue(body.contains("beli bakso 15 ribu"))
+        assertTrue(body.indexOf("Periksa usulannya").let { it >= 0 && it < body.indexOf("ketuk Catat") })
+    }
+
+    @Test
+    fun tur_menyebut_tombol_kategori_sesuai_panel_anggaran() {
         val body = onboardingCopy(OnboardingStep.CATEGORY_BUDGET).body
-        assertTrue(body.contains("batas total") && body.contains("kolom Batas Anggaran (Rupiah)"))
-        assertTrue(body.contains("Pilih Kategori Anggaran") && body.contains("opsional"))
+        assertTrue(body.contains("Pilih kategori"))
+        assertTrue(body.contains("mengatur batas dan memantau pengeluaran"))
     }
 
     @Test
     fun salinan_langkah_rutin_dan_data_contoh_tetap_singkat() {
         val rutin = onboardingCopy(OnboardingStep.RECURRING)
         assertEquals("Transaksi rutin", rutin.title)
-        assertTrue(rutin.body.contains("Rutin"))
+        assertTrue(rutin.body.contains("otomatis setiap bulan sesuai jadwal"))
 
         val seed = onboardingCopy(OnboardingStep.SEED_DATA)
-        assertEquals("Isi data contoh", seed.title)
-        assertTrue(seed.body.contains("contoh"))
+        assertEquals("Tambahkan data contoh", seed.title)
+        assertTrue(seed.body.contains("Buku harus kosong"))
+        assertTrue(seed.body.contains("tab Akun"))
+        assertTrue(seed.body.contains(seed.title))
     }
 
     @Test

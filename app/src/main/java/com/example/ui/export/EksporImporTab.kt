@@ -15,7 +15,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material3.HorizontalDivider
@@ -41,6 +40,10 @@ import com.example.ui.components.EditorialButton
 import com.example.ui.components.EditorialDialog
 import com.example.ui.components.EditorialDialogCard
 import com.example.ui.components.*
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
+import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.automirrored.outlined.Chat
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.*
 import com.example.ui.theme.*
 import com.example.data.sync.SyncCursors
@@ -56,6 +59,10 @@ import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.launch
 import java.time.YearMonth
 
+private enum class SettingsGroup(val label: String) {
+    ACCOUNT("Akun"), BOOK("Pencatatan"),
+    PRIVACY("Privasi dan keamanan"), HELP("Bantuan dan aplikasi")
+}
 /** Layar utama dan detail tab Simpan berbagi state koneksi dan cadangan. */
 @Composable
 internal fun EksporImporTabContent(
@@ -77,10 +84,15 @@ internal fun EksporImporTabContent(
     chatModel: (@Composable () -> com.example.ui.chat.ChatViewModel)? = null,
     onClearBook: () -> Unit = {},
     onSeed: () -> Unit = {},
-    emptyBook: Boolean = false,
+    emptyBook: Boolean? = false,
     onRoutines: () -> Unit = {},
+    childVisible: Boolean = false,
+    accountTab: Boolean = false,
+    openSettings: () -> Unit = {},
     onReplayOnboarding: (() -> Unit)? = null
 ) {
+    var group by rememberSaveable { mutableStateOf<SettingsGroup?>(null) }
+    fun dismiss() { group = null }
     var chatUpdate by remember { mutableStateOf(false) }
     var confirmSeed by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -251,29 +263,29 @@ internal fun EksporImporTabContent(
                 modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()
                     .then(if (page == SimpanPage.TRASH) Modifier.fillMaxHeight() else Modifier)
                     .padding(horizontal = Spacing.lg, vertical = Spacing.lg),
-                verticalArrangement = Arrangement.spacedBy(20.dp)
+            verticalArrangement = Arrangement.spacedBy(if (page == SimpanPage.OVERVIEW) 6.dp else 20.dp)
             ) {
                 if (page == SimpanPage.OVERVIEW) {
+                    if (!accountTab) {
                     SheetTitle("Pengaturan", close)
-                    SimpanPanel {
-                        ActionRow(firebaseUser?.displayName ?: "Akun Google", firebaseUser?.email ?: "Masuk dengan Google",
-                            Icons.Outlined.Person) {
-                            if (firebaseUser == null) signInWithGoogle() else onPageChanged(SimpanPage.CLOUD)
-                        }
-                    }
-                    SimpanThemePicker(onSelect = { ThemeController.set(context, it) })
-                    SimpanPanel {
-                        ActionRow("Kategori", null, Icons.Outlined.Category, onClick = onManageCategories)
-                        ActionRow("Transaksi rutin", null, Icons.Outlined.Schedule, onClick = onRoutines)
-                        ReminderSetting()
+                SimpanThemePicker(onSelect = { ThemeController.set(context, it) })
+                ActionRow("Pencatatan", "Kategori · Transaksi rutin · Pengingat", Icons.Outlined.EditCalendar) {
+                    group = SettingsGroup.BOOK
+                }
+                ActionRow("Privasi dan keamanan", "PIN aplikasi · Privasi Chat", Icons.Outlined.Lock) {
+                    group = SettingsGroup.PRIVACY
+                }
+                ActionRow("Bantuan dan aplikasi", "Panduan · Pembaruan Chat", Icons.AutoMirrored.Outlined.HelpOutline) {
+                    group = SettingsGroup.HELP
+                }
                     }
                 } else {
-                    SimpanDetailHeader(page.title) { onPageChanged(SimpanPage.OVERVIEW) }
+                    SimpanDetailHeader(page.title, if(accountTab) "Akun" else "Pengaturan") { onPageChanged(SimpanPage.OVERVIEW) }
                 }
 
                 DatabaseBackupSection(
                     page = page,
-                    onPageChanged = onPageChanged,
+                onPageChanged = { onPageChanged(it) },
                     deletedCount = deletedCount,
                     isAutoBackupEnabled = isAutoBackupEnabled,
                     onAutoBackupEnabledChanged = { enabled ->
@@ -313,61 +325,39 @@ internal fun EksporImporTabContent(
                     onSignInGoogle = signInWithGoogle,
                     onConnectGoogleDrive = authorizeDrive,
                     onReloadDriveBackups = { driveReloadRequest++ }
-                )
-
-                when (page) {
-                    SimpanPage.OVERVIEW -> {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SimpanHeading("Privasi dan bantuan")
-                            SimpanPanel {
-                                ActionRow("Privasi Chat", null, Icons.Outlined.Chat, onClick = onPrivacyChat)
-                                ActionRow("Pembaruan Chat", null, Icons.Outlined.Download) { chatUpdate = true }
-                                ActionRow("Impor CSV", "Pilih file dari HP", Icons.Outlined.FileUpload, onClick = onImportCsvFile)
-                                ActionRow("Pindahkan semua transaksi ke Sampah", null, Icons.Outlined.DeleteOutline, onClick = onClearBook)
-                                HorizontalDivider(color = Hairline, modifier = Modifier.padding(start = 56.dp, end = 12.dp))
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    SimpanToggleRow(
-                                        title = "PIN aplikasi",
-                                        icon = Icons.Default.Lock,
-                                        checked = pinEnabled,
-                                        onCheckedChange = { enabled ->
-                                            if (enabled) showPinDialog = true
-                                            else showDisablePinDialog = true
-                                        },
-                                        modifier = Modifier.weight(1f).testTag("pin_switch")
-                                    )
-                                    IconButton(onClick = { showSecurityInfo = true }) {
-                                        Icon(Icons.Default.Info, contentDescription = "Info PIN aplikasi",
-                                            tint = InkMuted, modifier = Modifier.size(18.dp))
-                                    }
+            ) { disconnect, syncStatusLabel, backupStatus ->
+                if (accountTab) {
+                    AccountOverview(firebaseUser?.displayName, firebaseUser?.email, firebaseUser != null,
+                        backupStatus, syncStatusLabel, deletedCount, emptyBook, openSettings,
+                        { group = SettingsGroup.ACCOUNT }, onPageChanged, onImportCsvFile,
+                        { confirmSeed=true }, onClearBook)
+                }
+                val current = group ?: return@DatabaseBackupSection
+                // Keep the parent alive in state, never underneath another sheet.
+                if (page != SimpanPage.OVERVIEW || childVisible || showPinDialog ||
+                    showDisablePinDialog || showSecurityInfo || showLicenses || chatUpdate ||
+                    showDeleteAccount || confirmSeed) return@DatabaseBackupSection
+                EditorialDialog(::dismiss) {
+                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
+                        SheetTitle(current.label, ::dismiss)
+                        when (current) {
+                            SettingsGroup.ACCOUNT -> {
+                                ActionRow(if (firebaseUser == null) "Masuk dengan Google" else "Profil Google",
+                                    firebaseUser?.email, Icons.Outlined.AccountCircle) {
+                                    if (firebaseUser == null) signInWithGoogle() else onPageChanged(SimpanPage.CLOUD)
                                 }
-                                if (pinEnabled) {
-                                    SimpanRow(
-                                        title = "Ubah PIN",
-                                        icon = Icons.Default.Lock,
-                                        onClick = { showPinDialog = true }
-                                    )
-                                }
-                                HorizontalDivider(color = Hairline, modifier = Modifier.padding(start = 56.dp, end = 12.dp))
-                                SimpanRow(
-                                    title = "Lisensi perangkat lunak",
-                                    icon = Icons.Default.Book,
-                                    onClick = { showLicenses = true },
-                                    modifier = Modifier.testTag("open_software_licenses")
-                                )
-                                if (ReleasePrivacy.hasPrivacyPolicy) {
-                                    HorizontalDivider(color = Hairline, modifier = Modifier.padding(start = 56.dp, end = 12.dp))
-                                    SimpanRow(
-                                        title = "Kebijakan Privasi",
-                                        icon = Icons.Default.Info,
-                                        onClick = { ReleasePrivacy.openPrivacyPolicy(context) }
-                                    )
+                                if (disconnect != null) ActionRow("Keluar", null, Icons.AutoMirrored.Outlined.Logout) {
+                                    dismiss(); disconnect()
                                 }
                                 if (firebaseUser != null || ReleasePrivacy.hasAccountDeletionPage) {
                                     HorizontalDivider(color = Hairline, modifier = Modifier.padding(start = 56.dp, end = 12.dp))
-                                    SimpanRow(
+                                    ActionRow(
                                         title = "Hapus akun Catbit",
-                                        icon = Icons.Default.DeleteOutline,
+                                        detail = null,
+                                        icon = Icons.Outlined.DeleteOutline,
+                                        categoryArt = false,
+                                        destructive = true,
                                         onClick = {
                                             if (firebaseUser != null) {
                                                 accountDeletionError = null
@@ -379,19 +369,73 @@ internal fun EksporImporTabContent(
                                         modifier = Modifier.testTag("delete_nano_money_account")
                                     )
                                 }
-                                if (emptyBook) ActionRow("Tambahkan data contoh", null, Icons.Outlined.Book) { confirmSeed = true }
-                            if (onReplayOnboarding != null) {
+                            }
+                            SettingsGroup.BOOK -> {
+                                ActionRow("Kategori", null, Icons.Outlined.Category) { onManageCategories() }
+                                ActionRow("Transaksi rutin", null, Icons.Outlined.Schedule) { onRoutines() }
+                                ReminderSetting()
+                            }
+                            SettingsGroup.PRIVACY -> {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    SimpanToggleRow(
+                                        title = "PIN aplikasi",
+                                        icon = Icons.Outlined.Pin,
+                                        checked = pinEnabled,
+                                        onCheckedChange = { enabled ->
+                                            if (enabled) showPinDialog = true
+                                            else showDisablePinDialog = true
+                                        },
+                                        modifier = Modifier.weight(1f).testTag("pin_switch")
+                                    )
+                                    IconButton(onClick = { showSecurityInfo = true }) {
+                                        Icon(Icons.Outlined.Info, contentDescription = "Info PIN aplikasi",
+                                            tint = InkMuted, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                                if (pinEnabled) {
+                                    SimpanRow(
+                                        title = "Ubah PIN",
+                                        icon = Icons.Outlined.Password,
+                                        onClick = { showPinDialog = true }
+                                    )
+                                }
+                                ActionRow("Privasi Chat", null, Icons.AutoMirrored.Outlined.Chat) { onPrivacyChat() }
+                                if (ReleasePrivacy.hasPrivacyPolicy) {
                                     HorizontalDivider(color = Hairline, modifier = Modifier.padding(start = 56.dp, end = 12.dp))
                                     SimpanRow(
-                                        title = "Ulangi panduan",
-                                        icon = Icons.Default.Book,
-                                        onClick = onReplayOnboarding,
-                                        modifier = Modifier.testTag("replay_onboarding_button")
+                                        title = "Kebijakan Privasi",
+                                        icon = Icons.Outlined.Policy,
+                                        onClick = { ReleasePrivacy.openPrivacyPolicy(context) }
                                     )
                                 }
                             }
+                            SettingsGroup.HELP -> {
+                                if (onReplayOnboarding != null) {
+                                        HorizontalDivider(color = Hairline, modifier = Modifier.padding(start = 56.dp, end = 12.dp))
+                                        SimpanRow(
+                                            title = "Ulangi panduan",
+                                            icon = Icons.AutoMirrored.Outlined.MenuBook,
+                                            onClick = { dismiss(); onReplayOnboarding() },
+                                            modifier = Modifier.testTag("replay_onboarding_button")
+                                        )
+                                    }
+                                ActionRow("Pembaruan Chat", null, Icons.Outlined.SystemUpdate) {
+                                    chatUpdate = true
+                                }
+                                SimpanRow(
+                                    title = "Lisensi perangkat lunak",
+                                    icon = Icons.Outlined.WorkspacePremium,
+                                    onClick = { showLicenses = true },
+                                    modifier = Modifier.testTag("open_software_licenses")
+                                )
+                            }
                         }
                     }
+                }
+            }
+
+            when (page) {
+                SimpanPage.OVERVIEW -> Unit
                     SimpanPage.PERIOD -> ReportPeriodPage(availableMonths, selectedMonths) {
                         selectedMonths = it
                         onPageChanged(SimpanPage.OVERVIEW)
@@ -414,10 +458,18 @@ internal fun EksporImporTabContent(
             com.example.ui.chat.ChatUpdateDialog(modelState, chat::downloadModel, chat::cancelDownload) { chatUpdate = false }
         }
         if (confirmSeed) EditorialDialog({ confirmSeed = false }) {
-            EditorialDialogCard("Tambahkan transaksi contoh?") {
-                Text("Saldo dan laporanmu akan berubah.")
-                EditorialButton("Tambahkan contoh", { confirmSeed = false; onSeed() }, Modifier.fillMaxWidth())
-                TextButton({ confirmSeed = false }) { Text("Batal") }
+            EditorialDialogCard(if (emptyBook == true) "Tambahkan transaksi contoh?" else "Data contoh") {
+                when (emptyBook) {
+                    true -> {
+                        Text("Saldo dan laporanmu akan berubah.")
+                        EditorialButton("Tambahkan contoh", { confirmSeed = false; onSeed() }, Modifier.fillMaxWidth(),
+                            testTag = "confirm_sample_data")
+                    }
+                    false -> Text("Buku ini sudah berisi transaksi. Data contoh hanya bisa ditambahkan ke buku kosong.")
+                    null -> PawLoading("Memeriksa buku")
+                }
+                EditorialButton(if (emptyBook == true) "Batal" else "Tutup", { confirmSeed = false },
+                    Modifier.fillMaxWidth(), style = EditorialButtonStyle.Ghost)
             }
         }
         if (showDeleteAccount) {
@@ -439,10 +491,9 @@ internal fun EksporImporTabContent(
                         accountDeletionError?.let { Text(it, color = BurntOrange, style = Typography.bodyMedium) }
                     }
                     if (ReleasePrivacy.hasAccountDeletionPage) {
-                        TextButton(
-                            onClick = { ReleasePrivacy.openAccountDeletionPage(context) },
-                            enabled = !deletionBusy
-                        ) { Text("Ajukan penghapusan lewat web", color = Ink) }
+                        EditorialButton("Permohonan lewat situs", { ReleasePrivacy.openAccountDeletionPage(context) },
+                            Modifier.fillMaxWidth(), enabled=!deletionBusy, leadingIcon=Icons.Outlined.Language,
+                            style=EditorialButtonStyle.Ghost)
                     }
                     EditorialButton(
                         text = if (deletingAccount) "Menghapus akun…" else "Verifikasi Google dan hapus",
@@ -461,7 +512,7 @@ internal fun EksporImporTabContent(
                         },
                         modifier = Modifier.fillMaxWidth().testTag("confirm_delete_nano_money_account"),
                         enabled = !deletionBusy,
-                        accent = BurntOrange,
+                        style = EditorialButtonStyle.Danger,
                         trailingArrow = false,
                         expanded = true
                     )
@@ -500,15 +551,22 @@ internal fun EksporImporTabContent(
         }
 
         if (showLicenses) {
+            var failed by remember { mutableStateOf(false) }
             val notices by produceState<List<String>>(emptyList(), context) {
-                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    context.assets.open("third-party-notices.txt").bufferedReader().use { input ->
-                        input.readText().split("\n\n").filter { it.isNotBlank() }
+                try {
+                    value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        context.assets.open("third-party-notices.txt").bufferedReader().useLines { lines ->
+                            lines.chunked(10).map { it.joinToString("\n") }.toList()
+                        }
                     }
-                }
+                    failed = value.isEmpty()
+                } catch (_: java.io.IOException) { failed = true }
             }
             EditorialDialog(onDismissRequest = { showLicenses = false }) {
                 EditorialDialogCard(title = "Lisensi perangkat lunak") {
+                    if (failed) Text("Lisensi belum bisa dibuka. Coba lagi.")
+                    else if (notices.isEmpty()) com.example.ui.components.PawLoading("Memuat lisensi")
+                    else
                     androidx.compose.foundation.lazy.LazyColumn(
                         modifier = Modifier.fillMaxWidth().heightIn(max = 340.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -554,30 +612,11 @@ internal fun EksporImporTabContent(
 
 @Composable
 private fun SimpanThemePicker(onSelect: (ThemeMode) -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
-        val stack = maxWidth < 290.dp || LocalDensity.current.fontScale > 1.3f
-        if (stack) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                SimpanThemeLabel(Modifier.heightIn(min = 44.dp))
-                SimpanThemeOptions(onSelect, Modifier.fillMaxWidth())
-            }
-        } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                SimpanThemeLabel(Modifier.weight(1f))
-                SimpanThemeOptions(onSelect, Modifier.width(180.dp))
-            }
-        }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Tampilan", color = Ink, style = Typography.titleMedium, modifier = Modifier.padding(start = 12.dp))
+        SimpanThemeOptions(onSelect, Modifier.fillMaxWidth())
     }
 }
-
-@Composable
-private fun SimpanThemeLabel(modifier: Modifier) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        SimpanIcon(Icons.Default.Palette)
-        Text("Tema", color = Ink, style = Typography.titleMedium)
-    }
-}
-
 @Composable
 private fun SimpanThemeOptions(onSelect: (ThemeMode) -> Unit, modifier: Modifier) {
     Row(
@@ -597,10 +636,17 @@ private fun SimpanThemeOptions(onSelect: (ThemeMode) -> Unit, modifier: Modifier
                     shape = RoundedCornerShape(7.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Box(Modifier.heightIn(min = 38.dp).padding(horizontal = 2.dp, vertical = 4.dp),
-                        contentAlignment = Alignment.Center) {
+                    Column(Modifier.heightIn(min = 54.dp).padding(horizontal = 2.dp, vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)) {
+                        Icon(when (mode) {
+                            ThemeMode.SYSTEM -> Icons.Outlined.PhoneAndroid
+                            ThemeMode.LIGHT -> Icons.Outlined.LightMode
+                            ThemeMode.DARK -> Icons.Outlined.DarkMode
+                        }, null, Modifier.size(19.dp), tint = if (selected) Cocoa else InkMuted)
                         Text(
                             text = mode.label(),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                             color = if (selected) com.example.ui.theme.Cocoa else InkMuted,
                             style = Typography.labelSmall,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
@@ -614,7 +660,7 @@ private fun SimpanThemeOptions(onSelect: (ThemeMode) -> Unit, modifier: Modifier
 
 /** Label Indonesia untuk pilihan mode tampilan. */
 private fun ThemeMode.label(): String = when (this) {
-    ThemeMode.SYSTEM -> "Ikuti Sistem"
+    ThemeMode.SYSTEM -> "Ikuti sistem"
     ThemeMode.LIGHT -> "Terang"
     ThemeMode.DARK -> "Gelap"
 }

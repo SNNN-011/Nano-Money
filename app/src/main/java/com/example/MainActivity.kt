@@ -159,14 +159,7 @@ class MainActivity : FragmentActivity() {
     val tour = ViewModelProvider(this)[OnboardingController::class.java]
     // Muat pilihan tema sebelum frame pertama supaya tidak ada kedip mode.
     ThemeController.load(applicationContext)
-    // Latar jendela sebelum Compose menggambar ikut mode tema: tanpa ini mode
-    // gelap masih menyala krem sekejap saat layar dibuka.
-    window.setBackgroundDrawable(
-      android.graphics.drawable.ColorDrawable(
-        (if (isDarkThemeNow()) DarkEditorialPalette.bg else LightEditorialPalette.bg)
-          .toArgb()
-      )
-    )
+    window.setBackgroundDrawableResource(R.drawable.catbit_launch)
     enableEdgeToEdge()
     setContent {
       val darkTheme = when (ThemeController.mode) {
@@ -175,14 +168,6 @@ class MainActivity : FragmentActivity() {
         ThemeMode.DARK -> true
       }
       MyApplicationTheme(darkTheme = darkTheme) {
-        val view = androidx.compose.ui.platform.LocalView.current
-        LaunchedEffect(darkTheme) {
-          val window = (view.context as android.app.Activity).window
-          androidx.core.view.WindowCompat.getInsetsController(window, view).apply {
-            isAppearanceLightStatusBars = !darkTheme
-            isAppearanceLightNavigationBars = !darkTheme
-          }
-        }
         Surface(
           modifier = Modifier.fillMaxSize(),
           color = MaterialTheme.colorScheme.background
@@ -288,13 +273,21 @@ class MainActivity : FragmentActivity() {
               } == true
           )
 
-          // H4b: lifecycle (onStart) menandai app lama di background → PIN wajib lagi.
-          // Hanya menyentuh flag unlock; alur verifikasi/ganti/lupa PIN tidak diubah.
-          when {
-              pinUnlocked == null || onboardingInit == null -> {
-                  com.example.ui.common.StartupScreen()
+          val needsUnlock = pinUnlocked == false || requirePinNow.value
+          val showStartup = pinUnlocked == null || onboardingInit == null ||
+              (!needsUnlock && databaseReady == null)
+          val view = androidx.compose.ui.platform.LocalView.current
+          val lightBars = showStartup || LocalEditorial.night <= .5f
+          LaunchedEffect(view, lightBars) {
+              androidx.core.view.WindowCompat.getInsetsController(window, view).apply {
+                  isAppearanceLightStatusBars = lightBars
+                  isAppearanceLightNavigationBars = lightBars
               }
-              pinUnlocked == false || requirePinNow.value -> {
+          }
+
+          when {
+              showStartup -> com.example.ui.common.StartupScreen()
+              needsUnlock -> {
                   com.example.ui.common.PinUnlockScreen(
                       onUnlocked = {
                           pinUnlocked = true
@@ -303,7 +296,6 @@ class MainActivity : FragmentActivity() {
                       onExit = { finish() }
                   )
               }
-              databaseReady == null -> com.example.ui.common.StartupScreen()
               databaseReady != true -> {
                   AlertDialog(
                       onDismissRequest = { finish() },
@@ -320,7 +312,6 @@ class MainActivity : FragmentActivity() {
                   }
                   if (welcome) {
                       com.example.ui.common.PawWelcome {
-                          startup.store.finish(com.example.ui.onboarding.OnboardingOutcome.COMPLETED, false)
                           welcome = false
                       }
                   } else FinancialTrackerScreen(
@@ -336,7 +327,7 @@ class MainActivity : FragmentActivity() {
                           }
                       },
                       onboardingGateReady = { currentOnboardingGate().ready },
-                      onboardingAutoStart = { false },
+                      onboardingAutoStart = { startup.durable && startup.store.shouldAutoStart() },
                       onOnboardingFinish = startup.store::finish
                   )
               }

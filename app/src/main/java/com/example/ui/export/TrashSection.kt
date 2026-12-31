@@ -6,7 +6,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -18,11 +18,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.FinancialRecord
+import com.example.ui.components.ActionRowIcon
+import com.example.ui.components.BezelCard
+import com.example.ui.components.RoundAction
+import androidx.compose.material.icons.outlined.ReceiptLong
 import com.example.ui.components.EditorialButton
 import com.example.ui.components.EditorialButtonStyle
 import com.example.ui.components.EditorialDialog
 import com.example.ui.components.EditorialDialogCard
 import com.example.ui.components.EditorialTextField
+import com.example.ui.components.SmallAction
+import com.example.ui.home.CategoryArt
+import androidx.compose.material.icons.outlined.Info
 import com.example.ui.config.FormatUtils
 import com.example.ui.theme.*
 import com.example.ui.theme.Typography
@@ -100,9 +107,7 @@ fun DeleteAllRecordsDialog(
                         },
                         // Nonaktif sampai kata kuncinya diketik benar.
                         enabled = confirmText == "HAPUS",
-                        // Aksi merusak memakai aksen jingga, sama dengan
-                        // nominal pengeluaran di Dashboard.
-                        accent = BurntOrange,
+                        style = EditorialButtonStyle.Danger,
                         trailingArrow = false,
                         modifier = Modifier.weight(1.2f),
                         testTag = "delete_all_step2_confirm"
@@ -156,8 +161,7 @@ fun AppConfirmDialog(
                 EditorialButton(
                     text = confirmText,
                     onClick = onConfirm,
-                    // Aksen jingga untuk aksi merusak, tinta untuk yang aman.
-                    accent = if (isDestructive) BurntOrange else Ink,
+                    style = if (isDestructive) EditorialButtonStyle.Danger else EditorialButtonStyle.Filled,
                     trailingArrow = false,
                     modifier = Modifier.weight(1.2f),
                     testTag = confirmTestTag
@@ -192,57 +196,40 @@ fun TrashSection(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        SimpanIcon(Icons.Outlined.DeleteOutline)
-                        Text("Sampah kosong", style = Typography.bodyMedium, color = Ink)
+                        ActionRowIcon(Icons.Outlined.DeleteOutline)
+                        Text("Sampah kosong", Modifier.weight(1f), style = Typography.bodyMedium, color = Ink)
+                        RoundAction(Icons.Outlined.Info,"Tentang Sampah"){showTrashInfo=true}
                     }
                 }
             }
         } else {
             item {
-                Text(
-                    "${deletedRecords.size} transaksi dapat dipulihkan",
-                    style = Typography.bodyMedium,
-                    color = InkMuted,
-                    modifier = Modifier.padding(bottom = 12.dp)
-                )
-            }
-            itemsIndexed(deletedRecords, key = { _, record -> record.id }) { index, record ->
-                val top = if (index == 0) 16.dp else 0.dp
-                val bottom = if (index == deletedRecords.lastIndex) 16.dp else 0.dp
-                Surface(
-                    color = CreamRaised,
-                    shape = RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
-                ) {
-                    Column {
-                        if (index > 0) HorizontalDivider(color = Hairline, modifier = Modifier.padding(start = 56.dp, end = 12.dp))
-                        TrashItem(record = record, onRestore = { onRestore(record) })
+                BezelCard(Modifier.padding(bottom = 10.dp), contentPadding = 12.dp) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ActionRowIcon(Icons.Outlined.Restore)
+                        RoundAction(Icons.Outlined.Info,"Tentang Sampah"){showTrashInfo=true}
+                        Column(Modifier.weight(1f)) {
+                            Text("${deletedRecords.size} transaksi", style = Typography.titleMedium, color = Ink)
+                            Text("Bisa dipulihkan ke buku catatan", style = Typography.bodySmall, color = InkMuted)
+                        }
                     }
                 }
             }
-            item {
-                Spacer(Modifier.height(16.dp))
-                SimpanAction(
-                    text = "Pulihkan semua",
-                    icon = Icons.Default.Restore,
-                    onClick = { showRestoreAllConfirm = true },
-                    primary = false,
-                    modifier = Modifier.testTag("restore_all_button")
-                )
+            itemsIndexed(deletedRecords, key = { _, record -> record.id }) { _, record ->
+                BezelCard(Modifier.padding(bottom = 6.dp), contentPadding = 4.dp) {
+                    TrashItem(record = record, onRestore = { onRestore(record) })
+                }
             }
             item {
-                TextButton(
-                    onClick = { showEmptyConfirm = true },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("empty_trash_button")
-                ) {
-                    Text("Kosongkan sampah", style = Typography.titleMedium, color = BurntOrange)
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    EditorialButton("Pulihkan semua", { showRestoreAllConfirm = true }, Modifier.weight(1f),
+                        leadingIcon = Icons.Outlined.Restore, testTag = "restore_all_button")
+                    EditorialButton("Kosongkan", { showEmptyConfirm = true }, Modifier.weight(1f),leadingIcon=Icons.Outlined.DeleteOutline,
+                        style = EditorialButtonStyle.Danger, testTag = "empty_trash_button")
                 }
             }
         }
-        item {
-            TextButton(onClick = { showTrashInfo = true }) {
-                Text("Tentang Sampah", color = InkMuted)
-            }
-        }
+
     }
 
     if (showTrashInfo) {
@@ -322,7 +309,8 @@ private fun TrashItem(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        SimpanIcon(Icons.Outlined.DeleteOutline)
+        if (record.category.isBlank()) ActionRowIcon(Icons.Outlined.ReceiptLong)
+        else CategoryArt(record.category, record.description, type = record.type)
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = formatted,
@@ -337,23 +325,7 @@ private fun TrashItem(
             )
         }
 
-        TextButton(
-            onClick = onRestore,
-            contentPadding = PaddingValues(horizontal = Spacing.sm, vertical = Spacing.xs),
-            modifier = Modifier.testTag("restore_record_button_${record.id}")
-        ) {
-            Icon(
-                imageVector = Icons.Default.Restore,
-                contentDescription = null,
-                tint = BurntOrange,
-                modifier = Modifier.size(15.dp)
-            )
-            Spacer(modifier = Modifier.width(Spacing.xs))
-            Text(
-                text = "Pulihkan",
-                style = Typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = BurntOrange
-            )
-        }
+        RoundAction(Icons.Outlined.Restore, "Pulihkan", Modifier.testTag("restore_record_button_" + record.id),
+            fill = InputFill, action = onRestore)
     }
 }

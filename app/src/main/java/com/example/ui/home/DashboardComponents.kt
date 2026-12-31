@@ -420,10 +420,8 @@ private fun DashboardBudgetDetails(
             EditorialButton(text = "Atur anggaran", onClick = onEdit, expanded = true,
                 trailingArrow = false, testTag = "budget_details_edit")
             if (limit > 0L || activeCategories.isNotEmpty()) {
-                TextButton(onClick = onDelete, modifier = Modifier.align(Alignment.CenterHorizontally)
-                    .testTag("delete_budget_button")) {
-                    Text("Hapus batas anggaran", color = BurntOrange)
-                }
+                EditorialButton("Hapus batas anggaran", onDelete, Modifier.fillMaxWidth(),
+                    style = EditorialButtonStyle.Danger, testTag = "delete_budget_button")
             }
             if (showMonthPicker) {
                 PilihBulanDialog(
@@ -688,7 +686,7 @@ fun DashboardSearchActions(
                 Icon(
                     imageVector = Icons.Outlined.DeleteOutline,
                     contentDescription = "Hapus Semua Transaksi",
-                    tint = InkMuted,
+                    tint = DangerInk,
                     modifier = Modifier.size(18.dp)
                 )
             }
@@ -770,7 +768,8 @@ fun DashboardTransactionRow(
                     modifier = Modifier.testTag("edit_record_button")
                 )
                 DropdownMenuItem(
-                    text = { Text("Hapus transaksi", color = BurntOrange) },
+                    text = { Text("Hapus transaksi", color = DangerInk) },
+                    leadingIcon = { com.example.ui.components.ActionRowIcon(Icons.Outlined.DeleteOutline, destructive = true) },
                     onClick = { showActions = false; onDelete() },
                     modifier = Modifier.testTag("delete_record_button")
                 )

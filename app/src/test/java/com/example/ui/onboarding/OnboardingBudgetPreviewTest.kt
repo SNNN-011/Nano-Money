@@ -8,6 +8,9 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performClick
 import com.example.data.Category
 import com.example.ui.common.BudgetOnboardingPreview
@@ -73,5 +76,37 @@ class OnboardingBudgetPreviewTest {
         compose.onNodeWithTag("delete_category_budget_button_makanan", useUnmergedTree = true).assertIsEnabled()
         compose.onNodeWithTag("cancel_budget_button").assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(listOf("lewati", "batal"), exits) }
+    }
+
+    @Test
+    fun preset_dan_draf_kategori_bertahan_setelah_kembali_dari_kisi() {
+        val saved = mutableListOf<Pair<Long, Map<String, Long>>>()
+        compose.setContent {
+            MaterialTheme {
+                MonthlyBudgetDialogContent(
+                    currentBudgetLimit = 0L,
+                    categoryBudgets = emptyMap(),
+                    expenseCategories = listOf(Category("makanan", "Makanan", "expense")),
+                    onConfirm = { limit, categories -> saved.add(limit to categories) },
+                    onDismiss = {},
+                    preview = null,
+                    monthLabel = "Desember 2026"
+                )
+            }
+        }
+
+        compose.onNodeWithTag("budget_preset_2000000").performClick()
+        compose.onNodeWithTag("budget_category_picker").performScrollTo().performClick()
+        compose.onNodeWithText("Makanan").performClick()
+        compose.onNodeWithText("Selesai").performClick()
+        val amount = compose.onNodeWithTag("category_budget_input_makanan", useUnmergedTree = true)
+        amount.performScrollTo().performTextReplacement("15k")
+        compose.onNodeWithTag("save_budget_button").assertIsNotEnabled()
+        amount.performTextReplacement("500000")
+        compose.onNodeWithTag("budget_category_picker").performScrollTo().performClick()
+        compose.onNodeWithText("Selesai").performClick()
+        compose.onNodeWithTag("save_budget_button").assertIsEnabled().performClick()
+
+        compose.runOnIdle { assertEquals(listOf(2_000_000L to mapOf("makanan" to 500_000L)), saved) }
     }
 }

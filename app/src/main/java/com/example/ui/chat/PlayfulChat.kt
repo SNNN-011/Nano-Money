@@ -5,6 +5,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -34,7 +35,36 @@ import androidx.compose.ui.graphics.SolidColor
 import com.example.data.remote.ExtractionResult
 import com.example.ui.config.FormatUtils
 import com.example.ui.home.CategoryArt
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.scale
 
+// Draw one cached, low-contrast tile behind the list, independent of scrolling.
+@Composable
+internal fun Modifier.chatPaper(): Modifier {
+    val ink = Ink.copy(alpha = .075f + .02f * LocalEditorial.night)
+    return drawWithCache {
+        val paths = listOf(
+            "M37 21L56 29L45 56L41 50L35 52L32 46L26 48ZM39 30L49 34M37 35L44 38",
+            "M128 94H163Q158 113 145 113Q132 113 128 94ZM138 116H153M149 93L161 78M155 93L168 83",
+            "M30 166H64V188H30ZM30 166L57 159V166M64 174H55V181H64",
+            "M92 58C88 67 110 64 106 57Q100 46 92 58ZM87 52a2 3 0 1 0 4 0a2 3 0 1 0-4 0M92 46a2 3 0 1 0 4 0a2 3 0 1 0-4 0M99 45a2 3 0 1 0 4 0a2 3 0 1 0-4 0M106 49a2 3 0 1 0 4 0a2 3 0 1 0-4 0"
+        ).map { androidx.compose.ui.graphics.vector.PathParser().parsePathString(it).toPath() }
+        val stroke = Stroke(1.6f)
+        val unit = density
+        val columns = (size.width / (210 * unit)).toInt()
+        val rows = (size.height / (210 * unit)).toInt()
+        onDrawBehind {
+            scale(unit, unit, androidx.compose.ui.geometry.Offset.Zero) {
+                for (y in 0..rows) for (x in 0..columns) translate(x * 210f, y * 210f) {
+                    paths.forEach { drawPath(it, ink, style = stroke) }
+                    translate(55f, 109f) { drawPath(paths.last(), ink, style = stroke) }
+                }
+            }
+        }
+    }
+}
 @Composable
 internal fun ChatHeader(scrolled: Boolean, motion: PawMotion, event: Int, tap: () -> Unit,
     privacy: () -> Unit, settings: () -> Unit) {
@@ -71,7 +101,7 @@ internal fun ChatHeader(scrolled: Boolean, motion: PawMotion, event: Int, tap: (
                     prefs.edit().putString("name", name).apply()
                     rename = false
                 }, Modifier.fillMaxWidth(), enabled = value.isNotBlank())
-                TextButton({ value = "Catbit" }, Modifier.fillMaxWidth()) { Text("Gunakan nama Catbit") }
+                EditorialButton("Gunakan nama Catbit", { value = "Catbit" }, Modifier.fillMaxWidth(), style = EditorialButtonStyle.Ghost)
             }
         }
     }
@@ -89,14 +119,14 @@ internal fun ChatComposer(text: String, change: (String) -> Unit, enabled: Boole
         BasicTextField(text, change, Modifier.weight(1f).padding(horizontal = 6.dp).testTag("chat_input"),
             maxLines = 4, textStyle = MaterialTheme.typography.bodyMedium.copy(color = Ink),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-            keyboardActions = KeyboardActions(onSend = { if (enabled) submit() }), cursorBrush = SolidColor(ActionFill),
+            keyboardActions = KeyboardActions(onSend = { if (enabled) submit() }), cursorBrush = SolidColor(Ink),
             decorationBox = { field ->
                 if (text.isEmpty()) Text(if (asking) "Contoh, 15 ribu" else "Ketik transaksi…", color = InkMuted, style = MaterialTheme.typography.bodyMedium)
                 field()
             })
         IconButton(submit, Modifier.clip(CircleShape).background(ActionFill).testTag("chat_send_button"),
             enabled = enabled && text.isNotBlank()) {
-            Icon(Icons.Outlined.ArrowUpward, "Kirim", tint = ActionText)
+            Icon(Icons.AutoMirrored.Outlined.Send, "Kirim", tint = ActionText)
         }
     }
 }
@@ -107,10 +137,11 @@ internal fun Proposal(pending: ExtractionResult, status: ChatViewModel.ReviewSta
     val income = pending.type == "income" || pending.type.equals("pemasukan", true)
     var discard by remember(status.position) { mutableStateOf(false) }
     BezelCard(Modifier.animateContentSize().testTag("chat_proposal").semantics { liveRegion = LiveRegionMode.Polite }, 16.dp) {
+        if (status.total <= 1) Text("Cek dulu", style = MaterialTheme.typography.labelLarge, color = Ink)
         if (status.total > 1) Text("${status.position} dari ${status.total}  ·  ${status.saved} tercatat",
             color = InkMuted, style = MaterialTheme.typography.bodySmall)
         Row(Modifier.padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-            CategoryArt(pending.category.orEmpty())
+            CategoryArt(pending.category.orEmpty(), pending.description.orEmpty(), type = if (income) "income" else "expense")
             Column(Modifier.padding(start = 12.dp)) {
                 Text(pending.description.orEmpty(), color = Ink, style = MaterialTheme.typography.titleMedium)
                 Text(pending.category.orEmpty() + " · " + FormatUtils.formatDate(pending.date ?: System.currentTimeMillis()),
@@ -123,7 +154,7 @@ internal fun Proposal(pending: ExtractionResult, status: ChatViewModel.ReviewSta
         status.failure?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (status.total > 1) TextButton({ cancel(false) }, enabled = !status.writing) { Text("Lewati") }
+            if (status.total > 1) EditorialButton("Lewati", { cancel(false) }, enabled = !status.writing, style = EditorialButtonStyle.Ghost)
             else if (!status.writing) RoundAction(Icons.Outlined.Close, "Batal", fill = InputFill) { cancel(false) }
             EditorialButton("Ubah", edit, style = EditorialButtonStyle.Ghost, enabled = !status.writing)
             EditorialButton(when { status.writing -> "Menyimpan…"; status.failure != null -> "Coba lagi"; else -> "Catat" },
@@ -131,12 +162,12 @@ internal fun Proposal(pending: ExtractionResult, status: ChatViewModel.ReviewSta
         }
         if (status.total > status.position) {
             val count = status.total - status.position + 1
-            if (!discard) TextButton({ discard = true }, enabled = !status.writing) { Text("Pilihan lainnya") }
+            if (!discard) EditorialButton("Pilihan lainnya", { discard = true }, enabled = !status.writing, style = EditorialButtonStyle.Ghost)
             else {
                 Text("Buang $count transaksi yang belum dicatat? Catatan yang sudah disimpan tetap ada.")
                 Row {
-                    TextButton({ discard = false }) { Text("Kembali") }
-                    TextButton({ cancel(true) }, enabled = !status.writing) { Text("Buang sisanya") }
+                    EditorialButton("Kembali", { discard = false }, style = EditorialButtonStyle.Ghost)
+                    EditorialButton("Buang sisanya", { cancel(true) }, enabled = !status.writing, style = EditorialButtonStyle.Danger)
                 }
             }
         }

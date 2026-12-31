@@ -157,7 +157,7 @@ fun PinScreen(
                         modifier = Modifier
                             .size(10.dp)
                             .clip(CircleShape)
-                            .background(if (filled) Ink else Color.Transparent)
+                            .background(if (filled) com.example.ui.theme.LocalEditorial.accent else Color.Transparent)
                             .border(1.dp, if (filled) Ink else HairlineStrong, CircleShape)
                     )
                 }
@@ -388,24 +388,8 @@ private fun PinDialogFrame(
     content: @Composable () -> Unit
 ) {
     EditorialDialog(onDismissRequest = onDismiss) {
-        Card(
-            modifier = Modifier
-                .widthIn(max = 400.dp)
-                .fillMaxWidth()
-                .padding(Spacing.lg),
-            shape = RoundedCornerShape(CornerRadius.bezel),
-            colors = CardDefaults.cardColors(containerColor = CreamRaised),
-            border = BorderStroke(1.dp, Hairline),
-            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(Spacing.xl)
-            ) {
-                content()
-            }
-        }
+        Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+            contentAlignment = Alignment.Center) { content() }
     }
 }
 

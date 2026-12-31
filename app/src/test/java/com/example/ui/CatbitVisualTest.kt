@@ -96,8 +96,8 @@ class CatbitVisualTest {
                                 TrackerTab.CHAT -> Column(Modifier.fillMaxSize()) {
                                     ChatHeader(false, if (spin.intValue == 0) PawMotion.Hello else PawMotion.Spin,
                                         spin.intValue, { spin.intValue++ }, {}, {})
-                                    Spacer(Modifier.weight(1f))
-                                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Column(Modifier.weight(1f).fillMaxWidth().chatPaper().padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Bottom)) {
                                         UserMessageBubble("Bakso 15k dan Gojek 10k")
                                         Proposal(ExtractionResult(description = "Bakso", amount = 15000, type = "expense",
                                             category = "Makanan"), ChatViewModel.ReviewState(total = 2), {}, {}, {})
@@ -166,7 +166,7 @@ class CatbitVisualTest {
         compose.onNodeWithTag("nav_transaksi_baru").performClick()
         capture("06-catat")
         frames(16)
-        compose.onNodeWithTag("nav_laporan").performClick()
+        compose.onNodeWithTag("nav_kalender").performClick()
         capture("07-grafik")
         frames(12)
         compose.onNodeWithText("1–7").performClick()
@@ -196,7 +196,7 @@ class CatbitVisualTest {
         }
         for (w in listOf(320, 360, 400)) {
             width.intValue = w
-            for ((phase, duration) in listOf(6, 5, 14, 14).withIndex()) {
+            for ((phase, duration) in listOf(2, 2, 14, 14).withIndex()) {
                 dark.value = phase % 2 == 0
                 repeat(duration) { frame ->
                     compose.mainClock.advanceTimeBy(80)
@@ -211,7 +211,8 @@ class CatbitVisualTest {
                             }
                         bitmap.recycle()
                     }
-                    if (phase == 2 && frame == 5) capture("transisi-$w")
+                    if (phase == 2 && frame == 1) capture("transisi-$w")
+                if (w == 400 && phase >= 2 && frame < 6) capture("g5-sky-$phase-$frame")
                 }
             }
         }

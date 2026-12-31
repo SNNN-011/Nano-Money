@@ -1,5 +1,9 @@
 package com.example.ui.calendar
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+
 import java.time.YearMonth
 
 import androidx.compose.animation.*
@@ -10,11 +14,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,25 +47,22 @@ import java.time.LocalDate
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CalendarTabContent(
+internal fun CalendarTabContent(
     calendarViewModel: CalendarViewModel,
-    mainViewModel: FinancialTrackerViewModel,
-    analysisViewModel: AnalysisViewModel,
-    onNavigateToNewTransaction: (LocalDate) -> Unit,
-    onNavigateToEditTransaction: (FinancialRecord) -> Unit,
-    onDeleteRecord: (FinancialRecord) -> Unit,
-    modifier: Modifier = Modifier,
-    onSettings: () -> Unit = {},
-    onReport: (YearMonth) -> Unit = {},
-    overlay: Boolean = false,
-    onOpen: (FinancialRecord) -> Unit = onNavigateToEditTransaction
+    names: Map<String,String>,
+    overlay: Boolean,
+    onOpen: (FinancialRecord) -> Unit,
+    backdrop: @Composable BoxScope.() -> Unit,
+    chartDetails: (() -> Unit)?
 ) {
     val selectedDate by calendarViewModel.selectedDate.collectAsStateWithLifecycle()
     val currentYm by calendarViewModel.currentMonthYear.collectAsStateWithLifecycle()
-    val transactionsByDate by calendarViewModel.transactionsByDate.collectAsStateWithLifecycle()
+    val calendarData by calendarViewModel.calendarData.collectAsStateWithLifecycle()
+    val loadingMonth = calendarData?.first != currentYm
+    val transactionsByDate = calendarData?.takeIf { it.first == currentYm }?.second.orEmpty()
     val selectedDateTransactions = transactionsByDate[selectedDate].orEmpty()
 
-    val names by mainViewModel.categoryNameById.collectAsStateWithLifecycle()
+
     var showBottomSheet by rememberSaveable { mutableStateOf(false) }
     var showMonthPicker by remember { mutableStateOf(false) }
 
@@ -90,20 +89,7 @@ fun CalendarTabContent(
         list
     }
 
-    MaterialTheme(typography = NanoTabTypography) {
-        Box(
-            modifier = modifier.fillMaxSize().background(Cream)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = Spacing.lg)
-                    ,
-                verticalArrangement = Arrangement.spacedBy(Spacing.sm)
-            ) {
-                PageTitle("Kalender", onSettings)
-
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
@@ -155,6 +141,7 @@ fun CalendarTabContent(
                 }
 
                 Box(modifier = Modifier.fillMaxWidth()) {
+                    backdrop()
                     Column(modifier = Modifier.fillMaxWidth()) {
                         val daysOfWeek = listOf("Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min")
                         Row(modifier = Modifier.fillMaxWidth()) {
@@ -204,7 +191,6 @@ fun CalendarTabContent(
                                                     )
                                                     .clickable {
                                                         calendarViewModel.setSelectedDate(dayDate)
-                                                        showBottomSheet = true
                                                     }
                                                     .then(
                                                         if (isToday && !isSelected) {
@@ -232,9 +218,7 @@ fun CalendarTabContent(
                                                         color = if (isSelected) Cocoa else Ink
                                                     )
 
-                                                    // Titik penanda: hijau pemasukan, jingga
-                                                    // pengeluaran. Hanya penanda, angkanya ada
-                                                    // di lembar bawah.
+                        // Penanda pemasukan dan pengeluaran untuk ringkasan harian.
                                                     if (dateRecords.isNotEmpty()) {
                                                         Row(
                                                             horizontalArrangement = Arrangement.spacedBy(3.dp),
@@ -275,21 +259,26 @@ fun CalendarTabContent(
                     }
                 }
 
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton({
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    EditorialButton("Hari ini", {
                         calendarViewModel.setCurrentMonthYear(YearMonth.from(today))
                         calendarViewModel.setSelectedDate(today)
-                    }) { Text("Hari ini", color = BurntOrange) }
-                    TextButton({ onReport(currentYm) }) { Text("Laporan bulan ini  ›", color = BurntOrange) }
+                    }, Modifier.weight(1f), style = EditorialButtonStyle.Ghost, leadingIcon = Icons.Outlined.Today)
+                    if (chartDetails != null) EditorialButton("Rincian grafik", chartDetails, Modifier.weight(1.45f),
+                        style = EditorialButtonStyle.Ghost, leadingIcon = Icons.Outlined.BarChart)
                 }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(getFormattedIndonesianHeaderDate(selectedDate), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                    TextButton({ onNavigateToNewTransaction(selectedDate) }) { Text("+ Catat") }
+                Spacer(Modifier.height(4.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(getFormattedIndonesianHeaderDate(selectedDate), Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleLarge, color = Ink)
                 }
-                DayTotals(selectedDateTransactions)
+                if (loadingMonth) com.example.ui.components.PawLoading("Memuat kalender")
+                else DayTotals(selectedDateTransactions)
+                if (!loadingMonth && selectedDateTransactions.isEmpty()) Text("Belum ada transaksi di tanggal ini.", color = InkMuted)
                 selectedDateTransactions.take(3).forEach { row -> BookRow(row, names, onOpen = onOpen) }
-                if (selectedDateTransactions.size > 3) TextButton({ showBottomSheet = true }) { Text("Lihat semua") }
-                Spacer(Modifier.height(28.dp))
+                if (selectedDateTransactions.size > 3) SmallAction(Icons.Outlined.List,"Lihat semua transaksi") { showBottomSheet = true }
+                Spacer(Modifier.height(4.dp))
             }
 
             if (showBottomSheet && !overlay) EditorialDialog({ showBottomSheet = false }) {
@@ -301,12 +290,8 @@ fun CalendarTabContent(
                     LazyColumn(Modifier.weight(1f, fill = false)) {
                         items(selectedDateTransactions, key = { it.id }) { row -> BookRow(row, names, onOpen = onOpen) }
                     }
-                    EditorialButton("Catat di tanggal ini", { onNavigateToNewTransaction(selectedDate) },
-                        Modifier.fillMaxWidth(), testTag = if (selectedDateTransactions.isEmpty()) "bottom_sheet_add_trans_empty_btn" else "bottom_sheet_add_trans_btn")
                 }
             }
-        }
-    }
 }
 
 @Composable
@@ -316,8 +301,8 @@ private fun DayTotals(records: List<FinancialRecord>) {
     } }
     BezelCard(contentPadding = 14.dp) {
         Row {
-            Column(Modifier.weight(1f)) { Text("Masuk", color = InkMuted); Text(rupiah(sums.first), style = MaterialTheme.typography.titleMedium) }
-            Column(Modifier.weight(1f)) { Text("Keluar", color = InkMuted); Text(rupiah(sums.second), style = MaterialTheme.typography.titleMedium) }
+            Column(Modifier.weight(1f)) { Text("Pemasukan", color = InkMuted); Text(rupiah(sums.first), style = MaterialTheme.typography.titleMedium) }
+            Column(Modifier.weight(1f)) { Text("Pengeluaran", color = InkMuted); Text(rupiah(sums.second), style = MaterialTheme.typography.titleMedium) }
         }
     }
 }

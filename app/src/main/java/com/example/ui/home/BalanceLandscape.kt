@@ -60,15 +60,17 @@ private class Hills {
 @Composable
 internal fun BalanceLandscape(
     balance: Long, income: Long, expense: Long, visible: Boolean, toggle: () -> Unit,
-    settings: () -> Unit, report: () -> Unit, claimFlight: () -> Boolean, active: Boolean = true
+    settings: () -> Unit, report: () -> Unit, claimFlight: () -> Boolean, active: Boolean = true, settingsAnchor: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val dark = LocalEditorial.isDark
     val enabled = motionEnabled()
     val owner = LocalLifecycleOwner.current
     val focused = LocalWindowInfo.current.isWindowFocused
-    val night = animateFloatAsState(if (dark) 1f else 0f,
-        tween(if (enabled) 920 else 0, easing = CubicBezierEasing(.42f, 0f, .22f, 1f)), label = "Langit")
+    val night = LocalEditorial.night
+    val skyTime = androidx.compose.animation.core.animateFloatAsState(night,
+        androidx.compose.animation.core.tween(if (enabled) 280 else 0), label = "Langit")
+    val sky = skyAt(night)
     val flight = remember { Animatable(1f) }
     val stars = remember { mutableFloatStateOf(0f) }
     LaunchedEffect(dark, active, focused, enabled, owner) {
@@ -89,15 +91,17 @@ internal fun BalanceLandscape(
         }
     }
     val hills = remember { Hills() }
-    val fg = if (dark) Ink else Cocoa
+    val fg = readableInk(sky, if (night < .5f) Cocoa else DarkEditorialPalette.fg)
     val bg = Cream
-    val button = if (dark) Color.White.copy(.11f) else Color.White.copy(.36f)
-    Box(Modifier.fillMaxWidth()) {
+    val button = Color.White.copy(alpha = .36f - .25f * night)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        // Keep the drawing in its original aspect ratio, including during theme changes.
+        val landscapeHeight = maxWidth * (130f / 400f)
         Canvas(Modifier.matchParentSize().clipToBounds()) {
-            val t = night.value
+            val t = skyTime.value
             fun blend(day: Long, dusk: Long) = lerp(Color(day), Color(dusk), t)
-            drawRect(lerp(Mango, Color(0xFF2C222D), t))
-            val h = 124.dp.toPx()
+            drawRect(skyAt(t))
+        val h = landscapeHeight.toPx()
             if (t > 0f) for (i in 0..68) {
                 val x = (i * 137.51f + 11) % 400
                 val y = (i * 73.33f + 7) % 247
@@ -110,7 +114,7 @@ internal fun BalanceLandscape(
                     alpha = t * (.5f + .26f * sin(a)))
             }
             translate(top = size.height - h) {
-                scale(size.width / 400, h / 130, Offset.Zero) {
+                scale(size.width / 400, size.width / 400, Offset.Zero) {
                     with(hills) {
                         drawCircle(Color(0xFFFFDF96), 46f, Offset(267f, 62 + t*84), alpha = 1 - t)
                         translate(top = (1 - t)*79) { drawPath(moon, Color(0xFFFFF2C8), alpha = t) }
@@ -127,25 +131,25 @@ internal fun BalanceLandscape(
                             wing.quadraticTo(x+3, y-3, x+span, y-lift)
                             drawPath(wing, Color(0xFF69371D), style = Stroke(1.65f, cap = StrokeCap.Round))
                         }
-                        drawPath(back, blend(0xFFFACD85, 0xFF68505B))
-                        drawPath(center, blend(0xFFEF9854, 0xFF53404B))
-                        drawPath(near, blend(0xFFAA542A, 0xFF3A303A))
-                        drawPath(lawn, blend(0xFFFFCD76, 0xFF85605A))
+                        drawPath(back, blend(0xFFFACD85, 0xFF464961))
+                        drawPath(center, blend(0xFFEF9854, 0xFF545676))
+                        drawPath(near, blend(0xFFAA542A, 0xFF35394C))
+                        drawPath(lawn, blend(0xFFFFCD76, 0xFF52516B))
                         translate(68f, 35f) {
-                            drawPath(house, blend(0xFFFFF9DF, 0xFFD3A080))
-                            drawPath(roof, blend(0xFF844122, 0xFF42252B))
+                            drawPath(house, blend(0xFFFFF9DF, 0xFF635859))
+                            drawPath(roof, blend(0xFF844122, 0xFF282432))
                             drawPath(door, blend(0xFFC66C2F, 0xFFFFDB86))
                             drawPath(windows, Color(0xFFFFDA84), alpha = (2*t-1).coerceIn(0f,1f))
                         }
-                        drawPath(trees, blend(0xFF774129, 0xFF2D2226))
-                        drawPath(front, blend(0xFFDA7336, 0xFF533634))
-                        drawPath(road, blend(0xFFFFF0C5, 0xFFC79268))
+                        drawPath(trees, blend(0xFF774129, 0xFF171925))
+                        drawPath(front, blend(0xFFDA7336, 0xFF39394C))
+                        drawPath(road, blend(0xFFFFF0C5, 0xFF96867E))
                         drawPath(curve, bg)
                     }
                 }
             }
         }
-        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(top = 14.dp, bottom = 124.dp),
+        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(top = 14.dp, bottom = landscapeHeight),
             horizontalAlignment = Alignment.CenterHorizontally) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Pillow(90.dp, fg)
@@ -155,7 +159,7 @@ internal fun BalanceLandscape(
                     ThemeController.set(context, if (dark) ThemeMode.LIGHT else ThemeMode.DARK)
                 }
                 Spacer(Modifier.width(6.dp))
-                RoundAction(Icons.Outlined.Settings, "Pengaturan", fill = button, tint = fg, action = settings)
+                RoundAction(Icons.Outlined.Settings, "Pengaturan", modifier = settingsAnchor, fill = button, tint = fg, action = settings)
             }
             Row(Modifier.heightIn(min = 42.dp).clip(CircleShape).clickable(onClick = toggle).padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically) {
@@ -169,7 +173,7 @@ internal fun BalanceLandscape(
                 fontSize = (43 - max(0, amount.length - 11)*3).coerceAtLeast(26).sp, lineHeight = 46.sp)
             Row(Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(16.dp))
                 .clickable(onClickLabel = "Lihat laporan", onClick = report), verticalAlignment = Alignment.CenterVertically) {
-                listOf("↙  Pemasukan" to income, "↗  Pengeluaran" to expense).forEachIndexed { index, pair ->
+                listOf("Pemasukan" to income, "Pengeluaran" to expense).forEachIndexed { index, pair ->
                     if (index == 1) VerticalDivider(Modifier.height(42.dp), color = fg.copy(.13f))
                     Column(Modifier.weight(1f).heightIn(min = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(pair.first, style = MaterialTheme.typography.bodySmall, color = fg)

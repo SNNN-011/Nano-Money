@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -20,7 +21,10 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.NorthEast
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -97,7 +101,7 @@ fun BezelCard(
     )
 }
 
-enum class EditorialButtonStyle { Filled, Ghost }
+enum class EditorialButtonStyle { Filled, Ghost, Danger }
 
 /**
  * Tombol pil (`.btn`). Varian [EditorialButtonStyle.Filled] memakai latar tinta
@@ -119,10 +123,20 @@ fun EditorialButton(
      * di referensi. Tanpa ini, tombol selebar layar menyisakan ruang kosong
      * besar di kanan label.
      */
-    expanded: Boolean = false
+    expanded: Boolean = false,
+    leadingIcon: androidx.compose.ui.graphics.vector.ImageVector? = null
 ) {
-    val primary = style == EditorialButtonStyle.Filled
-    val tint = if (accent == Ink) ActionFill else accent
+    val background = when (style) {
+        EditorialButtonStyle.Filled -> if (accent == Ink) ActionFill else accent
+        EditorialButtonStyle.Ghost -> InputFill
+        EditorialButtonStyle.Danger -> DangerFill
+    }
+    val labelColor = when (style) {
+        EditorialButtonStyle.Filled -> if (accent == Ink) ActionText else Cream
+        EditorialButtonStyle.Ghost -> accent
+        EditorialButtonStyle.Danger -> DangerInk
+    }
+    val icon = leadingIcon ?: Icons.Outlined.DeleteOutline.takeIf { style == EditorialButtonStyle.Danger }
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale = animateFloatAsState(if (pressed) .965f else 1f, label = "Tekan")
@@ -130,8 +144,8 @@ fun EditorialButton(
         modifier.then(if (expanded) Modifier.fillMaxWidth() else Modifier)
             .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
             .alpha(if (enabled) 1f else .52f)
-            .heightIn(min = 50.dp).clip(CircleShape)
-            .background(if (primary) tint else InputFill)
+            .heightIn(min = 50.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(17.dp))
+            .background(background)
             .clickable(interactionSource = interaction, indication = androidx.compose.foundation.LocalIndication.current,
                 enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp)
@@ -139,10 +153,17 @@ fun EditorialButton(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
     ) {
-        val color = if (!primary) accent else if (accent == Ink) ActionText else Cream
+        val color = labelColor
+        if (!enabled && text.endsWith("…")) {
+            androidx.compose.material3.CircularProgressIndicator(Modifier.size(17.dp), color = color, strokeWidth = 2.dp)
+            androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp))
+        } else if (icon != null) {
+            Icon(icon, null, Modifier.size(20.dp), tint = color)
+            androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp))
+        }
         Text(text, style = MaterialTheme.typography.labelLarge, color = color,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-        if (trailingArrow) Icon(Icons.Default.NorthEast, null, Modifier.padding(start = 8.dp).size(17.dp), tint = color)
+        if (trailingArrow) Icon(Icons.Outlined.ChevronRight, null, Modifier.padding(start = 8.dp).size(17.dp), tint = color)
     }
 }
 
@@ -302,6 +323,8 @@ fun EditorialProgress(
 fun EditorialDialog(
     onDismissRequest: () -> Unit,
     dismissible: Boolean = true,
+    scrimOpacity: Float = .36f,
+    onSheetBack: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
     val canHide by androidx.compose.runtime.rememberUpdatedState(dismissible)
@@ -311,9 +334,27 @@ fun EditorialDialog(
         onDismissRequest = { if (canHide) onDismissRequest() },
         sheetState = state,
         containerColor = Cream, contentColor = Ink,
-        scrimColor = Scrim.copy(alpha = .36f),
+        scrimColor = Scrim.copy(alpha = scrimOpacity),
+        properties = androidx.compose.material3.ModalBottomSheetProperties(
+            shouldDismissOnBackPress = onSheetBack == null
+        ),
         shape = RoundedCornerShape(topStart = 29.dp, topEnd = 29.dp)
-    ) { content() }
+    ) {
+        // Prefer the dialog dispatcher while this window has input focus.
+        val view = androidx.compose.ui.platform.LocalView.current
+        val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+        val owner = window?.callback as? androidx.activity.OnBackPressedDispatcherOwner
+        val sheetContent: @Composable () -> Unit = {
+            if (onSheetBack != null) androidx.activity.compose.BackHandler(onBack = onSheetBack)
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                Column(Modifier.fillMaxWidth()) { content() }
+            }
+        }
+        if (owner != null) {
+            CompositionLocalProvider(androidx.activity.compose.LocalOnBackPressedDispatcherOwner provides owner,
+                content = sheetContent)
+        } else sheetContent()
+    }
 }
 
 @Composable
@@ -379,7 +420,9 @@ fun EditorialTextField(
     placeholder: String,
     testTag: String,
     modifier: Modifier = Modifier,
-    keyboardType: KeyboardType = KeyboardType.Text
+    keyboardType: KeyboardType = KeyboardType.Text,
+    leadingIcon: ImageVector? = null,
+    onClear: (() -> Unit)? = null
 ) {
     val shape = RoundedCornerShape(CornerRadius.md)
     var focused by remember { mutableStateOf(false) }
@@ -407,19 +450,21 @@ fun EditorialTextField(
             .padding(horizontal = Spacing.md, vertical = Spacing.sm)
             .testTag(testTag),
         decorationBox = { innerTextField ->
-            Box(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.CenterStart
-            ) {
-                if (value.isEmpty()) {
-                    Text(
-                        text = placeholder,
-                        color = InkMuted,
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1
-                    )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (leadingIcon != null) {
+                    Icon(leadingIcon, null, Modifier.size(20.dp), tint = InkMuted)
+                    Spacer(Modifier.size(8.dp))
                 }
-                innerTextField()
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (value.isEmpty()) Text(placeholder, color = InkMuted,
+                        style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                    innerTextField()
+                }
+                if (value.isNotEmpty() && onClear != null) {
+                    androidx.compose.material3.IconButton(onClear, Modifier.size(48.dp)) {
+                        Icon(Icons.Outlined.Close, "Hapus pencarian", Modifier.size(20.dp), tint = Ink)
+                    }
+                }
             }
         }
     )
@@ -439,6 +484,9 @@ fun EditorialNumberField(
     placeholder: String,
     testTag: String,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    prefix: String? = null,
+    amountStyle: TextStyle = MaterialTheme.typography.bodyMedium,
     onInvalid: () -> Unit = {}
 ) {
     val shape = RoundedCornerShape(CornerRadius.md)
@@ -469,7 +517,8 @@ fun EditorialNumberField(
                 onValueChange(FormatUtils.amountDigits(next.text))
             }
         },
-        textStyle = MaterialTheme.typography.bodyMedium.copy(color = Ink),
+        enabled = enabled,
+        textStyle = amountStyle.copy(color = Ink),
         cursorBrush = SolidColor(BurntOrange),
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -483,19 +532,16 @@ fun EditorialNumberField(
             .padding(horizontal = Spacing.md, vertical = Spacing.sm)
             .testTag(testTag),
         decorationBox = { innerTextField ->
-            Box(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.CenterStart
-            ) {
-                if (fieldValue.text.isEmpty()) {
-                    Text(
-                        text = placeholder,
-                        color = InkMuted,
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1
-                    )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (prefix != null) {
+                    Text(prefix, Modifier.padding(end = 6.dp), color = InkMuted, style = amountStyle)
                 }
-                innerTextField()
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (fieldValue.text.isEmpty()) {
+                        Text(placeholder, color = InkMuted, style = amountStyle, maxLines = 1)
+                    }
+                    innerTextField()
+                }
             }
         }
     )
@@ -507,7 +553,8 @@ fun TapField(
     text: String,
     onClick: () -> Unit,
     testTag: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    symbol: Int? = null
 ) {
     Row(
         modifier = modifier
@@ -524,15 +571,16 @@ fun TapField(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
+        if (symbol != null) SymbolArt(symbol, Modifier.padding(end=5.dp).size(22.dp),false)
         Text(
             text = text,
             style = MaterialTheme.typography.bodyMedium,
             color = Ink,
-            maxLines = 1,
+            maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
         Icon(
-            imageVector = Icons.Default.KeyboardArrowDown,
+            imageVector = if (symbol != null) Icons.Outlined.ChevronRight else Icons.Default.KeyboardArrowDown,
             contentDescription = null,
             tint = InkMuted,
             modifier = Modifier.size(18.dp)

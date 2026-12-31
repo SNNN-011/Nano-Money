@@ -101,8 +101,8 @@ class OnboardingPolicyTest {
         assertEquals(TrackerTab.BERANDA, RECURRING.requiredTab())
         assertEquals(TrackerTab.CHAT, CHAT.requiredTab())
         assertEquals(TrackerTab.KALENDER, CALENDAR.requiredTab())
-        assertEquals(TrackerTab.LAPORAN, SAVE.requiredTab())
-        assertEquals(TrackerTab.BERANDA, SEED_DATA.requiredTab())
+        assertEquals(TrackerTab.KALENDER, SAVE.requiredTab())
+        assertEquals(TrackerTab.AKUN, SEED_DATA.requiredTab())
     }
 
     @Test
@@ -114,7 +114,7 @@ class OnboardingPolicyTest {
 
         val copy = onboardingCopy(RECURRING)
         assertEquals("Transaksi rutin", copy.title)
-        assertTrue(copy.body.contains("Rutin"))
+        assertTrue(copy.body.contains("setiap bulan sesuai jadwal"))
     }
 
     @Test

@@ -1,12 +1,13 @@
 package com.example.ui.home
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.*
-import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -77,7 +78,8 @@ internal fun BerandaTabContent(
     LazyColumn(modifier.widthIn(max = 680.dp).fillMaxSize(), state = state, contentPadding = PaddingValues(bottom = 32.dp)) {
         item("landscape") {
             BalanceLandscape(currentBalance, totalIncome, totalExpense, balanceVisible, onToggleBalanceVisible,
-                onSettings, { onReport(null) }, claimFlight, active && atTop && !choosing && !showRecurringDialog)
+                onSettings, { onReport(null) }, claimFlight, active && atTop && !choosing && !showRecurringDialog,
+                settingsAnchor = seedDataTourAnchor?.modifier() ?: Modifier)
         }
         if (showNewFeature && welcomeMessage.isNotBlank() && balanceVisible) item("news") {
             Text(welcomeMessage, inset.padding(vertical = 8.dp), color = InkMuted)
@@ -86,9 +88,9 @@ internal fun BerandaTabContent(
             Column(inset.fillMaxWidth().padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Mau catat apa hari ini?", style = MaterialTheme.typography.headlineSmall, color = Ink)
-                EditorialButton("Catat lewat Chat", onChat, Modifier.fillMaxWidth().then(seedDataTourAnchor?.modifier() ?: Modifier))
+                EditorialButton("Catat lewat Chat", onChat, Modifier.fillMaxWidth())
                 EditorialButton("Isi sendiri", onManual, Modifier.fillMaxWidth(), EditorialButtonStyle.Ghost)
-                TextButton(onDrive) { Text("Pulihkan dari Drive") }
+                EditorialButton("Pulihkan dari Drive", onDrive, style = EditorialButtonStyle.Ghost, leadingIcon = Icons.Outlined.CloudDownload)
             }
         } else {
             item("categories") {
@@ -131,7 +133,7 @@ internal fun BerandaTabContent(
             item("title") {
                 Row(inset.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Transaksi terbaru", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, color = Ink)
-                    TextButton(onHistory) { Text("Lihat semua", color = BurntOrange, fontSize = 13.sp) }
+                    SmallAction(Icons.Outlined.List,"Lihat semua transaksi",onHistory)
                 }
             }
             items(recent, key = { it.id }, contentType = { "recent" }) { row ->
@@ -160,7 +162,7 @@ internal fun BerandaTabContent(
                         Icons.Outlined.BarChart, onClick = onSetBudgetClick)
                 }
                 if (monthlyBudgetLimit > 0 || limits.isNotEmpty()) {
-                    TextButton(onDeleteBudgetClick) { Text("Hapus semua batas", color = BurntOrange) }
+                    EditorialButton("Hapus semua batas", onDeleteBudgetClick, style = EditorialButtonStyle.Danger)
                 }
             }
         }

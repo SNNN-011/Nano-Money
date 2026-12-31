@@ -3,6 +3,10 @@ package com.example.ui.components
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Surface
 import androidx.compose.foundation.shape.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -58,7 +62,7 @@ fun PageTitle(title: String, settings: () -> Unit) {
 fun SheetTitle(text: String, close: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(text, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, color = Ink)
-        RoundAction(Icons.Outlined.Close, "Tutup", fill = Color.Transparent, action = close)
+        RoundAction(Icons.Outlined.Close, "Tutup", fill = CreamRaised, action = close)
     }
 }
 
@@ -80,17 +84,70 @@ fun Segments(labels: List<String>, index: Int, modifier: Modifier = Modifier, on
 }
 
 @Composable
-fun ActionRow(title: String, detail: String?, icon: ImageVector, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun ActionRow(title: String, detail: String?, icon: ImageVector, modifier: Modifier = Modifier,
+    onClick: () -> Unit) =
+    ActionRow(title, detail, icon, modifier, false, false, onClick)
+
+@Composable
+fun ActionRow(title: String, detail: String?, icon: ImageVector, modifier: Modifier = Modifier, categoryArt: Boolean, destructive: Boolean = false, onClick: () -> Unit) {
     Row(modifier.fillMaxWidth().heightIn(min = 62.dp).clip(RoundedCornerShape(18.dp))
         .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Icon(icon, null, Modifier.size(40.dp).background(InputFill, RoundedCornerShape(14.dp)).padding(9.dp), tint = Ink)
+        if(categoryArt) SymbolArt(LocalCategoryIcons.current["expense" to title] ?: defaultSymbol(title))
+        else ActionRowIcon(icon, destructive)
         Column(Modifier.weight(1f)) {
-            Text(title, color = Ink, style = MaterialTheme.typography.labelLarge)
+            Text(title, color = if (destructive) DangerInk else Ink, style = MaterialTheme.typography.labelLarge)
             if (!detail.isNullOrBlank()) Text(detail, color = InkMuted, style = MaterialTheme.typography.bodySmall)
         }
         Icon(Icons.Outlined.ChevronRight, null, Modifier.size(18.dp), tint = InkMuted)
     }
+}
+
+@Composable
+internal fun ActionRowIcon(icon: ImageVector, destructive: Boolean = false) {
+    Icon(
+        imageVector = icon,
+        contentDescription = null,
+        modifier = Modifier.size(40.dp)
+            .background(if (destructive) DangerFill else InputFill, RoundedCornerShape(14.dp)).padding(9.dp),
+        tint = if (destructive) DangerInk else Ink
+    )
+}
+
+@Composable
+internal fun CatbitChoice(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    detail: String? = null,
+    multiSelect: Boolean = false
+) {
+    val shape = RoundedCornerShape(15.dp)
+    val click = if (multiSelect) Modifier.toggleable(selected, role = Role.Checkbox) { onClick() }
+        else Modifier.selectable(selected, role = Role.RadioButton, onClick = onClick)
+    Surface(
+        modifier.clip(shape).then(click), shape = shape,
+        color = if (selected) Mango.copy(alpha = .16f) else CreamRaised,
+        border = BorderStroke(1.dp, if (selected) BurntOrange else Hairline)
+    ) {
+        Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalArrangement = if (icon == null) Arrangement.Center else Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) ActionRowIcon(icon)
+            Column(horizontalAlignment = if (icon == null) Alignment.CenterHorizontally else Alignment.Start) {
+                Text(text, color = Ink, style = MaterialTheme.typography.labelMedium,
+                    textAlign = if (icon == null) TextAlign.Center else TextAlign.Start)
+                if (detail != null) Text(detail, color = InkMuted, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun DangerIcon(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    RoundAction(Icons.Outlined.DeleteOutline, label, modifier, DangerFill, DangerInk, onClick)
 }
 
 @Composable

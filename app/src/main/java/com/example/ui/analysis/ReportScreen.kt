@@ -1,12 +1,13 @@
 package com.example.ui.analysis
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.*
-import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -29,6 +30,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.FinancialRecord
 import com.example.ui.home.BookRow
+import com.example.ui.calendar.CalendarTabContent
+import com.example.ui.calendar.CalendarViewModel
 import com.example.ui.common.PilihBulanDialog
 import com.example.ui.export.ReportMonthsSaver
 import com.example.ui.config.FormatUtils
@@ -39,15 +42,16 @@ import kotlinx.coroutines.CancellationException
 
 @Composable
 internal fun ReportScreen(model: AnalysisViewModel, available: List<YearMonth>, names: Map<String,String>,
-    month: YearMonth, choose: (YearMonth) -> Unit, initialCategory: String?, clearCategory: () -> Unit,
-    settings: () -> Unit, calendar: (YearMonth) -> Unit, open: (FinancialRecord) -> Unit, overlay: Boolean,
-    export: (List<YearMonth>, Boolean) -> Unit, importCsv: () -> Unit, budget: () -> Unit) {
+    month: YearMonth, initialCategory: String?, clearCategory: () -> Unit,
+    settings: () -> Unit, open: (FinancialRecord) -> Unit, overlay: Boolean,
+    export: (List<YearMonth>, Boolean) -> Unit, importCsv: () -> Unit, budget: () -> Unit, calendarModel: CalendarViewModel? = null) {
     var period by rememberSaveable(month) { mutableStateOf(Interval.MONTH) }
     var end by rememberSaveable(month) { mutableStateOf(if (month == YearMonth.now()) LocalDate.now() else month.atEndOfMonth()) }
-    var picking by rememberSaveable { mutableStateOf(false) }
+
     var saving by rememberSaveable { mutableStateOf(false) }
     var category by rememberSaveable(month, initialCategory) { mutableStateOf(initialCategory) }
     var segment by rememberSaveable(period, month, end) { mutableStateOf<String?>(null) }
+    var showChart by rememberSaveable { mutableStateOf(false) }
     var details by rememberSaveable { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
     var failed by remember(month, period, end, retry) { mutableStateOf(false) }
@@ -60,31 +64,27 @@ internal fun ReportScreen(model: AnalysisViewModel, available: List<YearMonth>, 
     val detail = if (category != null) result?.expenses?.firstOrNull { it.label == category } else if (details) focus else null
     val covered = if (period == Interval.WEEK) weekMonths(end) else listOf(month)
     val inset = Modifier.padding(horizontal = 20.dp)
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+    LazyColumn(Modifier.fillMaxSize().testTag("calendar_scroll"), contentPadding = PaddingValues(bottom = 24.dp)) {
         item("title") {
-            PageTitle("Laporan", settings)
+            PageTitle("Kalender", settings)
             Row(inset.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween) {
-                val title = when {
-                    period == Interval.ALL -> "Semua bulan"
-                    covered.size == 1 -> covered.first().format(monthFormat)
-                    else -> covered.joinToString(" – ") { it.format(DateTimeFormatter.ofPattern("MMM yy", indonesia)) }
+                Column(Modifier.weight(1f)) {
+                    Text("Selisih" + (result?.let { " · ${it.totals.records.size} transaksi" } ?: ""), color=InkMuted, style=MaterialTheme.typography.bodySmall)
+                    Text(result?.let {
+                        val delta = it.totals.income - it.totals.expense
+                        if (delta < 0) "−" + rupiah(-delta) else rupiah(delta)
+                    } ?: "—", color=Ink, style=MaterialTheme.typography.titleLarge)
                 }
-                TextButton({ picking = true }, Modifier.weight(1f, fill = false)) {
-                    Text(title + "\u00a0›", color = Ink)
-                }
-                TextButton({ saving = true }) { Text("Simpan  ↗", color = BurntOrange) }
+            EditorialButton("Ekspor", { saving = true }, style = EditorialButtonStyle.Ghost,
+                leadingIcon = Icons.Outlined.Download)
             }
         }
         item("chart") {
             Column(inset) {
-                if (result != null) {
-                    Text("Selisih · ${result.totals.records.size} transaksi", color = InkMuted, style = MaterialTheme.typography.bodySmall)
-                    Text(rupiah(result.totals.income - result.totals.expense), color = Ink, style = MaterialTheme.typography.headlineLarge)
-                }
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(12.dp))
                 BezelCard(contentPadding = 14.dp) {
-                    Segments(listOf(month.format(monthFormat).substringBefore(" "), "7 hari", "Semua"), period.ordinal) {
+                    Segments(listOf("Bulanan", "7 hari", "Semua"), period.ordinal) {
                         period = Interval.entries[it]
                     }
                     if (period == Interval.WEEK) {
@@ -95,45 +95,49 @@ internal fun ReportScreen(model: AnalysisViewModel, available: List<YearMonth>, 
                         }
                     }
                     when {
-                        failed -> TextButton({ retry++ }) { Text("Laporan belum dimuat. Coba lagi") }
-                        result == null -> LinearProgressIndicator(Modifier.padding(18.dp))
-                        else -> {
-                            CashChart(result, focus) { segment = it.caption }
-                            if (focus != null) ActionRow(focus.caption, "${rupiah(focus.income)} masuk · ${rupiah(focus.expense)} keluar",
-                                Icons.Outlined.BarChart) { details = true }
-                        }
+                        failed -> EditorialButton("Laporan belum dimuat. Coba lagi", { retry++ }, style = EditorialButtonStyle.Ghost)
+                        result == null -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical=12.dp))
+                        else -> if (calendarModel != null) CashTotals(result) else Unit
                     }
+                    if (calendarModel != null) CalendarTabContent(calendarModel,names,overlay,open,
+                        backdrop = { if (result != null) CalendarBars(result) },
+                        chartDetails = if (result == null || result.totals.records.isEmpty()) null else ({ showChart = true }))
+                    else if (result != null) CashChart(result,focus) { segment = it.caption }
                 }
-                Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Pengeluaran", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, color = Ink)
-                    TextButton({ calendar(covered.last()) }) { Text("Kalender", color = BurntOrange) }
-                }
+                Text("Pengeluaran", Modifier.padding(top=16.dp), style=MaterialTheme.typography.titleLarge, color=Ink)
                 if (result != null && result.expenses.isEmpty()) Text(
                     if (result.totals.records.isEmpty()) "Belum ada transaksi pada periode ini." else "Baru ada pemasukan pada periode ini.",
                     style = MaterialTheme.typography.bodyMedium, color = InkMuted)
             }
         }
-        items(result?.expenses.orEmpty(), key = { "cat:" + it.label }) { group ->
-            val total = result?.totals?.expense ?: 0L
-            val share = if (total > 0) (group.expense.toDouble() * 100 / total).toInt() else 0
-            ActionRow(group.label, "${rupiah(group.expense)} · $share% · ${group.records.size} transaksi",
-                Icons.Outlined.PieChartOutline, inset) { category = group.label }
+        items(result?.expenses.orEmpty().chunked(3)) { groups ->
+            Row(inset.fillMaxWidth().padding(top=8.dp),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                groups.forEach { group ->
+                    val icons=LocalCategoryIcons.current
+                    Surface(onClick={ category=group.label },modifier=Modifier.weight(1f),shape=RoundedCornerShape(16.dp),color=CreamRaised) {
+                        Column(Modifier.padding(6.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+                            SymbolArt(icons["expense" to group.label] ?: defaultSymbol(group.label),Modifier.size(34.dp))
+                            Text(group.label,style=MaterialTheme.typography.labelMedium,textAlign=TextAlign.Center,color=Ink)
+                            Text(rupiah(group.expense),style=MaterialTheme.typography.bodySmall,color=InkMuted)
+                            val share=(group.expense.toDouble()*100/(result?.totals?.expense ?: 1L).coerceAtLeast(1)).toInt()
+                            Text("$share% · ${group.records.size} transaksi",style=MaterialTheme.typography.labelSmall,color=InkMuted)
+                        }
+                    }
+                }
+                repeat(3-groups.size){ Spacer(Modifier.weight(1f)) }
+            }
         }
-        item("tools") {
+        if (result != null || failed) item("tools") {
             ActionRow("Anggaran", "Atur batas setiap bulan", Icons.Outlined.Savings, inset, budget)
             ActionRow("Impor CSV", null, Icons.Outlined.FileUpload, inset, importCsv)
         }
     }
-    if (picking) EditorialDialog({ picking = false }) {
-        Column(Modifier.padding(horizontal = 20.dp)) {
-            SheetTitle("Bulan laporan") { picking = false }
-            LazyColumn(Modifier.heightIn(max = 480.dp)) {
-                items((available + covered + YearMonth.now()).distinct().sortedDescending(), key = { it.toString() }) { m ->
-                    ActionRow(m.format(monthFormat), null, Icons.Outlined.CalendarToday) {
-                        choose(m); period = Interval.MONTH; picking = false
-                    }
-                }
-            }
+    if (showChart && result != null && !overlay && detail == null) EditorialDialog({ showChart=false }) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=16.dp,vertical=10.dp)) {
+            SheetTitle("Rincian grafik") { showChart=false }
+            CashChart(result,focus) { segment=it.caption }
+            if (focus != null) ActionRow(focus.caption, "${rupiah(focus.income)} masuk · ${rupiah(focus.expense)} keluar",
+                Icons.Outlined.BarChart) { details=true }
         }
     }
     if (saving) ExportPanel(available, if (period == Interval.ALL) null else covered.last(), { saving = false }, covered.toSet()) { months, pdf ->
@@ -156,9 +160,29 @@ internal fun ReportScreen(model: AnalysisViewModel, available: List<YearMonth>, 
 private val dayLabel = java.time.format.DateTimeFormatter.ofPattern("d MMM yy", indonesia)
 
 @Composable
-internal fun CashChart(data: CashFlow, focus: FlowGroup?, select: (FlowGroup) -> Unit) {
-    val income = if (LocalEditorial.isDark) Color(0xFFFFE0B6) else Color(0xFF713C23)
-    val expense = if (LocalEditorial.isDark) Color(0xFFFF9C33) else Color(0xFFFFAB3B)
+private fun BoxScope.CalendarBars(data: CashFlow) {
+    val income = androidx.compose.ui.graphics.lerp(Color(0xFF713C23), Color(0xFFFFE0B6), LocalEditorial.night)
+    val expense = androidx.compose.ui.graphics.lerp(Color(0xFFFFAB3B), Color(0xFFFF9C33), LocalEditorial.night)
+    Canvas(Modifier.matchParentSize().padding(top=26.dp).testTag("calendar_chart_background")) {
+        val step=size.width/data.groups.size.coerceAtLeast(1)
+        val width=step*.23f
+        data.groups.forEachIndexed { i,group ->
+            fun bar(value:Long,x:Float,color:Color) {
+                if(value<=0)return
+                val h=(size.height*value.toDouble()/data.peak).toFloat()
+                drawRoundRect(color,androidx.compose.ui.geometry.Offset(x,size.height-h),
+                    androidx.compose.ui.geometry.Size(width,h),androidx.compose.ui.geometry.CornerRadius(width*.3f))
+            }
+            bar(group.income,step*(i+.5f)-width*1.08f,income.copy(alpha=.21f))
+            bar(group.expense,step*(i+.5f)+width*.08f,expense.copy(alpha=.31f))
+        }
+    }
+}
+
+@Composable
+private fun CashTotals(data:CashFlow) {
+    val income = androidx.compose.ui.graphics.lerp(Color(0xFF713C23), Color(0xFFFFE0B6), LocalEditorial.night)
+    val expense = androidx.compose.ui.graphics.lerp(Color(0xFFFFAB3B), Color(0xFFFF9C33), LocalEditorial.night)
     Row(Modifier.fillMaxWidth().padding(vertical = 14.dp)) {
         listOf(Triple("Pemasukan", income, data.totals.income), Triple("Pengeluaran", expense, data.totals.expense)).forEach { (label, shade, value) ->
             Column(Modifier.weight(1f)) {
@@ -170,6 +194,13 @@ internal fun CashChart(data: CashFlow, focus: FlowGroup?, select: (FlowGroup) ->
             }
         }
     }
+}
+
+@Composable
+internal fun CashChart(data: CashFlow, focus: FlowGroup?, select: (FlowGroup) -> Unit) {
+    val income = androidx.compose.ui.graphics.lerp(Color(0xFF713C23), Color(0xFFFFE0B6), LocalEditorial.night)
+    val expense = androidx.compose.ui.graphics.lerp(Color(0xFFFFAB3B), Color(0xFFFF9C33), LocalEditorial.night)
+    CashTotals(data)
     if (data.totals.records.isEmpty()) {
         Box(Modifier.fillMaxWidth().height(114.dp), contentAlignment = Alignment.Center) {
             Text("Belum ada transaksi pada periode ini.", style = MaterialTheme.typography.bodyMedium, color = InkMuted)
@@ -180,7 +211,7 @@ internal fun CashChart(data: CashFlow, focus: FlowGroup?, select: (FlowGroup) ->
     Row(Modifier.fillMaxWidth()) {
         Column(Modifier.height(151.dp).padding(end = 5.dp), verticalArrangement = Arrangement.SpaceBetween) {
             for (level in 3 downTo 0) Text(FormatUtils.formatRupiahCompact((data.peak * (level / 3.0)).toLong())
-                .removePrefix("Rp "), color = InkMuted, fontSize = 10.sp, lineHeight = 12.sp)
+                .removePrefix("Rp "), color = InkMuted, fontSize = 12.sp, lineHeight = 15.sp)
         }
         BoxWithConstraints(Modifier.weight(1f)) {
             val width = (maxWidth / data.groups.size.coerceAtLeast(1)).coerceIn(48.dp, 86.dp)
@@ -207,7 +238,7 @@ internal fun CashChart(data: CashFlow, focus: FlowGroup?, select: (FlowGroup) ->
                                     .background(shade, RoundedCornerShape(topStart = 7.dp, topEnd = 7.dp)))
                             }
                         }
-                        Text(group.label, Modifier.padding(vertical = 7.dp), color = Ink, fontSize = 10.sp, lineHeight = 13.sp)
+                        Text(group.label, Modifier.padding(vertical = 7.dp), color = Ink, fontSize = 12.sp, lineHeight = 15.sp)
                     }
                 }
             }
@@ -222,22 +253,33 @@ internal fun ExportPanel(available: List<YearMonth>, month: YearMonth?, close: (
     }
     var pdf by rememberSaveable { mutableStateOf(true) }
     EditorialDialog(close) {
-        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            SheetTitle("Simpan laporan", close)
-            Text("Ekspor mencakup satu bulan penuh untuk setiap bulan yang dipilih.", color = InkMuted)
-            LazyColumn(Modifier.weight(1f, fill = false).clip(RoundedCornerShape(20.dp)).background(CardCore)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SheetTitle("Ekspor laporan", close)
+            Text("Bulan laporan", color = Ink, style = MaterialTheme.typography.titleMedium)
+            Text(if (months.isEmpty()) "Pilih minimal satu bulan" else "${months.size} bulan dipilih · Bulan penuh",
+                color = InkMuted, style = MaterialTheme.typography.bodySmall)
+            LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items((available + covered).distinct().sortedDescending(), key = { it.toString() }) { m ->
-                    Row(Modifier.fillMaxWidth().toggleable(m in months, role = Role.Checkbox) {
-                        months = if (it) months + m else months - m
-                    }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(m in months, null)
-                        Text(m.format(monthFormat), Modifier.padding(start = 12.dp))
-                    }
+                    val selected = m in months
+                    CatbitChoice(m.format(monthFormat), selected,
+                        { months = if (selected) months - m else months + m }, Modifier.fillMaxWidth(),
+                        icon = Icons.Outlined.CalendarToday, detail = if (selected) "Dipilih" else null,
+                        multiSelect = true)
                 }
             }
-            Segments(listOf("PDF", "CSV untuk Excel"), if (pdf) 0 else 1) { pdf = it == 0 }
+            BezelCard(contentPadding = 10.dp) {
+                Text("Format file", Modifier.padding(bottom = 7.dp), color = Ink,
+                    style = MaterialTheme.typography.titleSmall)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    CatbitChoice("PDF", pdf, { pdf = true }, Modifier.weight(1f),
+                        icon = Icons.Outlined.Description)
+                    CatbitChoice("CSV untuk Excel", !pdf, { pdf = false }, Modifier.weight(1f),
+                        icon = Icons.Outlined.TableChart)
+                }
+            }
             EditorialButton(if (pdf) "Simpan PDF" else "Simpan CSV", { save(months.sorted(), pdf) },
-                Modifier.fillMaxWidth(), enabled = months.isNotEmpty())
+                Modifier.fillMaxWidth(), enabled = months.isNotEmpty(), leadingIcon = Icons.Outlined.FileDownload)
         }
     }
 }

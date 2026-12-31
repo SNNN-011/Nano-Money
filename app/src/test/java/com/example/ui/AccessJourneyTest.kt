@@ -135,8 +135,8 @@ class AccessJourneyTest {
             val model = AnalysisViewModel(app, AnalysisRepository(dao))
             ui.setContent {
                 MyApplicationTheme(false) {
-                    ReportScreen(model, emptyList(), emptyMap(), YearMonth.now(), {}, null,
-                        {}, {}, {}, {}, false, { _, _ -> }, {}, {})
+                    ReportScreen(model, emptyList(), emptyMap(), YearMonth.now(), null,
+                        {}, {}, {}, false, { _, _ -> }, {}, {})
                 }
             }
             ui.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)).assertIsDisplayed()

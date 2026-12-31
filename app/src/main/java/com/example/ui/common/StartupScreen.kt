@@ -32,8 +32,14 @@ import androidx.compose.ui.semantics.contentDescription
 
 @Composable
 fun StartupScreen() {
-    Box(Modifier.fillMaxSize().background(Cream).testTag("startup_screen"), contentAlignment = Alignment.Center) {
-        Pillow(122.dp)
+    Box(
+        Modifier.fillMaxSize().background(LightEditorialPalette.bg).testTag("startup_screen"),
+        contentAlignment = Alignment.Center
+    ) {
+        Pillow(width = 100.dp, color = Cocoa)
+        Box(Modifier.offset(y = 58.dp).width(72.dp)) {
+            PawLoading("Membuka Catbit")
+        }
     }
 }
 
@@ -53,7 +59,7 @@ fun PawWelcome(start: () -> Unit) {
     LaunchedEffect(motion) {
         if (motion) progress.animateTo(1f, tween(1590, easing = LinearEasing)) else progress.snapTo(1f)
     }
-    Box(Modifier.fillMaxSize().background(if (LocalEditorial.isDark) Cream else Color(0xFFFFFAF1))
+    Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.lerp(Color(0xFFFFFAF1), DarkEditorialPalette.bg, LocalEditorial.night))
         .safeDrawingPadding(), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = 540.dp).fillMaxSize().padding(horizontal = 24.dp, vertical = 24.dp)) {
             Pillow(108.dp)

@@ -1,5 +1,7 @@
 package com.example.ui.transaction
 
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -103,11 +105,9 @@ fun TransaksiBaruTabContent(
                     onDateClick = onDateClick,
                     onNotesChanged = onNotesChanged,
                     onSave = saveRecord,
+                    onChat = onChat,
                     onReset = onReset
                 )
-                if (!isEditing && onChat != null) androidx.compose.material3.TextButton(onChat, Modifier.fillMaxWidth()) {
-                    androidx.compose.material3.Text("Catat lewat Chat")
-                }
                 Spacer(modifier = Modifier.height(Spacing.xxl))
             }
         }

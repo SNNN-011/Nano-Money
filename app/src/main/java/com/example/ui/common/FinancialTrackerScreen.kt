@@ -1,11 +1,12 @@
 package com.example.ui.common
 
+import androidx.compose.ui.draw.clipToBounds
+
 import android.app.Application
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -18,12 +19,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -37,10 +38,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.currentBackStackEntryAsState
-import androidx.navigation.compose.rememberNavController
 import com.example.data.FinancialRecord
 import com.example.data.ImportMode
 import com.example.ui.theme.*
@@ -54,7 +51,7 @@ import com.example.ui.analysis.ReportScreen
 import java.time.YearMonth
 import androidx.compose.foundation.lazy.rememberLazyListState
 import com.example.ui.transaction.TransaksiBaruTabContent
-import com.example.ui.calendar.CalendarTabContent
+import com.example.ui.chat.chatPaper
 import com.example.ui.calendar.CalendarViewModel
 import com.example.ui.analysis.AnalysisViewModel
 import com.example.ui.export.EksporImporTabContent
@@ -79,17 +76,13 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import com.example.R
 import java.util.*
-import androidx.compose.animation.core.*
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.graphicsLayer
 
 enum class TrackerTab {
     BERANDA,
     TRANSAKSI_BARU,
     KALENDER,
     CHAT,
-    LAPORAN,
+    AKUN,
     EKSPOR_IMPOR
 }
 
@@ -159,6 +152,15 @@ internal fun FinancialTrackerScreen(
     val incomeCategoriesState by viewModel.incomeCategories.collectAsStateWithLifecycle()
     val expenseCategoriesState by viewModel.expenseCategories.collectAsStateWithLifecycle()
     val expenseCategoryEntitiesState by viewModel.expenseCategoryEntities.collectAsStateWithLifecycle()
+    val incomeEntities by viewModel.incomeCategoryEntities.collectAsStateWithLifecycle()
+    val iconRevision by viewModel.iconRevision.collectAsStateWithLifecycle()
+    val categoryIcons = remember(viewModel, incomeEntities, expenseCategoryEntitiesState, iconRevision) {
+        (incomeEntities + expenseCategoryEntitiesState).mapNotNull {
+            val icon = viewModel.iconForId(it.id)
+            if (icon >= 0) (it.type to it.name) to icon else null
+        }.toMap()
+    }
+    androidx.compose.runtime.CompositionLocalProvider(com.example.ui.components.LocalCategoryIcons provides categoryIcons) {
     val categoryNameByIdState by viewModel.categoryNameById.collectAsStateWithLifecycle()
     val isBalanceVisible by viewModel.isBalanceVisible.collectAsStateWithLifecycle()
 
@@ -217,12 +219,19 @@ internal fun FinancialTrackerScreen(
     var showDatePickerDialog by rememberSaveable { mutableStateOf(false) }
 
     // Tab navigation state
-    val navController = rememberNavController()
-    val navBackStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = navBackStackEntry?.destination?.route ?: TrackerTab.BERANDA.name
+    var tab by rememberSaveable { mutableStateOf(TrackerTab.BERANDA) }
+    var settingsOpen by rememberSaveable { mutableStateOf(false) }
+    var privacyFromSettings by rememberSaveable { mutableStateOf(false) }
+    val tabStates = rememberSaveableStateHolder()
     var simpanPage by rememberSaveable { mutableStateOf(SimpanPage.OVERVIEW) }
-    val isSimpanRoute = currentRoute == TrackerTab.EKSPOR_IMPOR.name
-    val dashboardReady = navBackStackEntry?.destination?.route == TrackerTab.BERANDA.name
+    val isSimpanRoute = settingsOpen && !privacyFromSettings
+    val activeTab = when {
+        isSimpanRoute -> TrackerTab.EKSPOR_IMPOR
+        privacyFromSettings -> TrackerTab.CHAT
+        else -> tab
+    }
+    val currentRoute = activeTab.name
+    val dashboardReady = activeTab == TrackerTab.BERANDA
     val addAnchor = remember { OnboardingAnchor() }
     val dashboardAnchor = remember { OnboardingAnchor() }
     val chatAnchor = remember { OnboardingAnchor() }
@@ -254,7 +263,7 @@ internal fun FinancialTrackerScreen(
     LaunchedEffect(onboardingController, mayStartTour) {
         if (mayStartTour) {
             onboardingController?.startAutoWhenReady(
-                canStart = { canStartTour(navController.currentDestination?.route == TrackerTab.BERANDA.name) },
+                canStart = { canStartTour(!settingsOpen && !privacyFromSettings && tab == TrackerTab.BERANDA) },
                 awaitAnchor = {
                     if (!initialAnchorWaited) {
                         withTimeoutOrNull(ONBOARDING_ANCHOR_TIMEOUT_MS) {
@@ -278,13 +287,9 @@ internal fun FinancialTrackerScreen(
     val tourStep = tourSession?.step
     LaunchedEffect(tourActive, tourStep) {
         val step = tourStep ?: return@LaunchedEffect
-        val destination = step.requiredTab().name
-        if (navController.currentDestination?.route != destination) {
-            navController.navigate(destination) {
-                popUpTo(TrackerTab.BERANDA.name) { inclusive = false }
-                launchSingleTop = true
-            }
-        }
+        settingsOpen = false
+        privacyFromSettings = false
+        tab = step.requiredTab()
     }
 
     LaunchedEffect(currentRoute) {
@@ -296,12 +301,14 @@ internal fun FinancialTrackerScreen(
     }
     val exportScope = rememberCoroutineScope()
 
+    var fileJobs by remember { mutableStateOf(0) }
     val exportPdfLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/pdf")
     ) { uri ->
         if (uri != null) {
             val monthsSnapshot = monthsToExport
             exportScope.launch {
+                fileJobs++
                 try {
                     // openOutputStream bisa null untuk sebagian provider — jangan
                     // sampai tetap menampilkan toast sukses padahal tidak ada file.
@@ -319,7 +326,7 @@ internal fun FinancialTrackerScreen(
                     Toast.makeText(context, "Laporan PDF berhasil disimpan!", Toast.LENGTH_SHORT).show()
                 } catch (e: Exception) {
                     Toast.makeText(context, "PDF belum tersimpan. Pilih lokasi lain atau periksa ruang kosong.", Toast.LENGTH_LONG).show()
-                }
+                } finally { fileJobs-- }
             }
         }
     }
@@ -329,6 +336,7 @@ internal fun FinancialTrackerScreen(
     ) { uri ->
         if (uri != null) {
             exportScope.launch {
+                fileJobs++
                 try {
                     val monthsSnapshot = monthsToExport
                     // openOutputStream bisa null untuk sebagian provider — jangan
@@ -346,7 +354,7 @@ internal fun FinancialTrackerScreen(
                     }
                 } catch (e: Exception) {
                     Toast.makeText(context, "CSV belum tersimpan. Pilih lokasi lain atau periksa ruang kosong.", Toast.LENGTH_LONG).show()
-                }
+                } finally { fileJobs-- }
             }
         }
     }
@@ -356,6 +364,7 @@ internal fun FinancialTrackerScreen(
     ) { uri ->
         if (uri != null) {
             exportScope.launch {
+                fileJobs++
                 try {
                     // Tolak file besar sebelum dibaca ke memori. statSize = -1
                     // artinya provider tidak memberi info ukuran -> tetap dicoba.
@@ -374,7 +383,7 @@ internal fun FinancialTrackerScreen(
                     }
                 } catch (e: Exception) {
                     Toast.makeText(context, "CSV belum terbaca. Periksa format, ukuran, dan akses file.", Toast.LENGTH_LONG).show()
-                }
+                } finally { fileJobs-- }
             }
         }
     }
@@ -387,17 +396,6 @@ internal fun FinancialTrackerScreen(
                 alertTitle = null
                 alertMessage = null
             }
-        )
-    }
-
-    if (showDatePickerDialog) {
-        CustomDatePickerDialog(
-            initialTimeMs = formDate,
-            onDateSelected = { timestamp ->
-                viewModel.formDate.value = timestamp
-                showDatePickerDialog = false
-            },
-            onDismissRequest = { showDatePickerDialog = false }
         )
     }
 
@@ -447,10 +445,10 @@ internal fun FinancialTrackerScreen(
             onChooseType = if (categoryType == null) null else { choice -> categoryType = choice },
             currentCategories = currentCategories,
             keywordsFor = { viewModel.categoryKeywords(kind, it) },
-            onAddCategory = { name, words -> viewModel.addCategory(kind, name, words) },
+            onAddCategory = { name, words, icon -> viewModel.addCategory(kind, name, words, icon) },
             onDeleteCategory = { viewModel.deleteCategory(kind, it) },
-            onRenameCategory = { oldName, newName, words ->
-                viewModel.renameCategory(kind, oldName, newName, words)
+            onRenameCategory = { oldName, newName, words, icon ->
+                viewModel.renameCategory(kind, oldName, newName, words, icon)
             },
             categoryRecordCounts = viewModel.categoryRecordCounts.collectAsStateWithLifecycle().value,
             onDismissRequest = { showCategoryDialog = false }
@@ -514,8 +512,8 @@ internal fun FinancialTrackerScreen(
             OnboardingStep.RECURRING -> recurringAnchor
             OnboardingStep.CHAT -> chatAnchor
             OnboardingStep.CALENDAR -> calendarAnchor
-            OnboardingStep.SAVE -> saveAnchor
-            OnboardingStep.SEED_DATA -> seedDataAnchor
+            OnboardingStep.SAVE -> calendarAnchor
+            OnboardingStep.SEED_DATA -> saveAnchor
         }
 
         // Balon hanya tampil setelah tab tujuan benar-benar aktif dan anchor
@@ -558,7 +556,7 @@ internal fun FinancialTrackerScreen(
         }
         var detail by remember { mutableStateOf<FinancialRecord?>(null) }
         var replacement by remember { mutableStateOf<(() -> Unit)?>(null) }
-        var reportMonth by rememberSaveable { mutableStateOf(YearMonth.now()) }
+        val reportMonth by calendarViewModel.currentMonthYear.collectAsStateWithLifecycle()
         var requestPrivacy by rememberSaveable { mutableStateOf(false) }
         var reportCategory by rememberSaveable { mutableStateOf<String?>(null) }
         var saving by remember { mutableStateOf(false) }
@@ -586,32 +584,32 @@ internal fun FinancialTrackerScreen(
         val overlay = manual || detail != null || replacement != null || recordToDelete != null ||
             showDatePickerDialog || showCategoryDialog || showBudgetDialog || showDeleteBudgetDialog ||
             showDeleteAllDialog || pendingImportCsv != null || alertMessage != null || tourActive
-        fun go(tab: TrackerTab) {
-            focusManager.clearFocus()
-            // Settings is a temporary destination and must never become the top of a saved tab.
-            if (navController.currentDestination?.route == TrackerTab.EKSPOR_IMPOR.name) {
-                navController.popBackStack()
-            }
-            if (navController.currentDestination?.route == tab.name) return
-            // Home owns the root entry. Restoring its saved stack can reopen the outgoing tab.
-            if (tab == TrackerTab.BERANDA) {
-                navController.popBackStack(TrackerTab.BERANDA.name, inclusive = false, saveState = true)
-                return
-            }
-            navController.navigate(tab.name) {
-                popUpTo(TrackerTab.BERANDA.name) { saveState = true }
-                launchSingleTop = true
-                restoreState = true
-            }
+        fun go(destination: TrackerTab) {
+            if (!settingsOpen && !privacyFromSettings && tab == destination) return
+            if (activeTab == TrackerTab.CHAT) focusManager.clearFocus()
+            privacyFromSettings = false
+            requestPrivacy = false
+            settingsOpen = false
+            simpanPage = SimpanPage.OVERVIEW
+            if (destination != TrackerTab.KALENDER) reportCategory = null
+            tab = destination
         }
         fun settings(page: SimpanPage = SimpanPage.OVERVIEW) {
             simpanPage = page
-            navController.navigate(TrackerTab.EKSPOR_IMPOR.name) { launchSingleTop = true }
+            privacyFromSettings = false
+            settingsOpen = true
+        }
+        fun closePrivacyFromSettings() {
+            privacyFromSettings = false
+            requestPrivacy = false
+        }
+        BackHandler(enabled = privacyFromSettings || (!settingsOpen && tab != TrackerTab.BERANDA)) {
+            if (privacyFromSettings) closePrivacyFromSettings() else go(TrackerTab.BERANDA)
         }
         fun report(month: YearMonth, category: String? = null) {
-            reportMonth = month
+            calendarViewModel.setCurrentMonthYear(month)
             reportCategory = category
-            go(TrackerTab.LAPORAN)
+            go(TrackerTab.KALENDER)
         }
         fun startForm(record: FinancialRecord? = null, date: Long? = null) {
             focusManager.clearFocus()
@@ -645,134 +643,164 @@ internal fun FinancialTrackerScreen(
             if (loaded && launchAction != null && !tourActive) {
                 when (launchAction) {
                     "com.example.CATAT" -> startForm(date = System.currentTimeMillis())
-                    "com.example.DRIVE" -> settings(SimpanPage.DRIVE)
+                    "com.example.DRIVE" -> { go(TrackerTab.AKUN); simpanPage = SimpanPage.DRIVE }
                 }
                 consumeLaunchAction()
             }
         }
         val imeOpen = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
-        Scaffold(
-            modifier = Modifier.navigationBarsPadding().blockForOnboarding(tourActive),
-            containerColor = Cream,
-            snackbarHost = { SnackbarHost(undo) },
-            bottomBar = {
-                if (!isSimpanRoute && !imeOpen) CatbitNavigation(currentRoute, ::go, { startForm() },
-                    dashboardAnchor, chatAnchor, addAnchor, calendarAnchor, saveAnchor)
-            }
-        ) { paddingValues ->
-            Box(Modifier.fillMaxSize().padding(paddingValues).consumeWindowInsets(paddingValues).imePadding(),
-                contentAlignment = Alignment.TopCenter) {
-                NavHost(navController = navController, startDestination = TrackerTab.BERANDA.name,
-                    modifier = Modifier.widthIn(max = 740.dp).fillMaxSize()) {
-                    composable(TrackerTab.BERANDA.name) {
-                        val balance = totals
-                        val monthly = month
-                        val records = rows
-                        if (balance == null || monthly == null || records == null) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text("Memuat saldo dan riwayat…")
+        ThemeBlend(currentRoute) { themeModifier ->
+            val chatActive = activeTab == TrackerTab.CHAT
+            Scaffold(
+                modifier = themeModifier.background(Cream).then(if (chatActive) Modifier.chatPaper() else Modifier).navigationBarsPadding().blockForOnboarding(tourActive),
+                containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                snackbarHost = { SnackbarHost(undo) },
+                topBar = {
+                    if (fileJobs > 0) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+                },
+                bottomBar = {
+                    if (!isSimpanRoute && !imeOpen) CatbitNavigation(currentRoute, ::go, {
+                        startForm(date = if (activeTab == TrackerTab.KALENDER)
+                            calendarViewModel.selectedDate.value.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli() else null)
+                    },
+                        dashboardAnchor, chatAnchor, addAnchor, calendarAnchor, saveAnchor)
+                }
+            ) { paddingValues ->
+                Box(Modifier.fillMaxSize().padding(paddingValues).consumeWindowInsets(paddingValues).imePadding(),
+                    contentAlignment = Alignment.TopCenter) {
+                    // The selected page owns the viewport immediately; saveable tab
+                    // state survives without composing or laying out an outgoing page.
+                    tabStates.SaveableStateProvider(currentRoute) {
+                        Box(Modifier.widthIn(max = 740.dp).fillMaxSize()
+                            .clipToBounds().testTag("page_$currentRoute")) {
+                            when (activeTab) {
+                                TrackerTab.BERANDA -> run homePage@{
+                                    val balance = totals
+                                    val monthly = month
+                                    val records = rows
+                                    if (balance == null || monthly == null || records == null) {
+                                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                            com.example.ui.components.PawLoading("Memuat saldo dan riwayat")
+                                        }
+                                        return@homePage
+                                    }
+                                    val recent = if (filterState.isDefault) records.take(4) else
+                                        viewModel.latestFour.collectAsStateWithLifecycle(initialValue = emptyList()).value
+                                    BerandaTabContent(
+                                        recent = recent, count = balance.activeCount,
+                                        onHistory = { history = true }, onOpen = { detail = it },
+                                        onSettings = { settings() }, onDrive = { go(TrackerTab.AKUN); simpanPage = SimpanPage.DRIVE },
+                                        onChat = { go(TrackerTab.CHAT) }, onManual = { startForm() },
+                                        onReport = { report(YearMonth.now().plusMonths(selectedBudgetOffset.toLong()), it) },
+                                        claimFlight = viewModel::claimFlight,
+                                        active = !overlay && !history && dashboardReady,
+                                        totalIncome = monthly.income,
+                                        totalExpense = monthly.expense,
+                                        currentBalance = balance.balance,
+                                        monthlyBudgetLimit = monthlyBudgetLimit,
+                                        limits = categoryBudgets,
+                                        categoryNameById = categoryNameByIdState,
+                                        balanceVisible = isBalanceVisible,
+                                        onToggleBalanceVisible = { viewModel.toggleBalanceVisibility() },
+                                        categorySpending = categorySpending,
+                                        selectedBudgetOffset = selectedBudgetOffset,
+                                        onBudgetOffsetChange = { viewModel.changeBudgetMonthOffset(it) },
+                                        onSetBudgetClick = { showBudgetDialog = true },
+                                        onDeleteBudgetClick = { showDeleteBudgetDialog = true },
+                                        recurringTransactions = recurringTransactions,
+                                        pendingOccurrences = viewModel::pendingOccurrences,
+                                        incomeCategories = incomeCategoriesState,
+                                        expenseCategories = expenseCategoriesState,
+                                        onAddRecurring = { desc, amt, type, cat, day, notes ->
+                                            viewModel.addRecurringTransaction(desc, amt, type, cat, day, notes)
+                                        },
+                                        onDeleteRecurring = { viewModel.deleteRecurringTransaction(it) },
+                                        onToggleRecurringActive = { viewModel.toggleRecurringTransactionActive(it) },
+                                        welcomeMessage = welcomeMessage,
+                                        showNewFeature = showNewFeature,
+                                        recurringDialogOpen = recurringDialogOpen,
+                                        recurringInfoDialogOpen = recurringInfoDialogOpen,
+                                        monthlyTourAnchor = budgetAnchor.takeIf {
+                                            tourSession?.step == OnboardingStep.MONTHLY_BUDGET && dashboardReady
+                                        },
+                                        recurringTourAnchor = recurringAnchor.takeIf {
+                                            tourSession?.step == OnboardingStep.RECURRING && dashboardReady
+                                        },
+                                        seedDataTourAnchor = seedDataAnchor.takeIf {
+                                            tourSession?.step == OnboardingStep.SEED_DATA && dashboardReady
+                                        }
+                                    )
+                                }
+
+                                TrackerTab.KALENDER -> {
+                                    ReportScreen(analysisViewModel, viewModel.availableMonths.collectAsStateWithLifecycle().value,
+                                        categoryNameByIdState, reportMonth, reportCategory, { reportCategory = null },
+                                        { settings() },
+                                        { detail = it }, overlay, ::export, importCsv, { showBudgetDialog = true }, calendarViewModel)
+                                }
+                                TrackerTab.CHAT -> {
+                                    // Scope to the activity so messages survive switching tabs.
+                                    ChatScreen(viewModel = viewModel<ChatViewModel>(
+                                        viewModelStoreOwner = activityOwner,
+                                        factory = ChatViewModel.provideFactory(application)
+                                    ), settings = { settings() }, manual = { startForm() }, home = { go(TrackerTab.BERANDA) },
+                                        report = { report(if (it) YearMonth.now().minusMonths(1) else YearMonth.now()) },
+                                        detail = { detail = it }, trash = { go(TrackerTab.AKUN); simpanPage = SimpanPage.TRASH },
+                                        history = { go(TrackerTab.BERANDA); history = true },
+                                        privacyRequested = requestPrivacy, consumePrivacy = { requestPrivacy = false },
+                                        onPrivacyClosed = {
+                                            if (privacyFromSettings) closePrivacyFromSettings()
+                                        })
+
+                                }
+
+                                TrackerTab.AKUN, TrackerTab.EKSPOR_IMPOR -> {
+                                    BackHandler(isSimpanRoute && simpanPage == SimpanPage.OVERVIEW) { settingsOpen = false }
+                                    if (recurringInfoDialogOpen.value) com.example.ui.home.RutinInfoDialog { recurringInfoDialogOpen.value = false }
+                                    if (recurringDialogOpen.value && !recurringInfoDialogOpen.value) {
+                                        RecurringTransactionManagementDialog(recurringTransactions, incomeCategoriesState,
+                                            expenseCategoriesState, { desc, amt, type, cat, day, notes ->
+                                                viewModel.addRecurringTransaction(desc, amt, type, cat, day, notes)
+                                            }, { viewModel.deleteRecurringTransaction(it) }, { viewModel.toggleRecurringTransactionActive(it) },
+                                            pendingOccurrences = viewModel::pendingOccurrences,
+                                            onDismissRequest = { recurringDialogOpen.value = false },
+                                            onInfoClick = { recurringInfoDialogOpen.value = true })
+                                    }
+                                    EksporImporTabContent(
+                                        accountTab = activeTab == TrackerTab.AKUN,
+                                        openSettings = { settings() },
+                                        close = { settingsOpen = false },
+                                        onManageCategories = { categoryType = "expense"; showCategoryDialog = true },
+                                        onPrivacyChat = {
+                                            requestPrivacy = true
+                                            privacyFromSettings = true
+                                        },
+                                        chatModel = { androidx.lifecycle.viewmodel.compose.viewModel<ChatViewModel>(
+                                            viewModelStoreOwner = activityOwner, factory = ChatViewModel.provideFactory(application)) },
+                                        onClearBook = { showDeleteAllDialog = true },
+                                        onSeed = { viewModel.seedSampleData() },
+                                        emptyBook = totals?.let { it.activeCount == 0 },
+                                        onRoutines = { recurringDialogOpen.value = true },
+                                        childVisible = showCategoryDialog || recurringDialogOpen.value || recurringInfoDialogOpen.value ||
+                                            showDeleteAllDialog || pendingImportCsv != null || alertMessage != null,
+                                        page = simpanPage,
+                                        onPageChanged = { simpanPage = it },
+                                        availableMonths = viewModel.availableMonths.collectAsStateWithLifecycle().value,
+                                        onImportCsvFile = importCsv,
+                                        onExportCsvFile = { export(it, false) },
+                                        onExportPdfFile = { export(it, true) },
+                                        deletedCount = viewModel.trashCount.collectAsStateWithLifecycle().value,
+                                    deletedRecords = if (simpanPage == SimpanPage.TRASH)
+                                        viewModel.deletedRecords.collectAsStateWithLifecycle().value else emptyList(),
+                                        onRestoreRecord = { viewModel.restoreFromTrash(it) },
+                                        onRestoreAllRecords = { viewModel.restoreAllFromTrash() },
+                                        onEmptyTrash = { viewModel.emptyTrash() },
+                                        onReplayOnboarding = onOnboardingReplay
+                                    )
+                                }
+                                TrackerTab.TRANSAKSI_BARU -> Unit
                             }
-                            return@composable
                         }
-                        val recent = if (filterState.isDefault) records.take(4) else
-                            viewModel.latestFour.collectAsStateWithLifecycle(initialValue = emptyList()).value
-                        BerandaTabContent(
-                            recent = recent, count = balance.activeCount,
-                            onHistory = { history = true }, onOpen = { detail = it },
-                            onSettings = { settings() }, onDrive = { settings(SimpanPage.DRIVE) },
-                            onChat = { go(TrackerTab.CHAT) }, onManual = { startForm() },
-                            onReport = { report(YearMonth.now().plusMonths(selectedBudgetOffset.toLong()), it) },
-                            claimFlight = viewModel::claimFlight,
-                            active = !overlay && !history && dashboardReady,
-                            totalIncome = monthly.income,
-                            totalExpense = monthly.expense,
-                            currentBalance = balance.balance,
-                            monthlyBudgetLimit = monthlyBudgetLimit,
-                            limits = categoryBudgets,
-                            categoryNameById = categoryNameByIdState,
-                            balanceVisible = isBalanceVisible,
-                            onToggleBalanceVisible = { viewModel.toggleBalanceVisibility() },
-                            categorySpending = categorySpending,
-                            selectedBudgetOffset = selectedBudgetOffset,
-                            onBudgetOffsetChange = { viewModel.changeBudgetMonthOffset(it) },
-                            onSetBudgetClick = { showBudgetDialog = true },
-                            onDeleteBudgetClick = { showDeleteBudgetDialog = true },
-                            recurringTransactions = recurringTransactions,
-                            pendingOccurrences = viewModel::pendingOccurrences,
-                            incomeCategories = incomeCategoriesState,
-                            expenseCategories = expenseCategoriesState,
-                            onAddRecurring = { desc, amt, type, cat, day, notes ->
-                                viewModel.addRecurringTransaction(desc, amt, type, cat, day, notes)
-                            },
-                            onDeleteRecurring = { viewModel.deleteRecurringTransaction(it) },
-                            onToggleRecurringActive = { viewModel.toggleRecurringTransactionActive(it) },
-                            welcomeMessage = welcomeMessage,
-                            showNewFeature = showNewFeature,
-                            recurringDialogOpen = recurringDialogOpen,
-                            recurringInfoDialogOpen = recurringInfoDialogOpen,
-                            monthlyTourAnchor = budgetAnchor.takeIf {
-                                tourSession?.step == OnboardingStep.MONTHLY_BUDGET && dashboardReady
-                            },
-                            recurringTourAnchor = recurringAnchor.takeIf {
-                                tourSession?.step == OnboardingStep.RECURRING && dashboardReady
-                            },
-                            seedDataTourAnchor = seedDataAnchor.takeIf {
-                                tourSession?.step == OnboardingStep.SEED_DATA && dashboardReady
-                            }
-                        )
-                    }
-
-                    composable(TrackerTab.KALENDER.name) {
-                        CalendarTabContent(calendarViewModel, viewModel, analysisViewModel,
-                            onNavigateToNewTransaction = { startForm(date = it.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()) },
-                            onNavigateToEditTransaction = { startForm(it) }, onDeleteRecord = { recordToDelete = it },
-                            onSettings = { settings() }, onReport = { report(it) }, overlay = overlay, onOpen = { detail = it })
-                    }
-                    composable(TrackerTab.LAPORAN.name) {
-                        ReportScreen(analysisViewModel, viewModel.availableMonths.collectAsStateWithLifecycle().value,
-                            categoryNameByIdState, reportMonth, { reportMonth = it }, reportCategory, { reportCategory = null },
-                            { settings() }, { calendarViewModel.setCurrentMonthYear(it); go(TrackerTab.KALENDER) },
-                            { detail = it }, overlay, ::export, importCsv, { showBudgetDialog = true })
-                    }
-                    composable(TrackerTab.CHAT.name) {
-                        // Scope to the activity so messages survive switching tabs.
-                        ChatScreen(viewModel = viewModel<ChatViewModel>(
-                            viewModelStoreOwner = activityOwner,
-                            factory = ChatViewModel.provideFactory(application)
-                        ), settings = { settings() }, manual = { startForm() }, home = { go(TrackerTab.BERANDA) },
-                            report = { report(if (it) YearMonth.now().minusMonths(1) else YearMonth.now()) },
-                            detail = { detail = it }, trash = { settings(SimpanPage.TRASH) },
-                            history = { go(TrackerTab.BERANDA); history = true },
-                            privacyRequested = requestPrivacy, consumePrivacy = { requestPrivacy = false })
-
-                    }
-
-                    composable(TrackerTab.EKSPOR_IMPOR.name) {
-                        BackHandler(simpanPage == SimpanPage.OVERVIEW) { navController.popBackStack() }
-                        EksporImporTabContent(
-                            close = { navController.popBackStack() },
-                            onManageCategories = { categoryType = "expense"; showCategoryDialog = true },
-                            onPrivacyChat = { requestPrivacy = true; go(TrackerTab.CHAT) },
-                            chatModel = { androidx.lifecycle.viewmodel.compose.viewModel<ChatViewModel>(
-                                viewModelStoreOwner = activityOwner, factory = ChatViewModel.provideFactory(application)) },
-                            onClearBook = { showDeleteAllDialog = true },
-                            onSeed = { viewModel.seedSampleData() },
-                            emptyBook = totals?.activeCount == 0,
-                            onRoutines = { go(TrackerTab.BERANDA); recurringDialogOpen.value = true },
-                            page = simpanPage,
-                            onPageChanged = { simpanPage = it },
-                            availableMonths = viewModel.availableMonths.collectAsStateWithLifecycle().value,
-                            onImportCsvFile = importCsv,
-                            onExportCsvFile = { export(it, false) },
-                            onExportPdfFile = { export(it, true) },
-                            deletedCount = viewModel.trashCount.collectAsStateWithLifecycle().value,
-                        deletedRecords = if (simpanPage == SimpanPage.TRASH)
-                            viewModel.deletedRecords.collectAsStateWithLifecycle().value else emptyList(),
-                            onRestoreRecord = { viewModel.restoreFromTrash(it) },
-                            onRestoreAllRecords = { viewModel.restoreAllFromTrash() },
-                            onEmptyTrash = { viewModel.emptyTrash() },
-                            onReplayOnboarding = onOnboardingReplay
-                        )
                     }
                 }
             }
@@ -793,7 +821,7 @@ internal fun FinancialTrackerScreen(
                         EditorialButton("Ganti draf dengan versi ini", { viewModel.setEditingRecord(row) }, Modifier.fillMaxWidth())
                     }
                     EditorialButton("Salin draf sebagai catatan baru", viewModel::copyDraft, Modifier.fillMaxWidth(), EditorialButtonStyle.Ghost)
-                    TextButton(back) { Text("Kembali ke draf") }
+                    androidx.compose.material3.FilledTonalButton(back) { Text("Kembali ke draf") }
                 }
             }
         } else if (pending != null) {
@@ -804,9 +832,20 @@ internal fun FinancialTrackerScreen(
                     EditorialButton("Buang draf dan lanjut", { replacement = null; pending() }, Modifier.fillMaxWidth(), EditorialButtonStyle.Ghost)
                 }
             }
-        } else if (manual && !showCategoryDialog && !showDatePickerDialog && alertMessage == null) {
-            EditorialDialog({ manual = false }, dismissible = !saving) {
-                TransaksiBaruTabContent(
+        } else if (manual && !showCategoryDialog && alertMessage == null) {
+            EditorialDialog(
+                onDismissRequest = { manual = false },
+                dismissible = !saving && !showDatePickerDialog,
+                onSheetBack = {
+                    if (showDatePickerDialog) showDatePickerDialog = false else if (!saving) manual = false
+                }
+            ) {
+                if (showDatePickerDialog) {
+                    TransactionDatePicker(formDate, { timestamp ->
+                        viewModel.formDate.value = timestamp
+                        showDatePickerDialog = false
+                    }, { showDatePickerDialog = false })
+                } else TransaksiBaruTabContent(
                 isWideScreen = isWideScreen,
                 formDescription = formDescription,
                 formAmount = formAmount,
@@ -845,10 +884,11 @@ internal fun FinancialTrackerScreen(
             }
         } else if (history && !overlay) {
             EditorialDialog({ history = false }) {
-                BookHistory(rows.orEmpty(), categoryNameByIdState, totals?.activeCount ?: 0,
+                if (rows == null) com.example.ui.components.PawLoading("Memuat transaksi")
+                else BookHistory(rows.orEmpty(), categoryNameByIdState, totals?.activeCount ?: 0,
                     filterType, sortOrder, searchQuery, viewModel::updateSearchQuery, viewModel::updateFilterType,
                     viewModel::setHistoryOrder, viewModel::loadMore, { detail = it },
-                    { history = false; settings(SimpanPage.TRASH) }, { history = false }, historyState)
+                    { history = false; go(TrackerTab.AKUN); simpanPage = SimpanPage.TRASH }, { history = false }, historyState)
             }
         }
 
@@ -871,6 +911,7 @@ internal fun FinancialTrackerScreen(
 
     // Ganti perilaku Back hanya selama tur; NavHost/dialog tetap menangani jalur normal.
     BackHandler(enabled = tourActive, onBack = skipTour)
+    }
 }
 
 internal fun sameBookDay(a: Long, b: Long): Boolean {
